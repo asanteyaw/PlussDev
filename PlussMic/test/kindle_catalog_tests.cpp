@@ -18,6 +18,8 @@
 
 #include "pluss/pluss.h"
 #include "pluss/tils.h"
+#include "common/ObservationDomain.h"
+#include "common/AlignmentPolicy.h"
 
 namespace {
 
@@ -45,6 +47,18 @@ void expect_throw(Fn&& fn, std::string_view msg) {
     threw = true;
   }
   if (!threw) fail(msg);
+}
+
+template <class Fn>
+void expect_pluss_error(Fn&& fn, std::string_view msg) {
+  try {
+    fn();
+  } catch (const pluss::Error&) {
+    return;
+  } catch (...) {
+    fail(std::string(msg) + ": threw a non-Pluss error");
+  }
+  fail(std::string(msg) + ": did not throw");
 }
 
 template <class Fn>
@@ -162,6 +176,9 @@ void test_stream_methods() {
   expect(metric.defined(), "metric stream should be defined");
   expect(metric.kind() == StreamKind::Series, "metric should be Series stream");
   expect(metric.size() == 5, "metric stream size mismatch");
+  expect(metric.nnull() == 2, "Stream::nnull should count masked nulls");
+  expect(metric.nnan() == 0 && metric.nposinf() == 0 && metric.nneginf() == 0,
+         "finite Stream should have zero nonfinite counts");
   expect(!metric.empty(), "metric stream should not be empty");
   expect(metric.shape() == std::make_pair<std::int64_t, std::int64_t>(5, 1),
          "metric stream shape should be (size, 1)");
@@ -192,14 +209,81 @@ void test_stream_methods() {
          "Stream::select should choose row-wise labels");
 
   const auto mask = (filled > 15.0).as_series();
+  expect(filled.gt(15.0).as_series().host<bool>() == mask.host<bool>() &&
+             filled.eq(filled).as_series().host<bool>() ==
+                 filled.to_shelf().eq(filled.to_shelf()).as_series().host<bool>() &&
+             filled.between(5.0, 35.0).as_series().host<bool>() ==
+                 filled.to_shelf().between(5.0, 35.0).as_series().host<bool>(),
+         "Stream named comparisons should match Shelf and comparison operators");
+  expect(filled.gt(15.0).has_label(), "Stream comparison flags should keep case labels");
+  const Stream text_values(pluss::make_note({"alpha", "beta"}));
+  expect(text_values.eq(std::string_view{"beta"}).as_series().host<bool>() ==
+             std::vector<bool>({false, true}),
+         "Stream named text comparison should delegate to Shelf");
+  expect_pluss_error([&] { (void)filled.eq(Stream(pluss::make_note({"one"}))); },
+                     "Stream comparison should reject unlike payload kinds");
   const auto filtered = filled.filter(mask);
   expect(filtered.size() == 2, "filter result size mismatch");
+  const auto ordered = labeled_series({3.0, 1.0, 2.0}, {"c", "a", "b"}).arrange();
+  expect(ordered.as_series().host<double>() == std::vector<double>({1.0, 2.0, 3.0}) &&
+             ordered.has_label() &&
+             note_values(ordered.label()->as_note()) == std::vector<std::string>({"a", "b", "c"}),
+         "Stream::arrange should move case labels with values");
+  const auto extended = ordered.append(labeled_series({4.0}, {"d"}));
+  expect(extended.size() == 4 && extended.has_label() &&
+             note_values(extended.label()->as_note())[3] == "d",
+         "Stream::append should retain appended case labels");
+  expect(metric.ffill(1).to_shelf().as_series().host<double>()[1] == 10.0 &&
+             metric.bfill(1).to_shelf().as_series().host<double>()[1] == 30.0 &&
+             metric.shift(1).nnull() == 2,
+         "Stream row operations should retain null and label contracts");
 
   const auto math_out = ((filled + 3.0) * 2.0) / 2.0;
   expect(math_out.size() == 5, "stream arithmetic size mismatch");
+  const auto named_add = filled.add(3.0);
+  expect(named_add.as_series().host<double>() == (filled + 3.0).as_series().host<double>(),
+         "Stream::add should match arithmetic and return a Stream");
+  const auto pair_add = filled.add(filled);
+  expect(pair_add.as_series().host<double>()[0] == 20.0,
+         "Stream::add(Stream) should wrap the Shelf result as Stream");
+  const auto running = metric.cumsum();
+  expect(running.size() == metric.size() && running.nnull() == metric.nnull(),
+         "Stream::cumsum should retain length and null positions");
+  expect(running.as_series().host<double>()[2] == 40.0,
+         "Stream::cumsum should use Shelf cumulative semantics");
+  expect(metric.cumsum(false).nnull() == 4,
+         "Stream::cumsum(false) should null all positions after the first null");
+  const Stream bool_stream(bool_mask({true, false, true}));
+  expect(bool_stream.count().value().to_int() == 2 &&
+             bool_stream.count(false).value().to_int() == 1 &&
+             bool_stream.any().value().to_int() == 1 &&
+             bool_stream.all().value().to_int() == 0,
+         "Stream Bool reductions should follow Shelf");
+  expect(filled.rank().size() == filled.size() &&
+             filled.duplicated().size() == filled.size(),
+         "Stream rank and duplicated should preserve row count");
+  expect(metric.scan(pluss::table::ScanStatistic::Sum).to_shelf().as_series().host<double>() ==
+             metric.cumsum().to_shelf().as_series().host<double>(),
+         "Stream::scan should delegate cumulative statistics and preserve row positions");
+  expect(filled.percentiles().size() == 3 &&
+             filled.csmin().value().to_str() == filled.to_shelf().csmin().to_str() &&
+             filled.csmax().value().to_str() == filled.to_shelf().csmax().to_str(),
+         "Stream summary methods should match Shelf shapes and extreme case labels");
+  expect(std::isfinite(filled.se().value().to_dbl()) &&
+             std::isfinite(filled.skew().value().to_dbl()) &&
+             std::isfinite(filled.kurtosis().value().to_dbl()),
+         "Stream statistical reductions should expose finite scalar results");
 
   const auto mean = filled.mean();
   expect(std::fabs(scalar_stream_to_double(mean) - 16.0) < 1e-9, "stream mean mismatch");
+  expect(std::fabs(mean.value().to_dbl() - 16.0) < 1e-9,
+         "StreamValue should extract a reduced numeric scalar");
+  expect(mean.value().kind() == StreamKind::Series, "StreamValue kind mismatch");
+  expect_pluss_error([&]() { (void)filled.value().to_dbl(); },
+               "StreamValue should reject scalar extraction from multiple values");
+  const auto null_scalar = Stream(pluss::make_series({7.0}), bool_mask({false}));
+  expect_pluss_error([&]() { (void)null_scalar.value().host(); },
+               "StreamValue should reject a masked null scalar");
 
   const auto invalid = metric.invalid();
   expect(invalid.kind() == StreamKind::Series, "Stream::invalid should return boolean Series stream");
@@ -1039,10 +1123,30 @@ void test_ragged_policy_and_layout() {
              head.domain() == 6 && head.trimmed() == 0 && head.offset == std::vector<std::int64_t>({0, 0, 0}),
          "head/longest layout");
   expect(head.presence() == std::vector<std::int64_t>({3, 3, 3, 2, 2, 1}), "head presence: streams still running at each index");
+  using pluss::mic::ObservationState;
+  const auto present = head.locate_positional(0, 1);
+  const auto null_cell = present.with_validity(false);
+  const auto absent = head.locate_positional(0, 4);
+  expect(present.state == ObservationState::Value && present.physical_position == 1,
+         "an existing valid record has a physical position");
+  expect(null_cell.state == ObservationState::Null && null_cell.physical_position == 1,
+         "an existing null retains its physical position");
+  expect(absent.state == ObservationState::Absent && !absent.physical_position.has_value(),
+         "an absent record has no physical position");
+  expect(absent.with_validity(false).state == ObservationState::Absent,
+         "validity cannot turn absence into null");
+  expect_pluss_error([&] { (void)head.locate_positional(3, 0); },
+                     "an unknown stream index raises pluss::Error");
+  expect_pluss_error([&] { (void)head.locate_positional(0, 6); },
+                     "a row outside the selected domain raises pluss::Error");
   const auto tail = layout(RaggedDomain::Longest, RaggedAlignment::Tail);
   expect(tail.offset == std::vector<std::int64_t>({3, 1, 0}) &&
              tail.presence() == std::vector<std::int64_t>({1, 2, 2, 3, 3, 3}),
          "tail alignment lines the last records up");
+  expect(tail.locate_positional(0, 3).physical_position == 0 &&
+             tail.locate_positional(0, 5).physical_position == 2 &&
+             tail.locate_positional(0, 0).state == ObservationState::Absent,
+         "tail alignment maps logical rows to the right physical records");
   const auto short_head = layout(RaggedDomain::Shortest, RaggedAlignment::Head);
   expect(short_head.window_begin == 0 && short_head.window_end == 3 && short_head.trimmed() == 3 &&
              short_head.presence() == std::vector<std::int64_t>({3, 3, 3}),
@@ -1116,6 +1220,62 @@ void test_ragged_policy_and_layout() {
   CatalogReduceOptions heads = tails;
   heads.anchor = RaggedAnchor::Head;
   expect(near_all(stream_values(catalog.sum(heads).keys("sum")), {8.5, 5.9, 5.3}), "Inner + Head sums the first three records");
+}
+
+void test_observation_domains() {
+  using pluss::mic::AlignmentMap;
+  using pluss::mic::ObservationDomain;
+  using pluss::mic::ObservationState;
+  const auto dense = ObservationDomain::dense(3);
+  expect(dense.form() == ObservationDomain::Form::Dense && dense.size() == 3 &&
+             dense.logical_extent() == 3 && dense.positions().empty() &&
+             dense.locate(2).physical_position == 2 &&
+             dense.locate(3).state == ObservationState::Absent,
+         "dense domain uses the identity mapping without a row index");
+  const auto ranged = ObservationDomain::range(4, 2);
+  expect(ranged.form() == ObservationDomain::Form::Range && ranged.logical_extent() == 6 &&
+             ranged.locate(4).physical_position == 0 &&
+             ranged.locate(5).physical_position == 1 &&
+             ranged.locate(3).state == ObservationState::Absent,
+         "range domain maps an aligned tail without a row index");
+  const auto sparse = ObservationDomain::sparse({0, 2, 5});
+  expect(sparse.form() == ObservationDomain::Form::Sparse && sparse.size() == 3 &&
+             sparse.logical_extent() == 6 && sparse.locate(2).physical_position == 1 &&
+             sparse.locate(1).state == ObservationState::Absent &&
+             sparse.locate(5).with_validity(false).state == ObservationState::Null &&
+             sparse.locate(1).with_validity(false).state == ObservationState::Absent,
+         "sparse domain distinguishes interior absence from an invalid observation");
+  expect_pluss_error([&] { (void)ObservationDomain::dense(-1); },
+                     "negative dense extent raises pluss::Error");
+  expect_pluss_error([&] { (void)ObservationDomain::range(-1, 3); },
+                     "negative range start raises pluss::Error");
+  expect_pluss_error([&] { (void)ObservationDomain::sparse({0, 2, 2}); },
+                     "duplicate sparse position raises pluss::Error");
+  expect_pluss_error([&] { (void)ObservationDomain::sparse({2, 1}); },
+                     "unordered sparse positions raise pluss::Error");
+  const auto positional = AlignmentMap::positional(sparse, 7);
+  expect(positional.implicit() && positional.locate(2).physical_position == 1 &&
+             positional.locate(1).state == ObservationState::Absent &&
+             positional.locate(6).state == ObservationState::Absent,
+         "positional alignment preserves sparse holes without a gather vector");
+  const auto gathered = AlignmentMap::gather({2, -1, 0});
+  expect(!gathered.implicit() && gathered.locate(0).physical_position == 2 &&
+             gathered.locate(1).state == ObservationState::Absent &&
+             gathered.locate(2).physical_position == 0,
+         "label alignment uses an explicit gather with absence distinct from null");
+  expect_pluss_error([&] { (void)AlignmentMap::gather({0, -2}); },
+                     "invalid gather position raises pluss::Error");
+
+  const Catalog catalog(std::vector<std::pair<std::string, Stream>>{
+      {"short", Stream(pluss::make_series({10.0, 0.0}), bool_mask({true, false}))},
+      {"long", Stream(pluss::make_series({1.0, 2.0, 3.0}))},
+  });
+  const auto frame = catalog.tabelize();
+  const auto short_nulls = frame.features("short").isnull().as_series().host<bool>();
+  expect(short_nulls == std::vector<bool>({false, true, true}) &&
+             frame.features("long").as_series().host<double>() ==
+                 std::vector<double>({1.0, 2.0, 3.0}),
+         "Catalog positional alignment preserves both stored null and padded absence");
 }
 
 void test_catalog_join_policy() {
@@ -2525,6 +2685,7 @@ int main() {
     test_ragged_binary();
     test_join_build_side_cache();
     test_ragged_policy_and_layout();
+    test_observation_domains();
     test_catalog_join_policy();
     test_stream_reduce_groups_and_expand();
     test_catalog_ragged_persistence();

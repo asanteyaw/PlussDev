@@ -126,6 +126,11 @@ int main(int argc, char** argv) {
     const auto result = mixed_slot.isnull();
     sink += result.size();
   });
+  const auto slot_copy_append = elapsed_ms([&] {
+    auto result = series_slot;
+    result.push_(pluss::make_series(1.0));
+    sink += result.size();
+  });
   const auto registry_isnull = elapsed_ms([&] {
     const auto result = reg.fields({"meta", "value"}).isnull();
     sink += result.nfields();
@@ -145,15 +150,51 @@ int main(int argc, char** argv) {
     sink += result.depth();
   });
 
+  // Compare the former value-vector layout with packed Slot construction and
+  // first random reads using the same source cells. The source materialization
+  // is outside the timed regions.
+  const auto source_cells = mixed_slot.values();
+  const auto legacy_construct = elapsed_ms([&] {
+    auto copy = source_cells;
+    sink += static_cast<std::int64_t>(copy.size());
+  });
+  const auto packed_construct = elapsed_ms([&] {
+    auto copy = Slot(source_cells);
+    sink += copy.size();
+  });
+  const auto packed_for_access = Slot(source_cells);
+  const auto probes = std::min<std::int64_t>(rows, 1000);
+  const auto legacy_random_access = elapsed_ms([&] {
+    for (std::int64_t i = 0; i < probes; ++i)
+      sink += std::holds_alternative<std::monostate>(
+          source_cells[static_cast<std::size_t>((i * 97) % rows)]);
+  });
+  const auto packed_random_access = elapsed_ms([&] {
+    for (std::int64_t i = 0; i < probes; ++i)
+      sink += std::holds_alternative<std::monostate>(
+          packed_for_access.at((i * 97) % rows));
+  });
+  const auto legacy_copy_append = elapsed_ms([&] {
+    auto copy = source_cells;
+    copy.emplace_back(pluss::make_note("append"));
+    sink += static_cast<std::int64_t>(copy.size());
+  });
+
   std::cout << "{\"rows\":" << rows
             << ",\"depth\":" << depth
             << ",\"slot_fillnull_ms\":" << slot_fillnull
             << ",\"slot_note_timeline_ms\":" << slot_note_to_timeline
             << ",\"slot_mixed_note_ms\":" << slot_mixed_to_note
             << ",\"slot_mixed_isnull_ms\":" << slot_mixed_isnull
+            << ",\"slot_copy_append_ms\":" << slot_copy_append
             << ",\"registry_isnull_ms\":" << registry_isnull
             << ",\"registry_cast_ms\":" << registry_cast
             << ",\"registry_fillnull_ms\":" << registry_fillnull
             << ",\"axel_cast_ms\":" << axel_cast
+            << ",\"legacy_construct_ms\":" << legacy_construct
+            << ",\"packed_construct_ms\":" << packed_construct
+            << ",\"legacy_random_access_ms\":" << legacy_random_access
+            << ",\"packed_random_access_ms\":" << packed_random_access
+            << ",\"legacy_copy_append_ms\":" << legacy_copy_append
             << ",\"sink\":" << sink << "}\n";
 }

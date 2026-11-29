@@ -109,7 +109,7 @@ const detail::SlotImpl& Slot::impl_ref_() const {
 detail::SlotImpl& Slot::mut_impl_() {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (impl_.use_count() > 1) {
-    impl_ = pluss::msharp::make_intrusive<detail::SlotImpl>(impl_ref_().values_);
+    impl_ = pluss::msharp::make_intrusive<detail::SlotImpl>(impl_ref_());
   }
   return *impl_;
 }

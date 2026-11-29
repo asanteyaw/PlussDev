@@ -729,7 +729,7 @@ Every type keeps `5` cells after `dropnan` (the `NaN` goes), `4` after `dropinf`
 
 - **`Catalog`:** streams may differ in length. A drop removes a position from every stream when any stream holds the kind at that position, which keeps them aligned.
 - **`Registry`:** fields are independent lists, so each field is processed on its own and may end up a different length. There is no alignment between fields.
-- **`Slot`:** a slot cell that is a single number is treated exactly like a record of a `Stream`. A cell that holds a **list** of numbers is one cell: it is flagged, dropped or filled according to what is inside it, so `isnan` is `true` for a cell that contains a `NaN`, `dropnan` removes that cell, and `fillnan` replaces the `NaN` inside it. Text, timestamp and duration cells cannot hold either and are never touched.
+- **`Slot`:** each cell contains one scalar Pluss value or an explicit null. A numeric cell follows the same nonfinite rules as a Stream record: `isnan` identifies a `NaN` cell, `dropnan` removes it, and `fillnan` replaces its value. Text, timestamp and duration cells cannot hold `NaN` or infinity and are never touched.
 - **`Atlas`:** a strict cube, so a drop is decided across the whole stack and removes the same rows from every frame.
 - **`Archive`, `Axel`, `Nexus`, `Locus`:** each member is processed independently. In `Nexus` and `Locus` the relationships and table metadata are kept; relationships are by key, so removing rows does not undeclare them.
 

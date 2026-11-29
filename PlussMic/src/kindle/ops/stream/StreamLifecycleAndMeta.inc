@@ -30,15 +30,18 @@ Stream::~Stream() = default;
 
 Stream Stream::from_shelf(const pluss::table::Shelf& shelf, std::optional<pluss::table::Shelf> cases) {
   PLUSS_CHECK(shelf.defined(), "Stream::from_shelf requires a defined shelf");
+  auto with_name = [&](Stream out) {
+    return shelf.named() ? out.name(shelf.name()) : out;
+  };
   switch (shelf.kind()) {
     case pluss::table::ShelfKind::Series:
-      return Stream(shelf.as_series(), pluss::table::detail::validity_mask(shelf), std::move(cases));
+      return with_name(Stream(shelf.as_series(), pluss::table::detail::validity_mask(shelf), std::move(cases)));
     case pluss::table::ShelfKind::Note:
-      return Stream(shelf.as_note(), pluss::table::detail::validity_mask(shelf), std::move(cases));
+      return with_name(Stream(shelf.as_note(), pluss::table::detail::validity_mask(shelf), std::move(cases)));
     case pluss::table::ShelfKind::Timeline:
-      return Stream(shelf.as_timeline(), pluss::table::detail::validity_mask(shelf), std::move(cases));
+      return with_name(Stream(shelf.as_timeline(), pluss::table::detail::validity_mask(shelf), std::move(cases)));
     case pluss::table::ShelfKind::Duration:
-      return Stream(shelf.as_duration(), pluss::table::detail::validity_mask(shelf), std::move(cases));
+      return with_name(Stream(shelf.as_duration(), pluss::table::detail::validity_mask(shelf), std::move(cases)));
   }
   pluss::codem::throw_error("Stream::from_shelf: unsupported shelf kind");
 }
@@ -50,6 +53,8 @@ std::int64_t Stream::size() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return impl_ref_().size_;
 }
+
+std::int64_t Stream::ncases() const { return size(); }
 
 std::int64_t Stream::nrecords() const {
   return size();
@@ -86,6 +91,20 @@ std::string Stream::dtype() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return impl_ref_().dtype_;
 }
+
+bool Stream::named() const { return has_meta("name"); }
+
+std::string Stream::name() const {
+  PLUSS_CHECK(named(), "Stream::name: name is not set");
+  return *meta("name");
+}
+
+Stream Stream::name(std::string value) const {
+  PLUSS_CHECK(!value.empty(), "Stream::name: name must not be empty");
+  return with_meta("name", std::move(value));
+}
+
+Stream Stream::unname() const { return drop_meta("name"); }
 
 Stream Stream::isnull() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
@@ -131,6 +150,16 @@ Stream Stream::notinf() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return Stream::from_shelf(to_shelf().notinf(), copy_label(*this));
 }
+
+Stream Stream::isfinite() const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().isfinite(), copy_label(*this));
+}
+
+std::int64_t Stream::nnull() const { return to_shelf().nnull(); }
+std::int64_t Stream::nnan() const { return to_shelf().nnan(); }
+std::int64_t Stream::nposinf() const { return to_shelf().nposinf(); }
+std::int64_t Stream::nneginf() const { return to_shelf().nneginf(); }
 
 Stream Stream::fillnan(double value) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
@@ -179,6 +208,11 @@ Stream Stream::fillnull(const pluss::Duration& value) const {
   });
 }
 
+Stream& Stream::fillnull_(double value) { return *this = fillnull(value); }
+Stream& Stream::fillnull_(std::string_view value) { return *this = fillnull(value); }
+Stream& Stream::fillnull_(const pluss::Timeline& value) { return *this = fillnull(value); }
+Stream& Stream::fillnull_(const pluss::Duration& value) { return *this = fillnull(value); }
+
 Stream Stream::abs() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [](const pluss::table::Shelf& t) { return t.abs(); });
@@ -197,6 +231,103 @@ Stream Stream::log() const {
 Stream Stream::exp() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [](const pluss::table::Shelf& t) { return t.exp(); });
+}
+
+Stream Stream::add(double other) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.add(other); });
+}
+
+Stream Stream::add(const Stream& other) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::add: undefined operand");
+  return *this + other;
+}
+
+Stream Stream::sub(double other) const { return *this - other; }
+Stream Stream::sub(const Stream& other) const { return *this - other; }
+Stream Stream::mul(double other) const { return *this * other; }
+Stream Stream::mul(const Stream& other) const { return *this * other; }
+Stream Stream::div(double other) const { return *this / other; }
+Stream Stream::div(const Stream& other) const { return *this / other; }
+Stream Stream::mod(double other) const { return *this % other; }
+Stream Stream::mod(const Stream& other) const { return *this % other; }
+
+Stream Stream::pow(double other) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.pow(other); });
+}
+
+Stream Stream::pow(const Stream& other) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::pow: undefined operand");
+  return carry_meta(Stream::from_shelf(to_shelf().pow(other.to_shelf()), copy_label(*this)), *this);
+}
+
+Stream Stream::round(std::int64_t decimals) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.round(decimals); });
+}
+
+Stream Stream::bucketize(pluss::msharp::RangeView::Double bins,
+                         pluss::msharp::RangeView::Int labels,
+                         bool right,
+                         bool include_lowest) const {
+  PLUSS_CHECK(defined(), "Stream::bucketize: undefined operand");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.bucketize(bins, labels, right, include_lowest);
+  });
+}
+
+Stream Stream::window(std::int64_t width, pluss::table::ShelfWindowOp op,
+                      std::int64_t min_periods) const {
+  PLUSS_CHECK(defined(), "Stream::window: undefined operand");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.window(width, op, min_periods);
+  });
+}
+
+Stream Stream::weigh(pluss::msharp::RangeView::Double weights,
+                     pluss::table::WindowStatistic statistic,
+                     std::int64_t min_count) const {
+  PLUSS_CHECK(defined(), "Stream::weigh: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.weigh(weights, statistic, min_count);
+  });
+}
+
+Stream Stream::bounded(const pluss::table::WindowBoundsFn& bounds,
+                       pluss::table::WindowStatistic statistic,
+                       const pluss::table::WindowOptions& options) const {
+  PLUSS_CHECK(defined(), "Stream::bounded: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.bounded(bounds, statistic, options);
+  });
+}
+
+Stream Stream::cumsum(bool skip_nulls) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.cumsum(skip_nulls); });
+}
+
+Stream Stream::cumprod(bool skip_nulls) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.cumprod(skip_nulls); });
+}
+
+Stream Stream::cummin(bool skip_nulls) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.cummin(skip_nulls); });
+}
+
+Stream Stream::cummax(bool skip_nulls) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.cummax(skip_nulls); });
+}
+
+Stream Stream::scan(pluss::table::ScanStatistic statistic, bool skip_nulls) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) {
+    return t.scan(statistic, skip_nulls);
+  });
 }
 
 bool Stream::has_mask() const {

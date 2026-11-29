@@ -83,8 +83,8 @@ Shelf::abs is only valid for Series payload
   transforms, sharing the same `Series`-only restriction.
 
 <div class="pluss-inline-prev-next">
-  <a class="next-link" href="as_duration.html">
+  <a class="next-link" href="add.html">
     <span class="label">Next</span>
-    <span class="title">as_duration</span>
+    <span class="title">add</span>
   </a>
 </div>

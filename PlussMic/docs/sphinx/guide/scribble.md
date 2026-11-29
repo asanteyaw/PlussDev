@@ -102,80 +102,57 @@ mean value 5.95
 ```
 The profile counts the types in each field: `id` is all numbers, and `tag` and `value` are mixed (one null each). The value field's cells are `float64`, null, `int64`, `bool` and `float64`: the `"n/a"` did not survive as a number. Widening every cell to `float64` and filling the null with `0` makes the field one type; the raw registry is refused by `kindelize` (`slot 'value' is not stream-compatible`), and the cleaned one crosses to a table, where the mean of the value is `5.95`. The decision about what the null means, a zero here, is yours and is one line of the program.
 
-## Records that hold lists
+## Records with uneven fields
 
-Four patients with a different number of glucose readings each; one has none.
+A Slot cell contains one scalar Pluss value or an explicit null. Fields in a
+Registry may have different lengths. Here the fourth patient has no glucose
+entry because that field ends after the third state; the existing entries are
+not padded or nested into lists.
 
 ```cpp
 #include <pluss/pluss.h>
 
 #include <iostream>
-#include <string>
-#include <vector>
 
 using pluss::scribble::Registry;
 using pluss::scribble::Slot;
-using Value = Slot::Value;
 
 int main() {
   Registry patients({
-      {"patient", Slot({Value(pluss::make_note({"P-01"})), Value(pluss::make_note({"P-02"})), Value(pluss::make_note({"P-03"})), Value(pluss::make_note({"P-04"}))})},
-      {"glucose", Slot({Value(pluss::make_series({5.1, 5.4, 5.0})), Value(pluss::make_series({7.8})), Value(pluss::make_series({6.1, 6.9, 7.4, 8.2, 7.7})), Value(pluss::make_series(std::vector<double>{}))})},
+      {"patient", Slot({pluss::make_note("P-01"), pluss::make_note("P-02"),
+                        pluss::make_note("P-03"), pluss::make_note("P-04")})},
+      {"glucose", Slot({pluss::make_series(5.1), pluss::make_series(7.8),
+                        pluss::make_series(8.2)})},
   });
-  std::cout << "records " << patients.sizes().at("patient") << "\n";
 
-  // 1. Per-record summaries: each cell is a Series, so the full Series vocabulary applies to it. A record without readings stays empty.
-  std::vector<double> count, mean, peak;
-  for (const auto &cell : patients.get("glucose")->values()) {
-    const auto &readings = std::get<pluss::Series>(cell);
-    count.push_back(static_cast<double>(readings.numel()));
-    mean.push_back(readings.numel() ? readings.mean().item<double>() : std::numeric_limits<double>::quiet_NaN());
-    peak.push_back(readings.numel() ? readings.max().item<double>() : std::numeric_limits<double>::quiet_NaN());
+  const auto names = *patients.get("patient");
+  const auto glucose = *patients.get("glucose");
+  std::cout << "patients " << names.size() << ", glucose entries " << glucose.size() << "\n";
+  for (std::int64_t i = 0; i < names.size(); ++i) {
+    std::cout << names.value(i).to_str() << ": ";
+    if (i < glucose.size()) {
+      std::cout << glucose.value(i).to_dbl();
+    } else {
+      std::cout << "no reading";
+    }
+    std::cout << '\n';
   }
-  std::cout << "readings per patient: " << pluss::series::print(pluss::make_series(count)) << "\n";
-  std::cout << "mean glucose:         " << pluss::series::print(pluss::make_series(mean)) << "\n";
-
-  // 2. Flag: a patient needs follow-up when the peak exceeds 7.8 mmol/L, and a patient with no readings needs a test.
-  auto peaks = pluss::make_series(peak);
-  std::cout << "peak above 7.8: " << pluss::series::print(peaks.gt(7.8)) << "\n";
-  std::cout << "no readings:    " << pluss::series::print(pluss::make_series(count).eq(0.0)) << "\n";
-
-  // 3. When you want a rectangular table, the summaries become typed columns: the ragged detail has been reduced to numbers.
-  std::vector<std::string> names;
-  for (const auto &cell : patients.get("patient")->values()) names.push_back(std::string(std::get<pluss::Note>(cell).at(0)));
-  // A patient without readings has no mean and no peak to report: those cells are missing (NULL), so the columns carry a validity mask.
-  const auto has_readings = pluss::make_series(count).gt(0.0);
-  auto summary = pluss::table::DataFrame({{"patient", pluss::make_note(names)},
-                                          {"readings", pluss::make_series(count)},
-                                          {"mean", pluss::table::Shelf(pluss::make_series(mean), has_readings)},
-                                          {"peak", pluss::table::Shelf(pluss::make_series(peak), has_readings)}});
-  std::cout << summary.to_string() << "\n";
 }
 ```
 
 Output
 
 ```text
-records 4
-readings per patient: Series(shape=[4], strides=[1], dtype=float64, platform=cpu, numel=4, contiguous=true)
-data=[3.0000, 1.0000, 5.0000, 0.0000]
-mean glucose:         Series(shape=[4], strides=[1], dtype=float64, platform=cpu, numel=4, contiguous=true)
-data=[5.1667, 7.8000, 7.2600, nan]
-peak above 7.8: Series(shape=[4], strides=[1], dtype=bool, platform=cpu, numel=4, contiguous=true)
-data=[false, false, true, false]
-no readings:    Series(shape=[4], strides=[1], dtype=bool, platform=cpu, numel=4, contiguous=true)
-data=[false, false, false, true]
-===========================================
-     | patient  readings  mean         peak
--------------------------------------------
-0    | P-01     3         5.166666667  5.4 
-1    | P-02     1         7.8          7.8 
-2    | P-03     5         7.26         8.2 
-3    | P-04     0         NULL         NULL
--------------------------------------------
-[4 cs x 4 feat]
+patients 4, glucose entries 3
+P-01: 5.1
+P-02: 7.8
+P-03: 8.2
+P-04: no reading
 ```
-Each cell of the `glucose` field is a `Series`, so every record keeps its own length and nothing is padded. Per-record summaries use the ordinary `Series` vocabulary: readings per patient `3`, `1`, `5` and `0`, mean glucose `5.17`, `7.8`, `7.26` and `nan` for the patient without readings (a bare `Series` has no missing value, so the mean of nothing prints as `nan`). The flags say that patient P-03 peaked above `7.8` and P-04 has no readings and needs a test. The final table has the ragged detail reduced to typed columns, and there the patient without readings has no mean and no peak, so those two cells are `NULL`: a record with nothing to summarise has a missing value, not an invalid one.
+
+A shorter field is an absent trailing entry. An explicit `std::monostate{}`
+inside the field is a null cell. Keep those two cases distinct when aligning
+fields or converting to a rectangular table.
 
 ## An event log
 

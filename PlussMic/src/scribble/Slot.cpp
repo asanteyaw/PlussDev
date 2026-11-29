@@ -2,9 +2,16 @@
 #include "scribble/SlotDisplay.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <numeric>
 #include <optional>
 #include <ostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -16,6 +23,8 @@
 #include "pluss/coden/note_factory.h"
 #include "pluss/codeh/timeline_factory.h"
 #include "kindle/Stream.h"
+#include "scribble/registry.h"
+#include "table/DataFrame.h"
 #include "table/NonFinite.h"
 #include "table/Shelf.h"
 #include "table/display/Display.h"
@@ -62,6 +71,12 @@ bool slot_value_scalar_like(const Slot::Value& value) {
         return false;
       },
       value);
+}
+
+void validate_slot_cell(const Slot::Value& value, std::int64_t index) {
+  if (std::holds_alternative<std::monostate>(value)) return;
+  PLUSS_CHECK(slot_value_scalar_like(value),
+              "Slot: cell " + std::to_string(index) + " must contain exactly one value");
 }
 
 SlotProfile analyze_slot(const std::vector<Slot::Value>& values) {
@@ -205,7 +220,11 @@ pluss::Series validity_mask_from_valid(const std::vector<bool>& valid) {
   return mask;
 }
 
-pluss::kindle::Stream slot_family_stream(const Slot& slot,
+pluss::table::Shelf slot_family_shelf(const Slot& slot,
+                                     SlotKind required_kind,
+                                     std::string_view where);
+
+pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
                                          SlotKind required_kind,
                                          std::string_view where) {
   PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
@@ -230,41 +249,9 @@ pluss::kindle::Stream slot_family_stream(const Slot& slot,
                   std::string(where) + ": Series slot has no concrete Series values");
       const auto& first = std::get<pluss::Series>(*first_it);
       const auto dtype = first.scalar_type();
-      if (dtype == pluss::codem::ScalarType::Bool) {
-        std::vector<bool> out(static_cast<std::size_t>(n), false);
-        for (std::int64_t i = 0; i < n; ++i) {
-          const auto& value = slot.at(i);
-          if (std::holds_alternative<std::monostate>(value)) {
-            has_null = true;
-            valid[static_cast<std::size_t>(i)] = false;
-            continue;
-          }
-          const auto& s = std::get<pluss::Series>(value);
-          PLUSS_CHECK(s.numel() == 1, std::string(where) + ": Series values must be scalar-like");
-          out[static_cast<std::size_t>(i)] = s.host<bool>()[0];
-        }
-        return pluss::kindle::Stream(
-            pluss::make_series(out, {n}),
-            has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
-      }
-      if (dtype == pluss::codem::ScalarType::Int64) {
-        std::vector<std::int64_t> out(static_cast<std::size_t>(n), 0);
-        for (std::int64_t i = 0; i < n; ++i) {
-          const auto& value = slot.at(i);
-          if (std::holds_alternative<std::monostate>(value)) {
-            has_null = true;
-            valid[static_cast<std::size_t>(i)] = false;
-            continue;
-          }
-          const auto& s = std::get<pluss::Series>(value);
-          PLUSS_CHECK(s.numel() == 1, std::string(where) + ": Series values must be scalar-like");
-          out[static_cast<std::size_t>(i)] = s.to(pluss::codem::ScalarType::Int64).host<std::int64_t>()[0];
-        }
-        return pluss::kindle::Stream(
-            pluss::make_series(out, {n}),
-            has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
-      }
-      std::vector<double> out(static_cast<std::size_t>(n), 0.0);
+      const auto width = pluss::codem::dtype_of(dtype).itemsize;
+      auto out = pluss::series::zeros({n}, dtype);
+      auto* destination = out.raw_data();
       for (std::int64_t i = 0; i < n; ++i) {
         const auto& value = slot.at(i);
         if (std::holds_alternative<std::monostate>(value)) {
@@ -274,10 +261,13 @@ pluss::kindle::Stream slot_family_stream(const Slot& slot,
         }
         const auto& s = std::get<pluss::Series>(value);
         PLUSS_CHECK(s.numel() == 1, std::string(where) + ": Series values must be scalar-like");
-        out[static_cast<std::size_t>(i)] = s.to(pluss::codem::ScalarType::Float64).host<double>()[0];
+        PLUSS_CHECK(s.scalar_type() == dtype,
+                    std::string(where) + ": numeric cells must share one dtype");
+        const auto cpu = s.to(pluss::codem::Platform::CPU).contiguous();
+        std::memcpy(destination + static_cast<std::size_t>(i) * width, cpu.raw_data(), width);
       }
-      return pluss::kindle::Stream(
-          pluss::make_series(out, {n}, dtype),
+      return pluss::table::Shelf(
+          out,
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
     case SlotKind::Note: {
@@ -293,7 +283,7 @@ pluss::kindle::Stream slot_family_stream(const Slot& slot,
         PLUSS_CHECK(note.numel() == 1, std::string(where) + ": Note values must be scalar-like");
         out[static_cast<std::size_t>(i)] = std::string(note.at(0));
       }
-      return pluss::kindle::Stream(
+      return pluss::table::Shelf(
           pluss::make_note(out),
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
@@ -325,7 +315,7 @@ pluss::kindle::Stream slot_family_stream(const Slot& slot,
       // (mirroring Shelf/DataFrame). An all-null slot has nothing to derive a
       // tz from, so it falls back to "UTC" -- same default every other
       // tz-less Timeline factory in this codebase already uses.
-      return pluss::kindle::Stream(
+      return pluss::table::Shelf(
           pluss::timeline::from_epoch(ticks, {n}, tz_name.value_or("UTC")),
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
@@ -343,7 +333,7 @@ pluss::kindle::Stream slot_family_stream(const Slot& slot,
                     std::string(where) + ": Duration values must be scalar-like");
         nanos[static_cast<std::size_t>(i)] = duration.host()[0];
       }
-      return pluss::kindle::Stream(
+      return pluss::table::Shelf(
           pluss::duration::nanos(nanos, {n}),
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
@@ -353,6 +343,13 @@ pluss::kindle::Stream slot_family_stream(const Slot& slot,
       break;
   }
   PLUSS_FAIL("Slot accessor: unsupported slot family");
+}
+
+pluss::table::Shelf slot_numeric_shelf(const Slot& slot, std::string_view where) {
+  PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
+  PLUSS_CHECK(slot.kind() == SlotKind::Series,
+              std::string(where) + ": every non-null cell must be numeric Series");
+  return slot_family_shelf(slot, SlotKind::Series, where);
 }
 
 pluss::table::Shelf shelf_from_slot_value(const Slot::Value& value) {
@@ -393,6 +390,102 @@ Slot::Value slot_value_from_shelf_payload(const pluss::table::Shelf& shelf) {
       return shelf.as_duration();
   }
   return std::monostate{};
+}
+
+Slot slot_from_numeric_shelf_raw(const pluss::table::Shelf& shelf) {
+  PLUSS_CHECK(shelf.kind() == pluss::table::ShelfKind::Series,
+              "Slot: numeric Shelf result must contain Series values");
+  const auto series = shelf.as_series().to(pluss::codem::Platform::CPU).contiguous();
+  const auto n = shelf.size();
+  const auto valid = pluss::table::detail::has_mask(shelf) ? pluss::table::detail::validity_mask(shelf)->host<bool>() : std::vector<bool>{};
+  std::vector<Slot::Value> cells;
+  cells.reserve(static_cast<std::size_t>(n));
+  const auto dtype = series.scalar_type();
+  const auto width = pluss::codem::dtype_of(dtype).itemsize;
+  const auto* source = series.raw_data();
+  for (std::int64_t i = 0; i < n; ++i) {
+    if (pluss::table::detail::has_mask(shelf) && !valid[static_cast<std::size_t>(i)]) {
+      cells.emplace_back(std::monostate{});
+    } else {
+      auto scalar = pluss::series::zeros({1}, dtype);
+      std::memcpy(scalar.raw_data(), source + static_cast<std::size_t>(i) * width, width);
+      cells.emplace_back(std::move(scalar));
+    }
+  }
+  return Slot(std::move(cells));
+}
+
+Slot slot_from_shelf_raw(const pluss::table::Shelf& shelf) {
+  PLUSS_CHECK(shelf.defined(), "Slot: cannot convert an undefined Shelf");
+  if (shelf.kind() == pluss::table::ShelfKind::Series) {
+    return slot_from_numeric_shelf_raw(shelf);
+  }
+
+  const auto n = shelf.size();
+  const auto* mask = pluss::table::detail::has_mask(shelf)
+                         ? &*pluss::table::detail::validity_mask(shelf)
+                         : nullptr;
+  const auto valid = mask != nullptr ? mask->host<bool>() : std::vector<bool>{};
+  std::vector<Slot::Value> cells;
+  cells.reserve(static_cast<std::size_t>(n));
+  switch (shelf.kind()) {
+    case pluss::table::ShelfKind::Note: {
+      const auto note = shelf.as_note();
+      for (std::int64_t i = 0; i < n; ++i) {
+        if (mask != nullptr && !valid[static_cast<std::size_t>(i)]) {
+          cells.emplace_back(std::monostate{});
+        } else {
+          cells.emplace_back(pluss::make_note(std::vector<std::string>{std::string(note.at(i))}));
+        }
+      }
+      break;
+    }
+    case pluss::table::ShelfKind::Timeline: {
+      const auto timeline = shelf.as_timeline();
+      const auto ticks = timeline.ticks();
+      const auto zone = std::string(timeline.tz());
+      for (std::int64_t i = 0; i < n; ++i) {
+        if (mask != nullptr && !valid[static_cast<std::size_t>(i)]) {
+          cells.emplace_back(std::monostate{});
+        } else {
+          cells.emplace_back(pluss::timeline::from_epoch(
+              std::vector<std::int64_t>{ticks[static_cast<std::size_t>(i)]}, {1}, zone));
+        }
+      }
+      break;
+    }
+    case pluss::table::ShelfKind::Duration: {
+      const auto nanos = shelf.as_duration().host();
+      for (std::int64_t i = 0; i < n; ++i) {
+        if (mask != nullptr && !valid[static_cast<std::size_t>(i)]) {
+          cells.emplace_back(std::monostate{});
+        } else {
+          cells.emplace_back(pluss::duration::nanos(
+              std::vector<std::int64_t>{nanos[static_cast<std::size_t>(i)]}, {1}));
+        }
+      }
+      break;
+    }
+    case pluss::table::ShelfKind::Series:
+      break;
+  }
+  return Slot(std::move(cells));
+}
+
+pluss::table::Shelf cast_shelf(const pluss::table::Shelf& shelf,
+                              pluss::table::ShelfCastTarget target,
+                              const pluss::table::ShelfCastOptions& options) {
+  switch (target) {
+    case pluss::table::ShelfCastTarget::Series:
+      return shelf.cast(options).series();
+    case pluss::table::ShelfCastTarget::Note:
+      return shelf.cast(options).note();
+    case pluss::table::ShelfCastTarget::Timeline:
+      return shelf.cast(options).timeline();
+    case pluss::table::ShelfCastTarget::Duration:
+      return shelf.cast(options).duration();
+  }
+  PLUSS_FAIL("Slot::cast: unsupported target kind");
 }
 
 std::string series_scalar_to_string(const pluss::Series& series) {
@@ -581,25 +674,417 @@ Slot::Value slot_value_fill_nonfinite(const Slot::Value& value, pluss::table::no
 } // namespace
 
 namespace detail {
+struct PackedSlotData {
+  std::vector<std::uint64_t> refs;
+  std::array<std::vector<std::byte>, 17> numeric;
+  std::vector<std::string> text;
+  std::vector<std::pair<std::int64_t, std::string>> timestamps;
+  std::vector<std::int64_t> durations;
+  std::vector<Slot::Value> fallback;
+};
+
 class SlotImpl final : public pluss::msharp::RefCounted {
 public:
   SlotImpl() = default;
-  explicit SlotImpl(std::vector<Slot::Value> values) : values_(std::move(values)) {}
+  explicit SlotImpl(const SlotImpl& other)
+      : packed_(other.packed_ ? std::make_unique<PackedSlotData>(*other.packed_) : nullptr),
+        values_cache_(other.values_cache_),
+        profile_cache_(other.profile_cache_) {}
+  explicit SlotImpl(std::vector<Slot::Value> values) {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      validate_slot_cell(values[i], static_cast<std::int64_t>(i));
+    }
+    profile_cache_ = analyze_slot(values);
+    if (values.size() < 32) {
+      values_cache_ = std::move(values);
+    } else {
+      packed_ = std::make_unique<PackedSlotData>();
+      packed_->refs.reserve(values.size());
+      for (auto& cell : values) pack(std::move(cell));
+    }
+  }
 
-  void invalidate_profile() noexcept { profile_cache_.reset(); }
+  explicit SlotImpl(const pluss::table::Shelf& shelf) {
+    const auto n = shelf.size();
+    PLUSS_CHECK(n >= 32, "Slot: packed Shelf construction needs at least 32 cells");
+    const auto has_mask = pluss::table::detail::has_mask(shelf);
+    const auto valid = has_mask
+        ? pluss::table::detail::validity_mask(shelf)->host<bool>()
+        : std::vector<bool>{};
+    const auto slot_kind = [&] {
+      switch (shelf.kind()) {
+        case pluss::table::ShelfKind::Series: return SlotKind::Series;
+        case pluss::table::ShelfKind::Note: return SlotKind::Note;
+        case pluss::table::ShelfKind::Timeline: return SlotKind::Timeline;
+        case pluss::table::ShelfKind::Duration: return SlotKind::Duration;
+      }
+      PLUSS_FAIL("Slot: unsupported Shelf kind");
+    }();
+    const auto null_count = has_mask
+        ? static_cast<std::size_t>(std::count(valid.begin(), valid.end(), false))
+        : std::size_t{0};
+    profile_cache_ = SlotProfile{
+        .kind = null_count == static_cast<std::size_t>(n) ? SlotKind::Null : slot_kind,
+        .has_null = null_count != 0,
+        .stream_compatible = null_count == 0};
+    packed_ = std::make_unique<PackedSlotData>();
+    packed_->refs.reserve(static_cast<std::size_t>(n));
+    constexpr auto offset_mask = (std::uint64_t{1} << 56) - 1;
+    auto add_ref = [&](std::uint8_t tag, std::size_t offset) {
+      PLUSS_CHECK(offset <= offset_mask, "Slot: too many packed values");
+      packed_->refs.push_back((static_cast<std::uint64_t>(tag) << 56) | offset);
+    };
+    auto is_null = [&](std::int64_t i) {
+      return has_mask && !valid[static_cast<std::size_t>(i)];
+    };
+    switch (shelf.kind()) {
+      case pluss::table::ShelfKind::Series: {
+        const auto series = shelf.as_series().to(pluss::codem::Platform::CPU).contiguous();
+        const auto tag = static_cast<std::uint8_t>(series.scalar_type());
+        const auto width = pluss::codem::dtype_of(series.scalar_type()).itemsize;
+        const auto* source = reinterpret_cast<const std::byte*>(series.raw_data());
+        auto& bytes = packed_->numeric[tag];
+        bytes.assign(source, source + static_cast<std::size_t>(n) * width);
+        for (std::int64_t i = 0; i < n; ++i)
+          add_ref(is_null(i) ? 20 : tag, static_cast<std::size_t>(i));
+        break;
+      }
+      case pluss::table::ShelfKind::Note: {
+        const auto note = shelf.as_note();
+        for (std::int64_t i = 0; i < n; ++i) {
+          if (is_null(i)) add_ref(20, 0);
+          else {
+            add_ref(17, packed_->text.size());
+            packed_->text.emplace_back(note.at(i));
+          }
+        }
+        break;
+      }
+      case pluss::table::ShelfKind::Timeline: {
+        const auto timeline = shelf.as_timeline();
+        const auto ticks = timeline.ticks();
+        const auto zone = std::string(timeline.tz());
+        for (std::int64_t i = 0; i < n; ++i) {
+          if (is_null(i)) add_ref(20, 0);
+          else {
+            add_ref(18, packed_->timestamps.size());
+            packed_->timestamps.emplace_back(ticks[static_cast<std::size_t>(i)], zone);
+          }
+        }
+        break;
+      }
+      case pluss::table::ShelfKind::Duration: {
+        const auto nanos = shelf.as_duration().host();
+        for (std::int64_t i = 0; i < n; ++i) {
+          if (is_null(i)) add_ref(20, 0);
+          else {
+            add_ref(19, packed_->durations.size());
+            packed_->durations.push_back(nanos[static_cast<std::size_t>(i)]);
+          }
+        }
+        break;
+      }
+    }
+  }
 
-  std::vector<Slot::Value> values_{};
+  std::size_t size() const noexcept {
+    return values_cache_.has_value() ? values_cache_->size() : packed_->refs.size();
+  }
+
+  const Slot::Value& at(std::size_t index) const {
+    if (values_cache_.has_value()) return (*values_cache_)[index];
+    auto found = scalar_cache_.find(index);
+    if (found != scalar_cache_.end()) return found->second;
+    return scalar_cache_.emplace(index, materialize(index)).first->second;
+  }
+
+  const std::vector<Slot::Value>& values() const {
+    if (!values_cache_.has_value()) {
+      std::vector<Slot::Value> out;
+      out.reserve(packed_->refs.size());
+      for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
+        const auto found = scalar_cache_.find(i);
+        out.push_back(found == scalar_cache_.end() ? materialize(i) : found->second);
+      }
+      values_cache_ = std::move(out);
+      packed_.reset();
+    }
+    return *values_cache_;
+  }
+
+  void push(Slot::Value value) {
+    const auto added_kind = slot_kind_of_value(value);
+    if (!profile_cache_.has_value()) profile_cache_ = analyze_slot(values());
+    auto profile = *profile_cache_;
+    if (profile.kind == SlotKind::Empty) {
+      profile.kind = added_kind;
+      profile.has_null = added_kind == SlotKind::Null;
+      profile.stream_compatible = added_kind != SlotKind::Null;
+    } else if (added_kind == SlotKind::Null) {
+      profile.has_null = true;
+      profile.stream_compatible = false;
+    } else if (profile.kind == SlotKind::Null) {
+      profile.kind = added_kind;
+      profile.stream_compatible = false;
+    } else if (profile.kind != added_kind) {
+      profile.kind = SlotKind::Mixed;
+      profile.stream_compatible = false;
+    } else if (added_kind == SlotKind::Series && profile.stream_compatible) {
+      const auto dtype = std::get<pluss::Series>(value).scalar_type();
+      if (packed_) {
+        const auto first_tag = static_cast<std::uint8_t>(packed_->refs.front() >> 56);
+        profile.stream_compatible = first_tag == static_cast<std::uint8_t>(dtype);
+      } else {
+        const auto& first = std::get<pluss::Series>(values_cache_->front());
+        profile.stream_compatible = first.scalar_type() == dtype;
+      }
+    }
+    if (packed_) {
+      pack(std::move(value));
+    } else {
+      values_cache_->push_back(std::move(value));
+    }
+    profile_cache_ = profile;
+  }
+
+private:
+  Slot::Value materialize(std::size_t index) const {
+    const auto ref = packed_->refs[index];
+    const auto tag = static_cast<std::uint8_t>(ref >> 56);
+    const auto offset = static_cast<std::size_t>(ref & ((std::uint64_t{1} << 56) - 1));
+    Slot::Value cell;
+    if (tag < 17) {
+      const auto dtype = static_cast<pluss::codem::ScalarType>(tag);
+      const auto width = pluss::codem::dtype_of(dtype).itemsize;
+      auto scalar = pluss::series::zeros({1}, dtype);
+      std::memcpy(scalar.raw_data(), packed_->numeric[tag].data() + offset * width, width);
+      cell = std::move(scalar);
+    } else if (tag == 17) {
+      cell = pluss::make_note(std::vector<std::string>{packed_->text[offset]});
+    } else if (tag == 18) {
+      const auto& stamp = packed_->timestamps[offset];
+      cell = pluss::timeline::from_epoch({stamp.first}, {1}, stamp.second);
+    } else if (tag == 19) {
+      cell = pluss::duration::nanos({packed_->durations[offset]}, {1});
+    } else if (tag == 21) {
+      cell = packed_->fallback[offset];
+    }
+    return cell;
+  }
+
+public:
+  std::optional<pluss::table::Shelf> compact_shelf() const {
+    if (values_cache_.has_value() || !packed_ || !packed_->fallback.empty() ||
+        !profile_cache_.has_value()) return std::nullopt;
+    const auto kind = profile_cache_->kind;
+    if (kind != SlotKind::Series && kind != SlotKind::Note &&
+        kind != SlotKind::Timeline && kind != SlotKind::Duration) return std::nullopt;
+    const auto n = static_cast<std::int64_t>(packed_->refs.size());
+    std::vector<bool> valid(packed_->refs.size(), true);
+    bool has_null = false;
+    for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
+      if (static_cast<std::uint8_t>(packed_->refs[i] >> 56) == 20) {
+        valid[i] = false;
+        has_null = true;
+      }
+    }
+    const auto mask = has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt;
+    if (kind == SlotKind::Series) {
+      std::optional<std::uint8_t> dtype_tag;
+      for (const auto ref : packed_->refs) {
+        const auto tag = static_cast<std::uint8_t>(ref >> 56);
+        if (tag == 20) continue;
+        if (tag >= 17 || (dtype_tag.has_value() && *dtype_tag != tag)) return std::nullopt;
+        dtype_tag = tag;
+      }
+      if (!dtype_tag.has_value()) return std::nullopt;
+      const auto dtype = static_cast<pluss::codem::ScalarType>(*dtype_tag);
+      const auto width = pluss::codem::dtype_of(dtype).itemsize;
+      auto out = pluss::series::zeros({n}, dtype);
+      auto* dst = out.raw_data();
+      for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
+        if (!valid[i]) continue;
+        const auto offset = static_cast<std::size_t>(packed_->refs[i] & ((std::uint64_t{1} << 56) - 1));
+        std::memcpy(dst + i * width, packed_->numeric[*dtype_tag].data() + offset * width, width);
+      }
+      return pluss::table::Shelf(out, mask);
+    }
+    if (kind == SlotKind::Note) {
+      std::vector<std::string> out(packed_->refs.size());
+      for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
+        if (!valid[i]) continue;
+        if (static_cast<std::uint8_t>(packed_->refs[i] >> 56) != 17) return std::nullopt;
+        out[i] = packed_->text[static_cast<std::size_t>(packed_->refs[i] & ((std::uint64_t{1} << 56) - 1))];
+      }
+      return pluss::table::Shelf(pluss::make_note(out), mask);
+    }
+    if (kind == SlotKind::Timeline) {
+      std::vector<std::int64_t> ticks(packed_->refs.size(), 0);
+      std::optional<std::string> zone;
+      for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
+        if (!valid[i]) continue;
+        if (static_cast<std::uint8_t>(packed_->refs[i] >> 56) != 18) return std::nullopt;
+        const auto& stamp = packed_->timestamps[static_cast<std::size_t>(packed_->refs[i] & ((std::uint64_t{1} << 56) - 1))];
+        if (zone.has_value() && *zone != stamp.second) return std::nullopt;
+        zone = stamp.second;
+        ticks[i] = stamp.first;
+      }
+      return pluss::table::Shelf(pluss::timeline::from_epoch(ticks, {n}, zone.value_or("UTC")), mask);
+    }
+    std::vector<std::int64_t> nanos(packed_->refs.size(), 0);
+    for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
+      if (!valid[i]) continue;
+      if (static_cast<std::uint8_t>(packed_->refs[i] >> 56) != 19) return std::nullopt;
+      nanos[i] = packed_->durations[static_cast<std::size_t>(packed_->refs[i] & ((std::uint64_t{1} << 56) - 1))];
+    }
+    return pluss::table::Shelf(pluss::duration::nanos(nanos, {n}), mask);
+  }
+
+private:
+  void pack(Slot::Value value) {
+    auto add_ref = [&](std::uint8_t tag, std::size_t offset) {
+      PLUSS_CHECK(offset < (std::uint64_t{1} << 56), "Slot: too many packed values");
+      packed_->refs.push_back((static_cast<std::uint64_t>(tag) << 56) | offset);
+    };
+    if (auto* number = std::get_if<pluss::Series>(&value);
+        number != nullptr && number->platform() == pluss::codem::Platform::CPU) {
+      const auto tag = static_cast<std::uint8_t>(number->scalar_type());
+      auto& bytes = packed_->numeric[tag];
+      const auto width = pluss::codem::dtype_of(number->scalar_type()).itemsize;
+      const auto offset = bytes.size() / width;
+      const auto scalar = number->contiguous();
+      const auto* raw = reinterpret_cast<const std::byte*>(scalar.raw_data());
+      bytes.insert(bytes.end(), raw, raw + width);
+      add_ref(tag, offset);
+    } else if (auto* note = std::get_if<pluss::Note>(&value);
+               note != nullptr && note->dtype() == pluss::coden::NoteDType::Text) {
+      add_ref(17, packed_->text.size());
+      packed_->text.emplace_back(note->at(0));
+    } else if (auto* stamp = std::get_if<pluss::Timeline>(&value)) {
+      add_ref(18, packed_->timestamps.size());
+      packed_->timestamps.emplace_back(stamp->ticks()[0], std::string(stamp->tz()));
+    } else if (auto* duration = std::get_if<pluss::Duration>(&value)) {
+      add_ref(19, packed_->durations.size());
+      packed_->durations.push_back(duration->host()[0]);
+    } else if (std::holds_alternative<std::monostate>(value)) {
+      add_ref(20, 0);
+    } else {
+      add_ref(21, packed_->fallback.size());
+      packed_->fallback.push_back(std::move(value));
+    }
+  }
+
+  mutable std::unique_ptr<PackedSlotData> packed_{};
+  mutable std::unordered_map<std::size_t, Slot::Value> scalar_cache_{};
+  mutable std::optional<std::vector<Slot::Value>> values_cache_{};
+
+public:
   mutable std::optional<SlotProfile> profile_cache_{};
 };
 } // namespace detail
 
 namespace {
 
+Slot slot_from_shelf(const pluss::table::Shelf& shelf) {
+  return Slot::from_shelf(shelf);
+}
+
+Slot slot_from_numeric_shelf(const pluss::table::Shelf& shelf) {
+  PLUSS_CHECK(shelf.kind() == pluss::table::ShelfKind::Series,
+              "Slot: numeric Shelf result must contain Series values");
+  return Slot::from_shelf(shelf);
+}
+
 const SlotProfile& slot_profile(const detail::SlotImpl& impl) {
   if (!impl.profile_cache_.has_value()) {
-    impl.profile_cache_ = analyze_slot(impl.values_);
+    impl.profile_cache_ = analyze_slot(impl.values());
   }
   return *impl.profile_cache_;
+}
+
+pluss::table::Shelf slot_family_shelf(const Slot& slot,
+                                     SlotKind required_kind,
+                                     std::string_view where) {
+  PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
+  PLUSS_CHECK(slot.kind() == required_kind,
+              std::string(where) + ": slot kind must be " + slot_kind_name(required_kind));
+  return slot.tabelize();
+}
+
+// Apply a length-preserving Shelf operation to each compatible kind of a mixed
+// Slot, then restore the original cell order and null positions.
+template <typename Operation>
+Slot slot_map_mixed_shelf(const Slot& input, std::string_view where,
+                         Operation&& operation) {
+  struct Batch {
+    SlotKind kind{SlotKind::Empty};
+    std::optional<pluss::codem::ScalarType> dtype{};
+    std::vector<std::int64_t> positions{};
+    std::vector<Slot::Value> values{};
+  };
+
+  std::vector<Batch> batches;
+  std::vector<std::int64_t> individual_positions;
+  std::vector<Slot::Value> out(static_cast<std::size_t>(input.size()),
+                               std::monostate{});
+
+  for (std::int64_t i = 0; i < input.size(); ++i) {
+    const auto& value = input.at(i);
+    const auto kind = slot_kind_of_value(value);
+    if (kind == SlotKind::Null) continue;
+    if (!slot_value_scalar_like(value) || kind == SlotKind::Duration) {
+      individual_positions.push_back(i);
+      continue;
+    }
+    const auto dtype = kind == SlotKind::Series
+        ? std::optional(std::get<pluss::Series>(value).scalar_type())
+        : std::nullopt;
+    auto batch = std::find_if(batches.begin(), batches.end(),
+                              [&](const Batch& candidate) {
+                                return candidate.kind == kind && candidate.dtype == dtype;
+                              });
+    if (batch == batches.end()) {
+      batches.push_back(Batch{.kind = kind, .dtype = dtype});
+      batch = std::prev(batches.end());
+    }
+    batch->positions.push_back(i);
+    batch->values.push_back(value);
+  }
+
+  for (auto& batch : batches) {
+    const auto batched = Slot(std::move(batch.values));
+    const auto result = slot_from_shelf(operation(
+        slot_family_shelf(batched, batch.kind, where)));
+    PLUSS_CHECK(result.size() == static_cast<std::int64_t>(batch.positions.size()),
+                std::string(where) + ": Shelf operation changed the number of cells");
+    const auto& result_values = result.values();
+    for (std::size_t j = 0; j < batch.positions.size(); ++j)
+      out[static_cast<std::size_t>(batch.positions[j])] = result_values[j];
+  }
+
+  for (const auto position : individual_positions) {
+    const auto result = operation(shelf_from_slot_value(input.at(position)));
+    PLUSS_CHECK(result.size() == 1,
+                std::string(where) + ": Shelf operation changed the number of cells");
+    out[static_cast<std::size_t>(position)] =
+        slot_value_from_shelf_payload(result);
+  }
+  return Slot(std::move(out));
+}
+
+// Reuse Shelf's sampling contract for a mixed Slot without converting its
+// heterogeneous payload. The sampled integer column is only a row plan.
+std::vector<std::int64_t> slot_sample_rows(std::int64_t size,
+                                           std::optional<std::int64_t> count,
+                                           std::optional<std::uint64_t> seed,
+                                           bool replace) {
+  std::vector<std::int64_t> rows(static_cast<std::size_t>(size));
+  std::iota(rows.begin(), rows.end(), std::int64_t{0});
+  const auto row_shelf = pluss::table::Shelf(pluss::make_series(std::move(rows), {size}));
+  const auto selected = count.has_value()
+      ? row_shelf.sample(*count, seed.value_or(std::random_device{}()), replace)
+      : row_shelf.shuffle(seed);
+  return selected.as_series().host<std::int64_t>();
 }
 
 } // namespace

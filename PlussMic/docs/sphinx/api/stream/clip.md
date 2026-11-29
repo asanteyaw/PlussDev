@@ -94,8 +94,8 @@ Shelf::clip is only valid for Series payload
     <span class="label">Previous</span>
     <span class="title">clear_label_</span>
   </a>
-  <a class="next-link" href="defined.html">
+  <a class="next-link" href="cumsum.html">
     <span class="label">Next</span>
-    <span class="title">defined</span>
+    <span class="title">cumsum</span>
   </a>
 </div>

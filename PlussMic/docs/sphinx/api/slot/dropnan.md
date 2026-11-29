@@ -27,7 +27,7 @@ The cells of the other kinds are left exactly as they were. Here is what `dropna
 
 It is the exact counterpart of the matching `is...` method: `x.dropnan()` keeps the positions where `x.isnan()` is `false`.
 
-`Slot` holds the rule for scribble. A slot cell that is a one-element number is treated exactly like a `Stream` record. A cell that holds a list of numbers is flagged when **any** number inside it is flagged.
+`Slot` holds the rule for scribble. Each Slot cell contains one scalar Pluss value or an explicit null. Numeric cells follow the same nonfinite rules as individual Stream records.
 
 ## Parameters
 
@@ -138,47 +138,13 @@ ptype: Series
 
 Every value is an ordinary number, so there is nothing to drop and every row is still there.
 
-Example 4. A cell that holds a list is dropped as a whole when the list contains the kind.
-
-```cpp
-using namespace pluss::scribble;
-
-const double nan = pluss::series::scalar_nan;
-const double inf = pluss::series::scalar_inf;
-
-auto x = Slot({
-    pluss::make_series({1.0, 2.0}), pluss::make_series({1.0, nan}), pluss::make_series({2.0, inf}),
-    pluss::make_series({-inf, 3.0}), std::monostate{}});
-
-auto out = x.dropnan();
-std::cout << "cells kept: " << out.size() << "\n";
-for (std::int64_t i = 0; i < out.size(); ++i) {
-    if (std::holds_alternative<std::monostate>(out.at(i))) { std::cout << i << ": NULL\n"; continue; }
-    std::cout << i << ": " << std::get<pluss::Series>(out.at(i)) << "\n";
-}
-```
-
-### Output
-
-```text
-cells kept: 4
-0: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[1, 2]
-1: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[2, inf]
-2: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[-inf, 3]
-3: NULL
-```
-
-The five cells are `{1, 2}`, `{1, NaN}`, `{2, +inf}`, `{-inf, 3}` and an empty cell. A cell is dropped as a whole when what is inside it matches, so the cells that remain are the original cells 0, 2, 3, 4. Nothing inside a surviving cell is changed.
 
 ## Notes
 
 - `NULL` is **not** `NaN`: this method does not look at the validity mask. `dropnull` / `fillnull` handle missing cells; `dropinvalid` / `fillinvalid` handle all three kinds at once.
 - Data whose type cannot hold `NaN` or an infinity (integers, booleans, text, timestamps, durations) is never affected: it has none to find, so it is reported as having none, kept whole, and left unchanged.
 - Statistics skip `NULL` cells and **do not** skip `NaN`: a `NaN` makes `sum()`, `mean()`, `min()`, `max()`, `median()` and `std()` of its column `NaN`, and `count()` counts it as a value. An infinity propagates the way arithmetic says it should (`sum` of a column holding `+inf` is `+inf`). Use `dropnan()` (or `dropinvalid()`) first when a statistic should ignore them.
-- A cell that holds a list of numbers is one cell: it is flagged, dropped or filled according to what is **inside** it. A cell that holds text, a timestamp or a duration cannot hold `NaN` or an infinity and is never flagged.
+- Each cell contains one scalar Pluss value or null. Text, timestamp and duration cells cannot hold `NaN` or an infinity and are never flagged.
 - A `Timeline`'s "not a time" (`NaT`) is a separate thing from `NaN`: it is asked about with `isnat`, never with this method.
 - Printing keeps the kinds apart: `head()`, `tail()` and `std::cout` show `NULL`, `NaN`, `inf` and `-inf`, and a PlussView window shows `NULL` on a red background and `NAN`, `INF` and `-INF` on a neutral one.
 

@@ -86,6 +86,10 @@ std::cout << out.to_json();
   narrower shorthand for.
 
 <div class="pluss-inline-prev-next">
+  <a class="prev-link" href="add.html">
+    <span class="label">Previous</span>
+    <span class="title">add</span>
+  </a>
   <a class="next-link" href="at.html">
     <span class="label">Next</span>
     <span class="title">at</span>

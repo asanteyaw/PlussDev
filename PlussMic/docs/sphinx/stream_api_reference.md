@@ -34,6 +34,7 @@ stream_timeline_accessor_api_reference
 stream_ts_accessor_api_reference
 stream_lbl_accessor_api_reference
 api/stream/abs
+api/stream/add
 api/stream/as_duration
 api/stream/as_note
 api/stream/as_series
@@ -44,6 +45,7 @@ api/stream/cast
 api/stream/clear_label
 api/stream/clear_label_
 api/stream/clip
+api/stream/cumsum
 api/stream/defined
 api/stream/distinct
 api/stream/drop_meta
@@ -88,9 +90,13 @@ api/stream/mean
 api/stream/meta
 api/stream/min
 api/stream/ndistinct
+api/stream/nnan
+api/stream/nneginf
+api/stream/nnull
 api/stream/notinf
 api/stream/notnan
 api/stream/notnull
+api/stream/nposinf
 api/stream/nrecords
 api/stream/nt
 api/stream/plot
@@ -114,6 +120,7 @@ api/stream/to_string
 api/stream/ts
 api/stream/unique
 api/stream/var
+api/stream/value
 api/stream/with_label
 api/stream/with_label_
 api/stream/with_meta

@@ -16,6 +16,84 @@ Stream wrap_binary_with_label(const Stream& lhs,
 }
 } // namespace
 
+Stream Stream::compare(double other, pluss::table::ShelfBinaryCompareOp op) const {
+  PLUSS_CHECK(defined(), "Stream::compare: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().compare(other, op));
+}
+
+Stream Stream::compare(std::string_view other, pluss::table::ShelfBinaryCompareOp op) const {
+  PLUSS_CHECK(defined(), "Stream::compare: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().compare(other, op));
+}
+
+Stream Stream::compare(const Stream& other, pluss::table::ShelfBinaryCompareOp op) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::compare: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().compare(other.to_shelf(), op), copy_label(other));
+}
+
+#define PLUSS_STREAM_NAMED_COMPARE(method, op)                             \
+  Stream Stream::method(double other) const { return compare(other, op); } \
+  Stream Stream::method(std::string_view other) const { return compare(other, op); } \
+  Stream Stream::method(const Stream& other) const { return compare(other, op); }
+
+PLUSS_STREAM_NAMED_COMPARE(eq, pluss::table::ShelfBinaryCompareOp::Eq)
+PLUSS_STREAM_NAMED_COMPARE(ne, pluss::table::ShelfBinaryCompareOp::Ne)
+PLUSS_STREAM_NAMED_COMPARE(lt, pluss::table::ShelfBinaryCompareOp::Lt)
+PLUSS_STREAM_NAMED_COMPARE(le, pluss::table::ShelfBinaryCompareOp::Le)
+PLUSS_STREAM_NAMED_COMPARE(gt, pluss::table::ShelfBinaryCompareOp::Gt)
+PLUSS_STREAM_NAMED_COMPARE(ge, pluss::table::ShelfBinaryCompareOp::Ge)
+#undef PLUSS_STREAM_NAMED_COMPARE
+
+Stream Stream::between(double lo, double hi, bool inclusive) const {
+  PLUSS_CHECK(defined(), "Stream::between: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().between(lo, hi, inclusive));
+}
+
+Stream Stream::between(std::string_view lo, std::string_view hi, bool inclusive) const {
+  PLUSS_CHECK(defined(), "Stream::between: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().between(lo, hi, inclusive));
+}
+
+#define PLUSS_STREAM_NAMED_BINARY(method)                                      \
+  Stream Stream::method(double other) const {                                  \
+    PLUSS_CHECK(defined(), "Stream::" #method ": undefined operand");        \
+    return wrap_binary_with_label(*this, to_shelf().method(other));            \
+  }                                                                            \
+  Stream Stream::method(const Stream& other) const {                           \
+    PLUSS_CHECK(defined() && other.defined(),                                  \
+                "Stream::" #method ": undefined operand");                   \
+    return wrap_binary_with_label(*this, to_shelf().method(other.to_shelf()),  \
+                                  copy_label(other));                          \
+  }
+
+PLUSS_STREAM_NAMED_BINARY(radd)
+PLUSS_STREAM_NAMED_BINARY(rsub)
+PLUSS_STREAM_NAMED_BINARY(rmul)
+PLUSS_STREAM_NAMED_BINARY(rdiv)
+PLUSS_STREAM_NAMED_BINARY(truediv)
+PLUSS_STREAM_NAMED_BINARY(rtruediv)
+PLUSS_STREAM_NAMED_BINARY(floordiv)
+PLUSS_STREAM_NAMED_BINARY(rfloordiv)
+PLUSS_STREAM_NAMED_BINARY(rmod)
+PLUSS_STREAM_NAMED_BINARY(rpow)
+#undef PLUSS_STREAM_NAMED_BINARY
+
+#define PLUSS_STREAM_NAMED_LOGIC(method)                                       \
+  Stream Stream::method(const Stream& other) const {                           \
+    PLUSS_CHECK(defined() && other.defined(),                                  \
+                "Stream::" #method ": undefined operand");                   \
+    return wrap_flag_with_label(*this, to_shelf().method(other.to_shelf()),    \
+                                copy_label(other));                            \
+  }
+
+PLUSS_STREAM_NAMED_LOGIC(land)
+PLUSS_STREAM_NAMED_LOGIC(rand)
+PLUSS_STREAM_NAMED_LOGIC(lor)
+PLUSS_STREAM_NAMED_LOGIC(ror)
+PLUSS_STREAM_NAMED_LOGIC(lxor)
+PLUSS_STREAM_NAMED_LOGIC(rxor)
+#undef PLUSS_STREAM_NAMED_LOGIC
+
 #define PLUSS_SIGNAL_DEFINE_MATH_OP(OP)                                                     \
   Stream operator OP(const Stream& lhs, double rhs) {                                       \
     PLUSS_CHECK(lhs.defined(), "Stream operator" #OP ": lhs undefined");                    \

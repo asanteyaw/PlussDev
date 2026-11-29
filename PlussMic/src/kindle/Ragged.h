@@ -21,6 +21,8 @@
 #include <string_view>
 #include <vector>
 
+#include "common/ObservationState.h"
+
 namespace pluss::kindle {
 
 class Catalog;
@@ -123,6 +125,13 @@ struct RaggedLayout {
   // For each index of [window_begin, window_end): how many streams have a
   // record there (O(streams + longest), no per-stream sweep).
   std::vector<std::int64_t> presence() const;
+
+  // Resolve one positional observation in the selected window. The caller can
+  // then apply the input stream's validity bit at `physical_position` through
+  // ObservationLocation::with_validity(). Label alignment is resolved by the
+  // calling operation and does not use this positional mapping.
+  pluss::mic::ObservationLocation locate_positional(std::size_t stream_index,
+                                                    std::int64_t row) const;
 
   // Stream position of window record r is r + shift_of(stream key).
   std::int64_t shift_of(std::string_view key) const;

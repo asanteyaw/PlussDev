@@ -61,6 +61,9 @@ add_executable(plussmic_table_gap_benchmark
 add_executable(plussmic_scribble_gap_benchmark
   ${CMAKE_CURRENT_SOURCE_DIR}/scribble_gap_benchmark.cpp
 )
+add_executable(plussmic_slot_storage_benchmark EXCLUDE_FROM_ALL
+  ${CMAKE_CURRENT_SOURCE_DIR}/slot_storage_benchmark.cpp
+)
 
 target_link_libraries(plussmic_table_csv_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_atlas_view_smoke PRIVATE PlussMic)
@@ -80,6 +83,10 @@ target_link_libraries(plussmic_bi_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_bi_serve_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_table_gap_benchmark PRIVATE PlussMic)
 target_link_libraries(plussmic_scribble_gap_benchmark PRIVATE PlussMic)
+target_link_libraries(plussmic_slot_storage_benchmark PRIVATE PlussMic)
+if (WIN32)
+  target_link_libraries(plussmic_slot_storage_benchmark PRIVATE psapi)
+endif()
 target_compile_definitions(plussmic_table_csv_tests PRIVATE
   PLUSSMIC_SOURCE_DIR=\"${PLUSSMIC_ROOT_DIR}\"
 )

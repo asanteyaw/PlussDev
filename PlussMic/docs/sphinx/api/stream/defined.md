@@ -82,9 +82,9 @@ Stream: undefined handle
   stream.
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="clip.html">
+  <a class="prev-link" href="cumsum.html">
     <span class="label">Previous</span>
-    <span class="title">clip</span>
+    <span class="title">cumsum</span>
   </a>
   <a class="next-link" href="distinct.html">
     <span class="label">Next</span>

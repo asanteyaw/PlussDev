@@ -28,6 +28,11 @@ class SlotImpl;
 class SlotCastAccessor;
 class SlotNoteAccessor;
 class SlotTimelineAccessor;
+class SlotValue;
+class Registry;
+class SlotGroupBuilder;
+class SlotGrouped;
+class SlotTimeSeriesAccessor;
 
 enum class SlotKind : std::uint8_t {
   Empty = 0,
@@ -53,6 +58,7 @@ public:
   explicit Slot(std::vector<Value> values);
   Slot(std::initializer_list<Value> values);
   explicit Slot(Value value);
+  static Slot from_shelf(const pluss::table::Shelf& shelf);
   Slot(const Slot& other);
   Slot(Slot&& other) noexcept;
   Slot& operator=(const Slot& other);
@@ -63,35 +69,79 @@ public:
   bool unique() const noexcept;
 
   std::int64_t size() const;
+  std::int64_t ncases() const;
   bool empty() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
   SlotKind kind() const;
   std::string ptype() const;
+  Slot dtype() const;
   const std::vector<Value>& values() const;
   const Value& at(std::int64_t i) const;
+  SlotValue value(std::int64_t i) const;
 
   Slot push(const Value& value) const;
   Slot& push_(const Value& value);
   Slot head(std::int64_t n = 5) const;
   Slot tail(std::int64_t n = 5) const;
+  Slot view(std::int64_t start, std::int64_t stop) const;
+  Slot top(std::int64_t n) const;
+  Slot bottom(std::int64_t n) const;
   Slot slice(std::int64_t start, std::int64_t stop) const;
   Slot take(std::span<const std::int64_t> indices) const;
+  Slot sample(std::int64_t n) const;
+  Slot sample(std::int64_t n, std::uint64_t random_state, bool replace = false) const;
+  Slot shuffle(std::optional<std::uint64_t> random_state = std::nullopt) const;
+  Slot append(const Slot& other) const;
+  Slot shift(std::int64_t periods = 1) const;
+  Slot arrange(bool ascending = true, bool nulls_last = true) const;
+  Slot sort(bool ascending = true, bool nulls_last = true) const;
+  Slot interp(std::int64_t limit = -1) const;
+  Slot ffill(std::int64_t limit = -1) const;
+  Slot bfill(std::int64_t limit = -1) const;
   Slot filter(const std::function<bool(const Value&)>& predicate) const;
   Slot transform(const std::function<Value(const Value&)>& fn) const;
+  Slot map(const std::function<Value(const Value&)>& fn) const;
+  Slot flow(const std::function<Slot(const Slot&)>& fn) const;
+  Slot fold(const std::function<Slot(const Slot&)>& fn,
+            pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
+  Slot transform(const std::function<Slot(const Slot&)>& fn,
+                 pluss::table::ResultShape shape = pluss::table::ResultShape::Preserve) const;
+  SlotGroupBuilder group(const pluss::table::ShelfGroupOptions& options = {}) const;
+  Slot describe(bool render = false) const;
+  pluss::table::DataFrame extract(std::string_view pattern,
+      pluss::msharp::RangeView::Of<std::string_view> names = {}) const;
+  Registry framerize(std::string_view field = {}) const;
+  std::string info_string() const;
+  void info() const;
+  void info(std::ostream& os) const;
+  pluss::kindle::StreamPlotAccessor plot() const;
+  SlotTimeSeriesAccessor ts() const;
+  Slot put(const pluss::table::Shelf& bool_mask, const Slot& value) const;
+  Slot put(const pluss::table::Shelf& bool_mask, double value) const;
+  Slot put(const pluss::table::Shelf& bool_mask, std::string_view value) const;
+  Slot put(const pluss::table::Shelf& bool_mask, pluss::null_t value) const;
+  static Slot select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
+                     pluss::msharp::RangeView::Of<Slot> choices,
+                     const Slot& default_value);
   Slot concat(const Slot& other) const;
   std::unordered_map<std::string, std::int64_t> type_counts() const;
 
   Slot isnull() const;
   Slot notnull() const;
   Slot invalid() const;
-  // NaN and infinity are values, not missing cells (see table/NonFinite.h). A Slot cell holding a Series is flagged when the
-  // Series contains at least one NaN / infinity (the rule invalid() uses); a stream-compatible Slot delegates element-wise to Stream.
+  // Each cell contains one scalar Pluss value or null. NaN and infinity are
+  // values, not missing cells (see table/NonFinite.h).
   Slot isnan() const;
   Slot notnan() const;
   Slot isinf() const;
   Slot isposinf() const;
   Slot isneginf() const;
   Slot notinf() const;
+  Slot isfinite() const;
+  std::int64_t nnull() const;
+  std::int64_t nnan() const;
+  std::int64_t nposinf() const;
+  std::int64_t nneginf() const;
   Slot dropnan() const;
   Slot dropinf() const;
   Slot dropposinf() const;
@@ -109,6 +159,10 @@ public:
   }
   Slot fillnull(const pluss::Timeline& value) const;
   Slot fillnull(const pluss::Duration& value) const;
+  Slot& fillnull_(double value);
+  Slot& fillnull_(std::string_view value);
+  Slot& fillnull_(const pluss::Timeline& value);
+  Slot& fillnull_(const pluss::Duration& value);
   Slot dropnull() const;
   Slot distinct(pluss::kindle::DistinctOptions options = {}) const;
   Slot freq(pluss::kindle::FreqOptions options = {}) const;
@@ -119,14 +173,132 @@ public:
   SlotNoteAccessor nt() const;
   SlotTimelineAccessor tl() const;
   Slot sum() const;
+  Slot prod() const;
+  Slot count(bool count_true = true) const;
+  Slot any(bool skipnull = true) const;
+  Slot all(bool skipnull = true) const;
   Slot mean() const;
+  Slot median() const;
+  Slot percentiles(pluss::msharp::RangeView::Double points = {0.25, 0.5, 0.75},
+                   std::int64_t min_count = 1) const;
+  Slot mode(bool drop_nulls = true) const;
+  Slot rank(pluss::table::RankTieRule ties = pluss::table::RankTieRule::Average,
+            pluss::table::RankNullRule nulls = pluss::table::RankNullRule::Keep,
+            bool ascending = true,
+            bool percentage = false) const;
+  Slot duplicated(bool keep_first = true, bool keep_last = false) const;
+  Slot repeated() const;
+  Slot var(bool unbiased = true) const;
+  Slot std(bool unbiased = true) const;
   Slot min() const;
   Slot max() const;
+  Slot csmin() const;
+  Slot csmax() const;
+  Slot abs() const;
+  Slot clip(double min_value, double max_value) const;
+  Slot log() const;
+  Slot exp() const;
+  Slot add(double other) const;
+  Slot add(const Slot& other) const;
+  Slot radd(double other) const;
+  Slot radd(const Slot& other) const;
+  Slot sub(double other) const;
+  Slot sub(const Slot& other) const;
+  Slot rsub(double other) const;
+  Slot rsub(const Slot& other) const;
+  Slot mul(double other) const;
+  Slot mul(const Slot& other) const;
+  Slot rmul(double other) const;
+  Slot rmul(const Slot& other) const;
+  Slot div(double other) const;
+  Slot div(const Slot& other) const;
+  Slot rdiv(double other) const;
+  Slot rdiv(const Slot& other) const;
+  Slot truediv(double other) const;
+  Slot truediv(const Slot& other) const;
+  Slot rtruediv(double other) const;
+  Slot rtruediv(const Slot& other) const;
+  Slot floordiv(double other) const;
+  Slot floordiv(const Slot& other) const;
+  Slot rfloordiv(double other) const;
+  Slot rfloordiv(const Slot& other) const;
+  Slot mod(double other) const;
+  Slot mod(const Slot& other) const;
+  Slot rmod(double other) const;
+  Slot rmod(const Slot& other) const;
+  Slot pow(double other) const;
+  Slot pow(const Slot& other) const;
+  Slot rpow(double other) const;
+  Slot rpow(const Slot& other) const;
+  Slot round(std::int64_t decimals = 0) const;
+  Slot compare(double other, pluss::table::ShelfBinaryCompareOp op) const;
+  Slot compare(std::string_view other, pluss::table::ShelfBinaryCompareOp op) const;
+  Slot compare(const Slot& other, pluss::table::ShelfBinaryCompareOp op) const;
+  Slot eq(double other) const;
+  Slot eq(std::string_view other) const;
+  Slot eq(const Slot& other) const;
+  Slot ne(double other) const;
+  Slot ne(std::string_view other) const;
+  Slot ne(const Slot& other) const;
+  Slot lt(double other) const;
+  Slot lt(std::string_view other) const;
+  Slot lt(const Slot& other) const;
+  Slot le(double other) const;
+  Slot le(std::string_view other) const;
+  Slot le(const Slot& other) const;
+  Slot gt(double other) const;
+  Slot gt(std::string_view other) const;
+  Slot gt(const Slot& other) const;
+  Slot ge(double other) const;
+  Slot ge(std::string_view other) const;
+  Slot ge(const Slot& other) const;
+  Slot land(const Slot& other) const;
+  Slot rand(const Slot& other) const;
+  Slot lor(const Slot& other) const;
+  Slot ror(const Slot& other) const;
+  Slot lxor(const Slot& other) const;
+  Slot rxor(const Slot& other) const;
+  Slot between(double lo, double hi, bool inclusive = false) const;
+  Slot between(std::string_view lo, std::string_view hi, bool inclusive = true) const;
+  Slot bucketize(pluss::msharp::RangeView::Double bins,
+                 pluss::msharp::RangeView::Int labels = {},
+                 bool right = true,
+                 bool include_lowest = true) const;
+  Slot window(std::int64_t width, pluss::table::ShelfWindowOp op,
+              std::int64_t min_periods = 1) const;
+  Slot weigh(pluss::msharp::RangeView::Double weights,
+             pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+             std::int64_t min_count = 1) const;
+  Slot bounded(const pluss::table::WindowBoundsFn& bounds,
+               pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+               const pluss::table::WindowOptions& options = {}) const;
+  Slot cumsum(bool skip_nulls = true) const;
+  Slot cumprod(bool skip_nulls = true) const;
+  Slot cummin(bool skip_nulls = true) const;
+  Slot cummax(bool skip_nulls = true) const;
+  Slot scan(pluss::table::ScanStatistic statistic, bool skip_nulls = true) const;
+  Slot se(pluss::table::ErrorTarget target = pluss::table::ErrorTarget::Mean,
+          const pluss::table::StatisticOptions& options = {}) const;
+  Slot skew(std::int64_t min_count = 3) const;
+  Slot kurtosis(std::int64_t min_count = 4) const;
+  double corr(const Slot& other,
+              pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson) const;
+  Slot corr_with(const Slot& other,
+                 pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
+                 std::int64_t min_count = 1) const;
+  Slot covar(const Slot& other, const pluss::table::StatisticOptions& options = {}) const;
+  Slot matmul(const Slot& other) const;
 
   // Conversion for bridge paths (throws when slot is not stream-compatible).
   pluss::kindle::Stream kindelize() const;
+  Slot scribbelize() const;
   // 1D counterpart to Registry::tabelize()/Axel::tabelize().
   pluss::table::Shelf tabelize() const;
+
+  pluss::Series as_series() const;
+  pluss::Note as_note() const;
+  pluss::Timeline as_timeline() const;
+  pluss::Duration as_duration() const;
 
   std::string to_string() const;
   std::string to_json() const;
@@ -143,6 +315,114 @@ private:
   detail::SlotImpl& mut_impl_();
 
   pluss::msharp::intrusive_ptr<detail::SlotImpl> impl_{nullptr};
+};
+
+class SlotGroupBuilder {
+public:
+  explicit SlotGroupBuilder(Slot value, pluss::table::ShelfGroupOptions options = {});
+  SlotGrouped by(const Slot& key) const;
+  SlotGrouped by(const pluss::table::Shelf& key) const;
+private:
+  Slot value_{};
+  pluss::table::ShelfGroupOptions options_{};
+};
+
+class SlotGrouped {
+public:
+  explicit SlotGrouped(pluss::kindle::StreamGrouped grouped);
+  pluss::table::DataFrame agg(pluss::msharp::RangeView::Of<pluss::table::ShelfGroupSpec> specs) const;
+  pluss::table::DataFrame agg(std::initializer_list<pluss::table::ShelfGroupSpec> specs) const;
+  Slot transform(pluss::table::GroupOp op) const;
+  Slot filter(const pluss::Series& keep) const;
+  Slot filter(const pluss::table::Shelf& keep) const;
+  pluss::table::DataFrame count() const;
+  pluss::table::DataFrame ndistinct() const;
+  pluss::table::DataFrame sum() const;
+  pluss::table::DataFrame mean() const;
+  pluss::table::DataFrame median() const;
+  pluss::table::DataFrame min() const;
+  pluss::table::DataFrame max() const;
+  pluss::table::DataFrame std() const;
+  pluss::table::DataFrame var() const;
+  pluss::table::DataFrame mode() const;
+private:
+  pluss::kindle::StreamGrouped grouped_;
+};
+
+class SlotTimeSeriesAccessor {
+public:
+  explicit SlotTimeSeriesAccessor(Slot base);
+  Slot returns(std::int64_t periods = 1) const;
+  Slot log_returns(std::int64_t periods = 1) const;
+  Slot diff(std::int64_t periods = 1) const;
+  Slot lag(std::int64_t periods = 1) const;
+  Slot lead(std::int64_t periods = 1) const;
+  Slot rolling(std::int64_t window,
+               pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+               const pluss::table::WindowOptions& options = {}) const;
+  Slot rolling(const Slot& axis, std::string_view duration,
+               pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+               const pluss::table::StatisticOptions& options = {},
+               pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Slot rolling(const Slot& axis, const Slot& groups, std::string_view duration,
+               pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+               const pluss::table::StatisticOptions& options = {},
+               pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Slot timed(const Slot& axis, std::int64_t duration_nanos,
+             pluss::table::TimeWindowStatistic statistic = pluss::table::TimeWindowStatistic::Mean,
+             const pluss::table::StatisticOptions& options = {},
+             pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Slot grouped(const Slot& groups, std::int64_t window,
+               pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+               const pluss::table::WindowOptions& options = {}) const;
+  Slot expanding(pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                 const pluss::table::StatisticOptions& options = {}) const;
+  Slot ewm(double alpha,
+           pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+           bool adjusted = true, bool bias_corrected = true,
+           std::int64_t min_count = 1, bool ignore_nulls = false) const;
+  Slot zscore_rolling(std::int64_t window, std::int64_t min_periods = 1,
+                      double epsilon = 1e-12) const;
+  Slot fill_gaps(pluss::subsp::stats::ts::GapFillMode mode =
+                     pluss::subsp::stats::ts::GapFillMode::Forward,
+                 std::optional<double> constant = std::nullopt) const;
+  Slot align_to(const Slot& source_axis, const Slot& target_axis,
+                pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Slot align_to(const Slot& source_axis, const Slot& target_axis,
+                pluss::table::TsAlignMode mode,
+                pluss::subsp::stats::ts::GapFillMode fill_mode,
+                std::optional<double> constant = std::nullopt) const;
+  pluss::table::DataFrame lag_block(pluss::msharp::RangeView::Int lags) const;
+  pluss::table::DataFrame rolling_block(pluss::msharp::RangeView::Int windows,
+                                       const pluss::table::TsRollingBlockOptions& options = {}) const;
+  pluss::table::DataFrame calendar(const Slot& axis) const;
+  Slot sort(const Slot& axis, bool ascending = true, bool nulls_last = true) const;
+private:
+  pluss::kindle::StreamTimeSeriesAccessor stream_ts() const;
+  Slot base_;
+};
+
+// One possibly null Slot cell, with typed extraction rather than raw variant access.
+class SlotValue {
+public:
+  SlotValue() = default;
+  explicit SlotValue(Slot::Value value);
+
+  bool defined() const noexcept;
+  bool is_null() const;
+  SlotKind kind() const;
+  const Slot::Value& payload() const;
+  pluss::Series as_series() const;
+  pluss::Note as_note() const;
+  pluss::Timeline as_timeline() const;
+  pluss::Duration as_duration() const;
+  pluss::table::ShelfValue::HostAny host() const;
+  double to_dbl() const;
+  std::int64_t to_int() const;
+  std::string to_str() const;
+
+private:
+  std::optional<Slot::Value> value_{};
 };
 
 class SlotCastAccessor {

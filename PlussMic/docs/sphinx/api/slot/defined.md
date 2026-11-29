@@ -76,9 +76,9 @@ false
   values) — a different condition from being undefined.
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="concat.html">
+  <a class="prev-link" href="cumsum.html">
     <span class="label">Previous</span>
-    <span class="title">concat</span>
+    <span class="title">cumsum</span>
   </a>
   <a class="next-link" href="distinct.html">
     <span class="label">Next</span>

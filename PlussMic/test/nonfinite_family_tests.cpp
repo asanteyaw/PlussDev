@@ -190,22 +190,22 @@ Slot::Value cell(std::vector<double> v) {
 }
 
 void test_slot_registry_axel() {
-  // Multi-element cells take the cell-level path: a cell is flagged when it contains at least one NaN / inf.
-  const Slot slot({cell({1.0, 2.0}), cell({1.0, kNan}), cell({kInf, 2.0}), cell({3.0, 4.0})});
+  // Every Slot cell contains one scalar value; the sequence can mix finite and nonfinite cells.
+  const Slot slot({cell({1.0}), cell({kNan}), cell({kInf}), cell({4.0})});
   const auto nan_mask = slot.isnan();
   expect(!std::get<pluss::Series>(nan_mask.at(0)).host<bool>()[0] && std::get<pluss::Series>(nan_mask.at(1)).host<bool>()[0],
-         "Slot::isnan flags a cell that contains NaN");
-  expect(slot.dropnan().size() == 3, "Slot::dropnan removes cells that contain NaN");
-  expect(slot.dropinf().size() == 3, "Slot::dropinf removes cells that contain infinity");
+         "Slot::isnan flags a NaN cell");
+  expect(slot.dropnan().size() == 3, "Slot::dropnan removes NaN cells");
+  expect(slot.dropinf().size() == 3, "Slot::dropinf removes infinity cells");
   const auto filled = slot.fillnan(0.0);
-  expect(doubles(std::get<pluss::Series>(filled.at(1)))[1] == 0.0, "Slot::fillnan replaces NaN inside a cell");
+  expect(doubles(std::get<pluss::Series>(filled.at(1)))[0] == 0.0, "Slot::fillnan replaces a NaN cell");
   // A Series cell is never NULL; only an empty slot entry is.
   expect(slot.dropnull().size() == 4, "Slot::dropnull keeps Series cells, even with NaN inside");
 
   // Note, Timeline and Duration cells can hold neither NaN nor infinity: they are never flagged, dropped or changed.
-  const Slot texts({pluss::make_note(std::vector<std::string>{"a", "b"})});
+  const Slot texts({pluss::make_note("a")});
   expect(texts.dropnan().size() == 1 && texts.dropinf().size() == 1, "Note cells are never dropped by dropnan/dropinf");
-  expect(std::get<pluss::Note>(texts.fillnan(0.0).at(0)).numel() == 2, "fillnan leaves Note cells unchanged");
+  expect(std::get<pluss::Note>(texts.fillnan(0.0).at(0)).numel() == 1, "fillnan leaves Note cells unchanged");
 
   const Registry reg({{"a", slot}, {"b", Slot({cell({1.0}), cell({2.0}), cell({3.0}), cell({4.0})})}});
   expect(reg.dropnan().fields("a").size() == 3, "Registry::dropnan delegates to its slots");

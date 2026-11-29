@@ -67,8 +67,8 @@ size=5 last_two=4,5
     <span class="label">Previous</span>
     <span class="title">cast</span>
   </a>
-  <a class="next-link" href="defined.html">
+  <a class="next-link" href="cumsum.html">
     <span class="label">Next</span>
-    <span class="title">defined</span>
+    <span class="title">cumsum</span>
   </a>
 </div>

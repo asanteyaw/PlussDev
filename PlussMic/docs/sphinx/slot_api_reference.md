@@ -27,10 +27,12 @@ The sidebar lists methods alphabetically. You can also use the search box to jum
 slot_cast_accessor_api_reference
 slot_note_accessor_api_reference
 slot_timeline_accessor_api_reference
+api/slot/add
 api/slot/astype
 api/slot/at
 api/slot/cast
 api/slot/concat
+api/slot/cumsum
 api/slot/defined
 api/slot/distinct
 api/slot/dropinf
@@ -61,9 +63,13 @@ api/slot/max
 api/slot/mean
 api/slot/min
 api/slot/ndistinct
+api/slot/nnan
+api/slot/nneginf
+api/slot/nnull
 api/slot/notinf
 api/slot/notnan
 api/slot/notnull
+api/slot/nposinf
 api/slot/nt
 api/slot/ptype
 api/slot/push
@@ -81,5 +87,6 @@ api/slot/to_string
 api/slot/transform
 api/slot/type_counts
 api/slot/unique
+api/slot/value
 api/slot/values
 ```

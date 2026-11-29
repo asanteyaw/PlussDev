@@ -1,10 +1,133 @@
 # PlussMic parity audit: table vs kindle vs scribble
 
-Status: FIRST PASS (2026-11-26). Method: compare the public API reference page
-names (`PlussMic/docs/sphinx/api/<class>/*.md`) of each class, level by level.
-This finds what is **absent by name**. It does not prove that a method with the
-same name behaves the same way; that needs a semantic pass later. Items marked
+Status: 1D public-name inventory closed with five documented Slot structural
+differences (2026-11-29). The reference-page comparison finds names; focused
+differential tests compare representative same-name behavior against Shelf.
+The method-by-method signature and semantic audit remains open. Items marked
 "decision" need the maintainer.
+
+The source headers have gained methods faster than their handwritten reference
+pages. The old page counts below are historical inventory measurements, not a
+claim that every current public method has a matching page. Documentation
+coverage needs a separate source-to-doc audit before publishing parity claims.
+
+The adopted storage, domain, and policy direction is recorded in
+`ARCHITECTURE_BLUEPRINT.md`.
+
+## Implementation progress
+
+- The final 11 Stream name gaps from the Shelf comparison are implemented:
+  `describe`, `extract`, `framerize`, `group`, `info`, `info_string`, `name`,
+  `named`, `put`, `sort`, and `unname`. Compatible work delegates to Shelf;
+  `group` exposes a Stream-aware result wrapper, and `framerize` creates a
+  one-key Catalog.
+- Of the final 17 Slot name gaps, 12 have 1D meaning and are implemented:
+  `describe`, `dtype`, `extract`, `framerize`, `group`, `info`, `info_string`,
+  `plot`, `put`, `select`, `sort`, and `ts`. Homogeneous operations delegate to
+  Shelf or Stream's grouped/time-series wrapper and return Slot where the
+  result is one-dimensional. Mixed `put` and `select` preserve each cell's kind
+  and null state. Mixed ordering, grouping, plotting, and time-series analysis
+  reject incompatible kinds with `pluss::Error`.
+- The other five Slot names are intentional structural differences: `align`,
+  `label`, `name`, `named`, and `unname`. A Slot has positional cells, without
+  an independent observation-label axis or field name; Registry owns field
+  names and the state axis. Adding these to Slot would duplicate Registry
+  metadata or invent labels for a 1D cell sequence. The shared names remain
+  available at the 2D owner where they have meaning.
+
+- The first 1D compatibility step adds `StreamValue` through `Stream::value()`
+  and `SlotValue` through `Slot::value(i)`. They provide typed Pluss payload
+  access and scalar host extraction; an explicit Slot null stays distinct from
+  an undefined value. Stream extraction also rejects a masked null.
+- Existing `Stream` reduction return types and `Slot::Value`/`at()` remain in
+  place while callers migrate. Changing those public return types and the raw
+  variant alias is a separate compatibility step, not yet complete.
+- Named `add` and `cumsum` now delegate through Shelf and wrap their results as
+  Stream or Slot. A nullable homogeneous Slot builds a masked Shelf directly,
+  retaining its null cells. A mixed numeric/text Slot rejects these numeric
+  operations.
+- Stream and homogeneous Slot now expose the shared numeric method names
+  `sub`, `mul`, `div`, `mod`, `pow`, `round`, `prod`, `median`, `cumprod`,
+  `cummin`, and `cummax` in addition to `add` and `cumsum`. `isfinite` is
+  numeric-only. Stream arithmetic uses Shelf operations and retains its label
+  and metadata conventions. Slot returns Slot, retaining explicit null cells.
+- Slot predicates, nonfinite filtering/filling, distinct/frequency operations,
+  casts, and `nt`/`tl` accessors now use Shelf directly for homogeneous kinds;
+  they no longer detour through Stream. Mixed Slot operations retain per-cell
+  handling or group same-kind cells for direct Shelf calls. The Slot/Shelf
+  bridge copies numeric bytes without Float64 staging, preserving UInt64 and
+  other exact dtypes.
+- Large Slots now store a compact tag and offset per cell with numeric, text,
+  timeline, and duration values grouped by kind. `Slot::Value` remains the
+  public compatibility type, materialized on cell access. Small Slots keep the
+  direct value vector to avoid grouped-buffer setup. Homogeneous Shelf results
+  enter packed Slot storage directly, without first constructing one scalar
+  Pluss object per cell. Mixed operations that need arbitrary per-cell access
+  still materialize values. The 100,000-cell benchmark improved nullable
+  numeric fill from about 59 to 48 ms and Note-to-Timeline conversion from
+  about 316 to 184 ms in the local build; construction, access, and mutation
+  comparisons still need a dedicated baseline before this is a final storage
+  decision.
+- Packed copy-on-write append now copies the grouped buffers and appends one
+  encoded cell without materializing the full value vector. The local
+  100,000-cell benchmark measures that copy-and-append at roughly 21–28 ms;
+  this is an absolute measurement, not a speedup claim against the old layout.
+- The reproducible storage comparison is in `SLOT_STORAGE_BENCHMARK.md`, with
+  source in `test/slot_storage_benchmark.cpp` and the full local CSV next to
+  the report. It measures construction, cold and warm reads, full traversal,
+  and retained memory for six cell mixes. Packed Slot sharply reduces memory
+  before per-cell access, while its scalar reads and construction are slower;
+  full traversal can use more memory than a direct vector because accessed
+  cells remain cached. Keep the hybrid representation and treat the 32-cell
+  threshold as provisional rather than claiming a universal winner.
+- Slot now has the shared numeric `abs`, `clip`, `log`, `exp`, `var`, and `std`
+  names and delegates homogeneous inputs to Shelf. Wrong-kind numeric input
+  still raises `pluss::Error`.
+- Stream and Slot now expose Shelf's `count`, `any`, `all`, `mode`, `rank`, and
+  `duplicated` methods. Stream retains its label for row-aligned results; Slot
+  returns Slot. Boolean reductions use Shelf's null rules. Mixed Slot rejects
+  operations without an agreed cross-kind rule rather than coercing cells.
+- The next statistical family now delegates directly to Shelf in both 1D
+  models: `percentiles`, `csmin`, `csmax`, `se`, `skew`, `kurtosis`, and `scan`.
+  `csmin` and `csmax` return the case labels at the extrema, matching Shelf;
+  `scan` preserves row positions and explicit nulls. Mixed Slot statistics
+  reject implicit kind conversion.
+- Stream now exposes `append`, `shift`, `arrange`, and `interp`, and accepts
+  Shelf's fill limit on `ffill` and `bfill`. Sorting and appending carry case
+  labels with their values. Slot exposes the same row operations: homogeneous
+  kinds delegate to Shelf; mixed `shift`, `ffill`, and `bfill` move or fill one
+  whole cell at a time without coercing its kind. Mixed ordering has no shared
+  cross-kind comparison and raises `pluss::Error`.
+- Mixed Slot's length-preserving Shelf batch and scatter path is now one
+  private helper used by `cast`: it groups Series by dtype and other compatible
+  kinds, preserves null positions, validates result lengths, and restores cell
+  order. Future elementwise mixed methods should use this helper where their
+  kind rules permit; reductions and reordering need separate contracts.
+- `bucketize` now delegates directly to Shelf for numeric Stream and
+  homogeneous numeric Slot. It returns Stream or Slot, keeps the 1D length,
+  and inherits Shelf's edge validation and null result for out-of-range cells.
+  Mixed text/numeric Slot is rejected with `pluss::Error`.
+- The count-based `window` method now delegates to Shelf in both 1D families,
+  including Shelf's null skipping and `min_periods` rules. Time-based windows
+  and richer window options remain separate contracts.
+- `view`, `top`, `bottom`, seeded `sample`, `shuffle`, and `repeated` now have
+  1D names in both families. Stream delegates selection to Shelf and carries
+  paired labels through the selected row order. Mixed Slot uses Shelf to plan
+  sampled indices, then takes whole cells; ordering and repeated-value tests
+  require a comparable homogeneous kind and reject mixed input.
+- Paired `corr`, `corr_with`, `covar`, and `matmul`, plus weighted and bounded
+  numeric windows, now delegate directly to Shelf. The paired methods retain
+  Shelf's label alignment and null rules for Stream; Slot requires numeric
+  homogeneous cells and returns its own family for scalar payloads.
+- The *name inventory* is resolved, including the five documented Slot
+  structural differences above. The differential matrix in
+  `test/scribble_model_tests.cpp` checks kind, length, null mask, values,
+  labels, scalar results, NaN, infinity, and `pluss::Error` across representative
+  operations. Existing focused tests cover sampling, paired statistics,
+  callbacks, grouping, bucketize, and windows. The 1D gate is **not complete**:
+  every same-name signature and semantic contract still needs a method-by-method
+  comparison. Early 2D work is restricted to shared domain and policy
+  primitives; a 2D operation must first verify the 1D contracts it uses.
 
 ## The rule
 
@@ -15,12 +138,26 @@ nature blocks it, and every drift is recorded here with its reason.
 
 Generality ladder (ascending): table, kindle, scribble.
 - table: rectangular, one type per column. Advantage: performance.
-- kindle: one type per column, ragged allowed.
-- scribble: mixed types per column, ragged allowed.
+- kindle: one type per Stream; Catalog owns uneven key lengths.
+- scribble: mixed cell kinds in a Slot; Registry owns uneven field lengths.
+
+Each Slot cell contains exactly one scalar Pluss value or an explicit null.
+Slot itself is a 1D sequence; Registry handles fields of uneven length.
+Consequently `nnull`, `nnan`, `nposinf`, and `nneginf` count distinct cells;
+a cell cannot contribute to two of these categories.
 
 Nothing table can do should be impossible in kindle or scribble unless nature
 forbids it. User advice for the docs: rectangular and same-typed, use table;
 same-typed columns but uneven, use kindle; mixed, use scribble.
+
+Shared operations keep the same method name at all three 1D types (`add`,
+`cumsum`, and so on). A homogeneous Slot follows the corresponding Stream and
+Shelf operation for its payload kind. A mixed Slot needs a method-specific
+rule for each supported combination; it must not silently coerce unlike
+payloads. Unsupported combinations and other API validation failures raise
+`pluss::Error`, including wrong-kind and null scalar extraction. The existing
+2D axis vocabulary remains distinct: features/cases in DataFrame,
+keys/entries in Catalog, and fields/states in Registry.
 
 | Level | table | kindle | scribble |
 |-------|-------|--------|----------|
@@ -30,43 +167,55 @@ same-typed columns but uneven, use kindle; mixed, use scribble.
 
 ## Level 1: Shelf vs Stream vs Slot
 
-### Not gaps (covered another way)
-- Named arithmetic, comparison and logic (`add sub mul div mod pow`, the `r*`
-  forms, `eq ne lt le gt ge`, `land lor lxor`, `ror rxor`): Stream has the
-  operators (`operator+` etc.). **To verify**: the `r*` forms and `pow`, and
-  that Slot has operators at all (it has none).
+### Same-name requirement
+- Operators do not replace the named Shelf methods. Stream and Slot need the
+  same method names where their value kinds allow the operation; each method
+  must use Shelf semantics and return its own family. Distinct family-only
+  operations remain possible, but must have an explicit reason and tests.
 - Text methods (`strip lstrip rstrip lower upper casefold titlecase length starts
   ends has matches fullmatch replace pad chars encode normalize split partition
   indicate`): Stream exposes them through `nt()`, as Shelf does (the direct
   Shelf forms are the older spelling). Slot also has `nt()`.
-- Label methods (`name named unname`): Stream has the label accessor
-  (`lbl`, `with_label`, ...). **Decision**: same names as Shelf, or keep `lbl`?
+- Label methods (`name named unname`) are present on Stream; its separate
+  observation-label accessor remains available.
 
-### Capability gaps in Stream (should exist; nothing in a ragged column blocks them)
-- Reductions and summaries: `all any count prod median mode percentiles se skew
-  kurtosis describe info info_string scan`.
-- Counting nulls and non-finite: `nnull nnan nposinf nneginf isfinite`.
-- Cumulative: `cumsum cummin cummax cumprod csmin csmax`.
-- Ordering: `sort`/`arrange`, `rank`, `top`, `bottom`, `duplicated`.
-- Bounds and binning: `between bounded bucketize round`.
-- Relations: `corr corr_with covar compare matmul`.
-- Windows and fills: `window shift interp fillnull_`.
-- Shaping and sampling: `append put repeated sample shuffle rand align extract
-  transform flow fold group weigh view ncases`.
-- Value box: no `StreamValue`; `Stream::sum/mean/min/max` return a Stream where
-  Shelf returns a `ShelfValue`, and `Stream::value()` is missing.
-- Bridges: `framerize`, `kindelize` (Shelf has both; Stream has `tabelize`,
-  `to_shelf`, `from_shelf`).
+### Stream capability inventory and remaining semantic checks
+- Reductions and summaries: `describe info info_string` are present.
+- Counting nulls and non-finite: `isfinite` is now present; counters were
+  already present and need cross-family semantic checks.
+- Cumulative: `cumsum cummin cummax cumprod` are present; `csmin` and `csmax`
+  now return the extreme case labels, as Shelf does.
+- Ordering: `arrange`, `top`, `bottom`, and value-returning `sort` are present.
+  Shelf's sort builder is a deliberate API shape difference to review.
+- Bounds and binning: `between`, `round`, `bucketize`, and `bounded` are
+  present.
+- Relations: named `compare`, `eq`, `ne`, `lt`, `le`, `gt`, and `ge`, plus
+  `corr`, `corr_with`, `covar`, and `matmul` are present. Comparison semantics for
+  nulls, labels, temporal literals, and unequal lengths still need a full audit.
+- Windows and fills: `shift`, `interp`, count-based `window`, `weigh`,
+  `bounded`, and copy-on-write `fillnull_` are present.
+- Shaping and sampling: `append`, `repeated`, `sample`, `shuffle`, `view`, and
+  `ncases`, `put`, `extract`, and `group` are present. Named logical
+  `rand` is present. `flow`, `fold`, and `transform` use the Shelf callback
+  shape contract while returning
+  the caller's 1D family. `align` exists with Stream labels and needs semantic
+  comparison to Shelf alignment.
+- Value box: `StreamValue` and `Stream::value()` exist. Scalar reductions still
+  return a Stream; decide the compatibility path before changing public return
+  types.
+- Bridges: `kindelize`, `tabelize`, `to_shelf`, `from_shelf`, and `framerize` are
+  present; check `framerize` conversion details as Catalog parity grows.
 
 ### Possible nature drift in Stream (decisions)
-- `corr`, `covar`, `matmul`: need equal-length operands. A ragged stream
-  allows unequal lengths; likely valid with an explicit alignment rule.
-  Record the rule when decided.
+- `corr`, `covar`, `matmul`: two 1D operands may have different lengths.
+  Record an explicit alignment rule; uneven fields themselves belong to
+  Catalog and Registry.
 
 ### Slot (scribble) beyond Stream
-Slot lacks everything above and also these that Stream has: `abs exp log clip std
-var map select bfill ffill label dtype plot ts as_series as_note as_timeline
-as_duration scribbelize`.
+Slot has `map`, `select`, `dtype`, `plot`, and `ts`. `label` is intentionally
+owned by Registry. Whole-Slot `as_series`, `as_note`,
+`as_timeline`, and `as_duration` now require a compatible homogeneous kind;
+`scribbelize` is the identity bridge.
 
 Nature drift for Slot (heterogeneous cells):
 - Numeric methods (`abs exp log clip std var cumsum ...`) apply to Series cells
@@ -74,20 +223,32 @@ Nature drift for Slot (heterogeneous cells):
   Series cells compute; other kinds raise `pluss::Error` naming the cell
   position and kind, unless the method has a natural meaning for it (a
   Duration can be summed). Decide per method family and record it.
-- `dtype`: per cell, not per column. Proposal: `dtypes()` returning a Slot or
-  Note of per-cell dtypes. Decision.
+- `dtype` reports one dtype per cell, preserving null positions. Mixed values
+  do not acquire one invented column dtype.
 - `as_series()` etc. on a whole Slot: only when every non-null cell has that
   kind; otherwise throw. The per-cell form is `SlotValue` (see below).
 
 ### Value boxes
-`ShelfValue` exists. Needed: `StreamValue` and `SlotValue`, same surface as
+`ShelfValue`, `StreamValue`, and `SlotValue` exist. A separate compatibility
+decision is whether to give all three exactly the same surface as
 `ShelfValue` (`kind() as_series() as_note() as_timeline() as_duration() host()
 to_dbl() to_int() to_str()`, implicit payload conversions, `defined()`),
 with scribble-only drift: a cell may be NULL (`is_null()`, a null constant).
-`Slot::Value` becomes an alias of `SlotValue`; `Slot::at(i)` and `values()`
-return it, so public code never sees `std::variant`.
+`Slot::Value` is still a variant compatibility alias; changing `at(i)` and
+`values()` to return `SlotValue` is a separate public API migration.
 
 ## Level 2: DataFrame vs Catalog vs Registry
+
+Implementation order after the 1D gate: establish raggedness rules and method
+parity in Catalog first. Catalog uses DataFrame only for rectangular,
+type-compatible fast paths; its general ragged path preserves each Stream's
+domain and dispatches typed work to Shelf. Put alignment, observation-state,
+kind, and operation-family planning in shared `PlussMic/src/common` policy
+utilities, along with reusable domain and selection helpers. Registry performs
+mixed-kind bookkeeping, then uses those same plans and delegates compatible
+operations to Catalog. It must not maintain separate raggedness semantics.
+The decisions and acceptance gates are in
+[`ARCHITECTURE_BLUEPRINT.md`](ARCHITECTURE_BLUEPRINT.md).
 
 DataFrame has 201 pages. Catalog lacks 122 of them by name, Registry lacks 144.
 The kindle and scribble classes also have pages DataFrame does not (these are
@@ -131,13 +292,15 @@ Archive and Axel additions (nature, keep): Archive `catalog catalogs keys
 nkeys nrecords minrecords maxrecords minkeys maxkeys slice_depth map_catalogs`;
 Axel `registry registries fields fieldaxis labels concat_depth`.
 
-## Next steps (proposed order)
+## Next steps
 
-1. Maintainer reviews this first pass and settles the **decisions** above.
-2. Build `StreamValue` and `SlotValue` (header, implementation, tests, doc pages
-   mirroring `ShelfValue`).
-3. Close level-1 gaps in Stream, then Slot; then level 2; then level 3. Each
-   method lands with a test and a doc page to the Shelf standard.
-4. Semantic pass: for methods present under the same name, run the same inputs
-   through Shelf and Stream/Slot and compare results.
-5. Rewrite the Slot/Registry/Axel docs (385 pages) against the Shelf benchmark.
+1. Continue the 1D differential matrix method by method. For each shared name,
+   compare signatures, kind requirements, output shape, null and nonfinite
+   handling, ordering, and errors. Preserve the five Slot structural exclusions.
+2. Use the common 2D domain and alignment primitives in Catalog, then add
+   policies and methods by operation family. Verify each dependent Stream
+   operation against Shelf before using it in a 2D path.
+3. After Catalog's ragged behavior is established, let Registry reuse those
+   plans after mixed-kind bookkeeping, delegating compatible work to Catalog
+   and other typed batches to Slot.
+4. Bring the 2D and 3D documentation into line with the verified contracts.

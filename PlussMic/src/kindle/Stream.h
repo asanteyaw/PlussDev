@@ -21,6 +21,7 @@ class Studio;
 }
 
 namespace pluss::table {
+class DataFrame;
 struct DataFramePlotOptions;
 struct LinePlotOptions;
 struct ScatterPlotOptions;
@@ -37,6 +38,10 @@ class Slot;
 namespace pluss::kindle {
 
 class Stream;
+class StreamValue;
+class Catalog;
+class StreamGroupBuilder;
+class StreamGrouped;
 
 namespace detail {
 class StreamImpl;
@@ -121,12 +126,18 @@ public:
   bool defined() const noexcept;
   bool unique() const noexcept;
   std::int64_t size() const;
+  std::int64_t ncases() const;
   std::int64_t nrecords() const;
   bool empty() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
   StreamKind kind() const;
   std::string ptype() const;
   std::string dtype() const;
+  bool named() const;
+  std::string name() const;
+  Stream name(std::string value) const;
+  Stream unname() const;
+  StreamValue value() const;
 
   // Stream-native missing/predicate helpers (delegates to Shelf).
   Stream isnull() const;
@@ -140,6 +151,11 @@ public:
   Stream isposinf() const;
   Stream isneginf() const;
   Stream notinf() const;
+  Stream isfinite() const;
+  std::int64_t nnull() const;
+  std::int64_t nnan() const;
+  std::int64_t nposinf() const;
+  std::int64_t nneginf() const;
   Stream dropnan() const;
   Stream dropinf() const;
   Stream dropposinf() const;
@@ -159,10 +175,93 @@ public:
   }
   Stream fillnull(const pluss::Timeline& value) const;
   Stream fillnull(const pluss::Duration& value) const;
+  Stream& fillnull_(double value);
+  Stream& fillnull_(std::string_view value);
+  Stream& fillnull_(const pluss::Timeline& value);
+  Stream& fillnull_(const pluss::Duration& value);
   Stream abs() const;
   Stream clip(double min_value, double max_value) const;
   Stream log() const;
   Stream exp() const;
+  Stream add(double other) const;
+  Stream add(const Stream& other) const;
+  Stream radd(double other) const;
+  Stream radd(const Stream& other) const;
+  Stream sub(double other) const;
+  Stream sub(const Stream& other) const;
+  Stream rsub(double other) const;
+  Stream rsub(const Stream& other) const;
+  Stream mul(double other) const;
+  Stream mul(const Stream& other) const;
+  Stream rmul(double other) const;
+  Stream rmul(const Stream& other) const;
+  Stream div(double other) const;
+  Stream div(const Stream& other) const;
+  Stream rdiv(double other) const;
+  Stream rdiv(const Stream& other) const;
+  Stream truediv(double other) const;
+  Stream truediv(const Stream& other) const;
+  Stream rtruediv(double other) const;
+  Stream rtruediv(const Stream& other) const;
+  Stream floordiv(double other) const;
+  Stream floordiv(const Stream& other) const;
+  Stream rfloordiv(double other) const;
+  Stream rfloordiv(const Stream& other) const;
+  Stream mod(double other) const;
+  Stream mod(const Stream& other) const;
+  Stream rmod(double other) const;
+  Stream rmod(const Stream& other) const;
+  Stream pow(double other) const;
+  Stream pow(const Stream& other) const;
+  Stream rpow(double other) const;
+  Stream rpow(const Stream& other) const;
+  Stream round(std::int64_t decimals = 0) const;
+  Stream compare(double other, pluss::table::ShelfBinaryCompareOp op) const;
+  Stream compare(std::string_view other, pluss::table::ShelfBinaryCompareOp op) const;
+  Stream compare(const Stream& other, pluss::table::ShelfBinaryCompareOp op) const;
+  Stream eq(double other) const;
+  Stream eq(std::string_view other) const;
+  Stream eq(const Stream& other) const;
+  Stream ne(double other) const;
+  Stream ne(std::string_view other) const;
+  Stream ne(const Stream& other) const;
+  Stream lt(double other) const;
+  Stream lt(std::string_view other) const;
+  Stream lt(const Stream& other) const;
+  Stream le(double other) const;
+  Stream le(std::string_view other) const;
+  Stream le(const Stream& other) const;
+  Stream gt(double other) const;
+  Stream gt(std::string_view other) const;
+  Stream gt(const Stream& other) const;
+  Stream ge(double other) const;
+  Stream ge(std::string_view other) const;
+  Stream ge(const Stream& other) const;
+  Stream land(const Stream& other) const;
+  Stream rand(const Stream& other) const;
+  Stream lor(const Stream& other) const;
+  Stream ror(const Stream& other) const;
+  Stream lxor(const Stream& other) const;
+  Stream rxor(const Stream& other) const;
+  Stream between(double lo, double hi, bool inclusive = false) const;
+  Stream between(std::string_view lo, std::string_view hi, bool inclusive = true) const;
+  Stream bucketize(pluss::msharp::RangeView::Double bins,
+                   pluss::msharp::RangeView::Int labels = {},
+                   bool right = true,
+                   bool include_lowest = true) const;
+  Stream window(std::int64_t width, pluss::table::ShelfWindowOp op,
+                std::int64_t min_periods = 1) const;
+  Stream weigh(pluss::msharp::RangeView::Double weights,
+               pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+               std::int64_t min_count = 1) const;
+  Stream bounded(const pluss::table::WindowBoundsFn& bounds,
+                 pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                 const pluss::table::WindowOptions& options = {}) const;
+  Stream cumsum(bool skip_nulls = true) const;
+  Stream cumprod(bool skip_nulls = true) const;
+  Stream cummin(bool skip_nulls = true) const;
+  Stream cummax(bool skip_nulls = true) const;
+  Stream scan(pluss::table::ScanStatistic statistic, bool skip_nulls = true) const;
 
   bool has_label() const;
   const std::optional<pluss::table::Shelf>& label() const;
@@ -185,13 +284,25 @@ public:
   pluss::table::Shelf to_shelf() const;
   pluss::table::Shelf to_shelf(std::int64_t start, std::int64_t stop) const;
   pluss::table::Shelf tabelize() const;
+  Stream kindelize() const;
   pluss::scribble::Slot scribbelize() const;
 
   // 1D row-space operations.
   Stream head(std::int64_t n = 5) const;
   Stream tail(std::int64_t n = 5) const;
+  Stream view(std::int64_t start, std::int64_t stop) const;
+  Stream top(std::int64_t n) const;
+  Stream bottom(std::int64_t n) const;
   Stream slice(std::int64_t start, std::int64_t stop) const;
   Stream take(std::span<const std::int64_t> indices) const;
+  Stream sample(std::int64_t n) const;
+  Stream sample(std::int64_t n, std::uint64_t random_state, bool replace = false) const;
+  Stream shuffle(std::optional<std::uint64_t> random_state = std::nullopt) const;
+  Stream append(const Stream& other) const;
+  Stream shift(std::int64_t periods = 1) const;
+  Stream arrange(bool ascending = true, bool nulls_last = true) const;
+  Stream sort(bool ascending = true, bool nulls_last = true) const;
+  Stream interp(std::int64_t limit = -1) const;
   // Rebuild the stream through one source record per output row. Record r of
   // `source` is stream position r + shift (shift lets a tail-aligned catalog
   // address its streams); the three ways a row can have no value are kept apart:
@@ -218,12 +329,29 @@ public:
                        bool unbiased = true) const;
   Stream filter(const pluss::Series& bool_mask) const;
   Stream dropnull() const;
-  Stream ffill() const;
-  Stream bfill() const;
+  Stream ffill(std::int64_t limit = -1) const;
+  Stream bfill(std::int64_t limit = -1) const;
   Stream distinct(DistinctOptions options = {}) const;
   Stream freq(FreqOptions options = {}) const;
   Stream ndistinct(DistinctOptions options = {}) const;
   Stream map(const std::function<Stream(const Stream&)>& fn) const;
+  Stream flow(const std::function<Stream(const Stream&)>& fn) const;
+  Stream fold(const std::function<Stream(const Stream&)>& fn,
+              pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
+  Stream transform(const std::function<Stream(const Stream&)>& fn,
+                   pluss::table::ResultShape shape = pluss::table::ResultShape::Preserve) const;
+  StreamGroupBuilder group(const pluss::table::ShelfGroupOptions& options = {}) const;
+  Stream put(const pluss::table::Shelf& bool_mask, const Stream& value) const;
+  Stream put(const pluss::table::Shelf& bool_mask, double value) const;
+  Stream put(const pluss::table::Shelf& bool_mask, std::string_view value) const;
+  Stream put(const pluss::table::Shelf& bool_mask, pluss::null_t value) const;
+  Stream describe(bool render = false) const;
+  pluss::table::DataFrame extract(std::string_view pattern,
+      pluss::msharp::RangeView::Of<std::string_view> names = {}) const;
+  Catalog framerize(std::string_view name = {}) const;
+  std::string info_string() const;
+  void info() const;
+  void info(std::ostream& os) const;
 
   static Stream select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
                        pluss::msharp::RangeView::Of<Stream> choices,
@@ -255,11 +383,38 @@ public:
 
   // Reductions return scalar Stream (Series payload with numel == 1).
   Stream sum() const;
+  Stream prod() const;
+  Stream count(bool count_true = true) const;
+  Stream any(bool skipnull = true) const;
+  Stream all(bool skipnull = true) const;
   Stream mean() const;
+  Stream median() const;
+  Stream percentiles(pluss::msharp::RangeView::Double points = {0.25, 0.5, 0.75},
+                     std::int64_t min_count = 1) const;
+  Stream mode(bool drop_nulls = true) const;
+  Stream rank(pluss::table::RankTieRule ties = pluss::table::RankTieRule::Average,
+              pluss::table::RankNullRule nulls = pluss::table::RankNullRule::Keep,
+              bool ascending = true,
+              bool percentage = false) const;
+  Stream duplicated(bool keep_first = true, bool keep_last = false) const;
+  Stream repeated() const;
   Stream min() const;
   Stream max() const;
+  Stream csmin() const;
+  Stream csmax() const;
   Stream var(bool unbiased = true) const;
   Stream std(bool unbiased = true) const;
+  Stream se(pluss::table::ErrorTarget target = pluss::table::ErrorTarget::Mean,
+            const pluss::table::StatisticOptions& options = {}) const;
+  Stream skew(std::int64_t min_count = 3) const;
+  Stream kurtosis(std::int64_t min_count = 4) const;
+  double corr(const Stream& other,
+              pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson) const;
+  Stream corr_with(const Stream& other,
+                   pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
+                   std::int64_t min_count = 1) const;
+  Stream covar(const Stream& other, const pluss::table::StatisticOptions& options = {}) const;
+  Stream matmul(const Stream& other) const;
 
   const pluss::Series& as_series() const;
   const pluss::Note& as_note() const;
@@ -288,6 +443,61 @@ private:
   const detail::StreamImpl& impl_ref_() const;
 
   pluss::msharp::intrusive_ptr<detail::StreamImpl> impl_{nullptr};
+};
+
+class StreamGroupBuilder {
+public:
+  explicit StreamGroupBuilder(Stream value, pluss::table::ShelfGroupOptions options = {});
+  StreamGrouped by(const Stream& key) const;
+  StreamGrouped by(const pluss::table::Shelf& key) const;
+private:
+  Stream value_{};
+  pluss::table::ShelfGroupOptions options_{};
+};
+
+class StreamGrouped {
+public:
+  explicit StreamGrouped(pluss::table::ShelfGrouped grouped);
+  pluss::table::DataFrame agg(pluss::msharp::RangeView::Of<pluss::table::ShelfGroupSpec> specs) const;
+  pluss::table::DataFrame agg(std::initializer_list<pluss::table::ShelfGroupSpec> specs) const;
+  Stream transform(pluss::table::GroupOp op) const;
+  Stream filter(const pluss::Series& keep) const;
+  Stream filter(const pluss::table::Shelf& keep) const;
+  pluss::table::DataFrame count() const;
+  pluss::table::DataFrame ndistinct() const;
+  pluss::table::DataFrame sum() const;
+  pluss::table::DataFrame mean() const;
+  pluss::table::DataFrame median() const;
+  pluss::table::DataFrame min() const;
+  pluss::table::DataFrame max() const;
+  pluss::table::DataFrame std() const;
+  pluss::table::DataFrame var() const;
+  pluss::table::DataFrame mode() const;
+private:
+  pluss::table::ShelfGrouped grouped_;
+};
+
+// A typed view of a Stream. Scalar extraction requires exactly one present value.
+class StreamValue {
+public:
+  StreamValue() = default;
+  explicit StreamValue(Stream stream);
+
+  bool defined() const noexcept;
+  StreamKind kind() const;
+  const Stream& stream() const noexcept;
+  pluss::table::ShelfValue::Payload payload() const;
+  pluss::Series as_series() const;
+  pluss::Note as_note() const;
+  pluss::Timeline as_timeline() const;
+  pluss::Duration as_duration() const;
+  pluss::table::ShelfValue::HostAny host() const;
+  double to_dbl() const;
+  std::int64_t to_int() const;
+  std::string to_str() const;
+
+private:
+  Stream stream_{};
 };
 
 class StreamCastAccessor {

@@ -31,6 +31,7 @@
 
 
 #include "CodeM/core/Errors.h"
+#include "common/AlignmentPolicy.h"
 #include "scribble/registry.h"
 #include "loader/Config.h"
 #include "loader/Loader.h"
@@ -247,14 +248,6 @@ std::unordered_map<std::string, std::int64_t> make_unique_label_to_idx(const std
   return out;
 }
 
-std::vector<std::int64_t> positional_mapping(std::int64_t stream_size, std::int64_t target_len) {
-  std::vector<std::int64_t> map(static_cast<std::size_t>(target_len), -1);
-  for (std::int64_t i = 0; i < target_len; ++i) {
-    if (i < stream_size) map[static_cast<std::size_t>(i)] = i;
-  }
-  return map;
-}
-
 std::int64_t positional_target_len(const std::vector<Stream>& streams,
                                    std::int64_t anchor_idx,
                                    Align align) {
@@ -302,9 +295,9 @@ pluss::table::Shelf apply_fill_policy(pluss::table::Shelf shelf,
 }
 
 pluss::table::Shelf build_aligned_shelf(const Stream& stream,
-                                          const std::vector<std::int64_t>& source_index,
+                                          const pluss::mic::AlignmentMap& source_index,
                                           const TabelizePolicy& policy) {
-  const auto target_len = static_cast<std::int64_t>(source_index.size());
+  const auto target_len = source_index.size();
   const auto source = stream.to_shelf();
   const auto source_note = source.cast().note().as_note();
   const auto source_valid = validity_or_all_true(stream);
@@ -312,8 +305,9 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
   std::vector<std::string> values(static_cast<std::size_t>(target_len));
   std::vector<bool> valid(static_cast<std::size_t>(target_len), false);
   for (std::int64_t out_i = 0; out_i < target_len; ++out_i) {
-    const auto src_i = source_index[static_cast<std::size_t>(out_i)];
-    if (src_i < 0) continue;
+    const auto location = source_index.locate(out_i);
+    if (location.state == pluss::mic::ObservationState::Absent) continue;
+    const auto src_i = *location.physical_position;
     PLUSS_CHECK(src_i < stream.size(), "Catalog::tabelize: source index out of bounds");
     values[static_cast<std::size_t>(out_i)] = std::string(source_note.at(src_i));
     valid[static_cast<std::size_t>(out_i)] = source_valid[static_cast<std::size_t>(src_i)];
@@ -340,8 +334,9 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
         std::vector<std::int64_t> duration_values(
             static_cast<std::size_t>(target_len), 0);
         for (std::int64_t out_i = 0; out_i < target_len; ++out_i) {
-          const auto src_i = source_index[static_cast<std::size_t>(out_i)];
-          if (src_i >= 0) {
+          const auto location = source_index.locate(out_i);
+          if (location.state != pluss::mic::ObservationState::Absent) {
+            const auto src_i = *location.physical_position;
             duration_values[static_cast<std::size_t>(out_i)] =
                 source_values[static_cast<std::size_t>(src_i)];
           }
@@ -367,7 +362,7 @@ struct AlignmentPlan {
   AlignBy effective_align_by{AlignBy::Pos};
   std::int64_t target_len{0};
   pluss::table::Shelf label_axis{};
-  std::vector<std::vector<std::int64_t>> source_index_by_stream{};
+  std::vector<pluss::mic::AlignmentMap> source_index_by_stream{};
 };
 
 AlignmentPlan build_alignment_plan(const std::vector<std::string>& keys,
@@ -392,7 +387,8 @@ AlignmentPlan build_alignment_plan(const std::vector<std::string>& keys,
   if (plan.effective_align_by == AlignBy::Pos) {
     plan.target_len = positional_target_len(streams, anchor_idx, policy.align);
     for (const auto& s : streams) {
-      plan.source_index_by_stream.push_back(positional_mapping(s.size(), plan.target_len));
+      plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::positional(
+          pluss::mic::ObservationDomain::dense(s.size()), plan.target_len));
     }
 
     std::vector<std::int64_t> idx(static_cast<std::size_t>(plan.target_len));
@@ -458,7 +454,7 @@ AlignmentPlan build_alignment_plan(const std::vector<std::string>& keys,
       const auto it = lut.find(target_labels[static_cast<std::size_t>(i)]);
       if (it != lut.end()) map[static_cast<std::size_t>(i)] = it->second;
     }
-    plan.source_index_by_stream.push_back(std::move(map));
+    plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::gather(std::move(map)));
   }
 
   const auto anchor = static_cast<std::size_t>(anchor_idx);

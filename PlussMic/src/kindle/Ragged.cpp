@@ -4,6 +4,7 @@
 
 
 #include "CodeM/core/Errors.h"
+#include "common/ObservationDomain.h"
 #include "kindle/catalog.h"
 #include <pluss/tils/kit/output.h>
 
@@ -57,6 +58,14 @@ std::vector<std::int64_t> RaggedLayout::presence() const {
     if (i >= window_begin) out[static_cast<std::size_t>(i - window_begin)] = running;
   }
   return out;
+}
+
+pluss::mic::ObservationLocation RaggedLayout::locate_positional(
+    std::size_t stream_index, std::int64_t row) const {
+  PLUSS_CHECK(stream_index < extent.size(), "RaggedLayout: stream index out of bounds");
+  PLUSS_CHECK(row >= 0 && row < domain(), "RaggedLayout: row out of bounds");
+  return pluss::mic::ObservationDomain::range(offset[stream_index], extent[stream_index])
+      .locate(window_begin + row);
 }
 
 std::int64_t RaggedLayout::shift_of(std::string_view key) const {

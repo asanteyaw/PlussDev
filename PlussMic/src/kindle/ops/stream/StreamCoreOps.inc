@@ -8,6 +8,7 @@ pluss::table::Shelf Stream::to_shelf() const {
   if (has_label()) {
     out = out.label().set(*label());
   }
+  if (named()) out = out.name(name());
   return out;
 }
 
@@ -20,90 +21,38 @@ pluss::table::Shelf Stream::tabelize() const {
   return to_shelf();
 }
 
+Stream Stream::kindelize() const { return *this; }
+
+StreamValue Stream::value() const { return StreamValue(*this); }
+
+StreamValue::StreamValue(Stream stream) : stream_(std::move(stream)) {}
+
+bool StreamValue::defined() const noexcept { return stream_.defined(); }
+StreamKind StreamValue::kind() const { return stream_.kind(); }
+const Stream& StreamValue::stream() const noexcept { return stream_; }
+pluss::table::ShelfValue::Payload StreamValue::payload() const {
+  return stream_.to_shelf().value().payload();
+}
+pluss::Series StreamValue::as_series() const { return stream_.as_series(); }
+pluss::Note StreamValue::as_note() const { return stream_.as_note(); }
+pluss::Timeline StreamValue::as_timeline() const { return stream_.as_timeline(); }
+pluss::Duration StreamValue::as_duration() const { return stream_.as_duration(); }
+pluss::table::ShelfValue::HostAny StreamValue::host() const {
+  PLUSS_CHECK(defined(), "StreamValue::host: value is undefined");
+  PLUSS_CHECK(stream_.size() == 1, "StreamValue::host: Stream must contain exactly one value");
+  if (detail::has_mask(stream_)) {
+    PLUSS_CHECK(detail::validity_mask(stream_)->host<bool>()[0],
+                "StreamValue::host: value is null");
+  }
+  return stream_.to_shelf().value().host();
+}
+double StreamValue::to_dbl() const { return host().to_dbl(); }
+std::int64_t StreamValue::to_int() const { return host().to_int(); }
+std::string StreamValue::to_str() const { return host().to_str(); }
+
 pluss::scribble::Slot Stream::scribbelize() const {
   PLUSS_CHECK(defined(), "Stream::scribbelize: stream undefined");
-  const auto n = size();
-  const auto has_validity = pluss::kindle::detail::has_mask(*this);
-  const auto valid = has_validity
-                         ? pluss::kindle::detail::validity_mask(*this)->host<bool>()
-                         : std::vector<bool>{};
-  std::vector<pluss::scribble::Slot::Value> out;
-  out.reserve(static_cast<std::size_t>(n));
-
-  switch (kind()) {
-    case pluss::kindle::StreamKind::Series: {
-      const auto s = as_series();
-      if (s.scalar_type() == pluss::codem::ScalarType::Bool) {
-        const auto x = s.host<bool>();
-        for (std::int64_t i = 0; i < n; ++i) {
-          if (has_validity && !valid[static_cast<std::size_t>(i)]) {
-            out.emplace_back(std::monostate{});
-          } else {
-            auto scalar = pluss::series::zeros({1}, pluss::codem::ScalarType::Bool);
-            reinterpret_cast<bool*>(scalar.raw_data())[0] = x[static_cast<std::size_t>(i)];
-            out.emplace_back(std::move(scalar));
-          }
-        }
-      } else if (s.scalar_type() == pluss::codem::ScalarType::Int64) {
-        const auto x = s.host<std::int64_t>();
-        for (std::int64_t i = 0; i < n; ++i) {
-          if (has_validity && !valid[static_cast<std::size_t>(i)]) {
-            out.emplace_back(std::monostate{});
-          } else {
-            out.emplace_back(pluss::make_series(x[static_cast<std::size_t>(i)], s.scalar_type()));
-          }
-        }
-      } else {
-        const auto x = s.to(pluss::codem::ScalarType::Float64).host<double>();
-        for (std::int64_t i = 0; i < n; ++i) {
-          if (has_validity && !valid[static_cast<std::size_t>(i)]) {
-            out.emplace_back(std::monostate{});
-          } else {
-            out.emplace_back(pluss::make_series(x[static_cast<std::size_t>(i)], s.scalar_type()));
-          }
-        }
-      }
-      break;
-    }
-    case pluss::kindle::StreamKind::Note: {
-      const auto& note = as_note();
-      for (std::int64_t i = 0; i < n; ++i) {
-        if (has_validity && !valid[static_cast<std::size_t>(i)]) {
-          out.emplace_back(std::monostate{});
-        } else {
-          out.emplace_back(pluss::make_note(note.at(i)));
-        }
-      }
-      break;
-    }
-    case pluss::kindle::StreamKind::Timeline: {
-      const auto& tl = as_timeline();
-      const std::string tz_name(tl.tz());
-      const auto x = tl.ticks();
-      for (std::int64_t i = 0; i < n; ++i) {
-        if (has_validity && !valid[static_cast<std::size_t>(i)]) {
-          out.emplace_back(std::monostate{});
-        } else {
-          out.emplace_back(pluss::timeline::from_epoch(x[static_cast<std::size_t>(i)], tz_name));
-        }
-      }
-      break;
-    }
-    case pluss::kindle::StreamKind::Duration: {
-      const auto x = as_duration().host();
-      for (std::int64_t i = 0; i < n; ++i) {
-        if (has_validity && !valid[static_cast<std::size_t>(i)]) {
-          out.emplace_back(std::monostate{});
-        } else {
-          out.emplace_back(pluss::duration::nanos(
-              std::vector<std::int64_t>{x[static_cast<std::size_t>(i)]}));
-        }
-      }
-      break;
-    }
-  }
-
-  return pluss::scribble::Slot(std::move(out));
+  return pluss::scribble::Slot::from_shelf(to_shelf());
 }
 
 Stream Stream::head(std::int64_t n) const {
@@ -116,6 +65,22 @@ Stream Stream::tail(std::int64_t n) const {
   return rowwise_stream_transform(*this, [&](const pluss::table::Shelf& t) { return t.tail(n); });
 }
 
+Stream Stream::view(std::int64_t start, std::int64_t stop) const {
+  return slice(start, stop);
+}
+
+Stream Stream::top(std::int64_t n) const {
+  PLUSS_CHECK(defined(), "Stream::top: undefined handle");
+  const auto out = to_shelf().top(n);
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
+Stream Stream::bottom(std::int64_t n) const {
+  PLUSS_CHECK(defined(), "Stream::bottom: undefined handle");
+  const auto out = to_shelf().bottom(n);
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
 Stream Stream::slice(std::int64_t start, std::int64_t stop) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return rowwise_stream_transform(*this, [&](const pluss::table::Shelf& t) { return t.slice(start, stop); });
@@ -124,6 +89,54 @@ Stream Stream::slice(std::int64_t start, std::int64_t stop) const {
 Stream Stream::take(std::span<const std::int64_t> indices) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return rowwise_stream_transform(*this, [&](const pluss::table::Shelf& t) { return t.take(indices); });
+}
+
+Stream Stream::sample(std::int64_t n) const {
+  PLUSS_CHECK(defined(), "Stream::sample: undefined handle");
+  const auto out = to_shelf().sample(n);
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
+Stream Stream::sample(std::int64_t n, std::uint64_t random_state, bool replace) const {
+  PLUSS_CHECK(defined(), "Stream::sample: undefined handle");
+  const auto out = to_shelf().sample(n, random_state, replace);
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
+Stream Stream::shuffle(std::optional<std::uint64_t> random_state) const {
+  PLUSS_CHECK(defined(), "Stream::shuffle: undefined handle");
+  const auto out = to_shelf().shuffle(random_state);
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
+Stream Stream::append(const Stream& other) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::append: undefined operand");
+  const auto out = to_shelf().append(other.to_shelf());
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
+Stream Stream::shift(std::int64_t periods) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) {
+    return t.shift(periods);
+  });
+}
+
+Stream Stream::arrange(bool ascending, bool nulls_last) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  const auto out = to_shelf().arrange(ascending, nulls_last);
+  return carry_meta(Stream::from_shelf(out, shelf_output_labels(out)), *this);
+}
+
+Stream Stream::sort(bool ascending, bool nulls_last) const {
+  return arrange(ascending, nulls_last);
+}
+
+Stream Stream::interp(std::int64_t limit) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) {
+    return t.interp(limit);
+  });
 }
 
 Stream Stream::filter(const pluss::Series& bool_mask) const {
@@ -185,14 +198,14 @@ Stream Stream::dropinvalid() const {
   return carry_meta(Stream::from_shelf(out, label_out), *this);
 }
 
-Stream Stream::ffill() const {
+Stream Stream::ffill(std::int64_t limit) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
-  return unary_stream_same_label(*this, [](const pluss::table::Shelf& t) { return t.ffill(); });
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.ffill(limit); });
 }
 
-Stream Stream::bfill() const {
+Stream Stream::bfill(std::int64_t limit) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
-  return unary_stream_same_label(*this, [](const pluss::table::Shelf& t) { return t.bfill(); });
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.bfill(limit); });
 }
 
 Stream Stream::distinct(DistinctOptions options) const {
@@ -228,6 +241,138 @@ Stream Stream::map(const std::function<Stream(const Stream&)>& fn) const {
               "Stream::map: output stream length must match input stream length");
   return out;
 }
+
+Stream Stream::flow(const std::function<Stream(const Stream&)>& fn) const {
+  PLUSS_CHECK(defined(), "Stream::flow: undefined handle");
+  PLUSS_CHECK(static_cast<bool>(fn), "Stream::flow: callback is empty");
+  auto out = fn(*this);
+  PLUSS_CHECK(out.defined(), "Stream::flow: callback returned undefined");
+  return out;
+}
+
+Stream Stream::fold(const std::function<Stream(const Stream&)>& fn,
+                    pluss::table::ResultShape shape) const {
+  PLUSS_CHECK(static_cast<bool>(fn), "Stream::fold: callback is empty");
+  auto out = flow(fn);
+  if (shape == pluss::table::ResultShape::Reduce) {
+    PLUSS_CHECK(out.size() == 1, "Stream::fold: Reduce requires one value");
+  } else if (shape == pluss::table::ResultShape::Preserve) {
+    PLUSS_CHECK(out.size() == size(),
+                "Stream::fold: Preserve requires input length");
+  }
+  return out;
+}
+
+Stream Stream::transform(const std::function<Stream(const Stream&)>& fn,
+                         pluss::table::ResultShape shape) const {
+  return fold(fn, shape);
+}
+
+StreamGroupBuilder Stream::group(const pluss::table::ShelfGroupOptions& options) const {
+  PLUSS_CHECK(defined(), "Stream::group: undefined handle");
+  return StreamGroupBuilder(*this, options);
+}
+
+StreamGroupBuilder::StreamGroupBuilder(Stream value, pluss::table::ShelfGroupOptions options)
+    : value_(std::move(value)), options_(std::move(options)) {}
+
+StreamGrouped StreamGroupBuilder::by(const Stream& key) const {
+  PLUSS_CHECK(key.defined(), "Stream::group: key is undefined");
+  return StreamGrouped(value_.to_shelf().group(options_).by(key.to_shelf()));
+}
+
+StreamGrouped StreamGroupBuilder::by(const pluss::table::Shelf& key) const {
+  return StreamGrouped(value_.to_shelf().group(options_).by(key));
+}
+
+StreamGrouped::StreamGrouped(pluss::table::ShelfGrouped grouped)
+    : grouped_(std::move(grouped)) {}
+
+pluss::table::DataFrame StreamGrouped::agg(
+    pluss::msharp::RangeView::Of<pluss::table::ShelfGroupSpec> specs) const {
+  return grouped_.agg(specs);
+}
+pluss::table::DataFrame StreamGrouped::agg(
+    std::initializer_list<pluss::table::ShelfGroupSpec> specs) const {
+  return grouped_.agg(specs);
+}
+Stream StreamGrouped::transform(pluss::table::GroupOp op) const {
+  const auto out = grouped_.transform(op);
+  return Stream::from_shelf(out, shelf_output_labels(out));
+}
+Stream StreamGrouped::filter(const pluss::Series& keep) const {
+  const auto out = grouped_.filter(keep);
+  return Stream::from_shelf(out, shelf_output_labels(out));
+}
+Stream StreamGrouped::filter(const pluss::table::Shelf& keep) const {
+  const auto out = grouped_.filter(keep);
+  return Stream::from_shelf(out, shelf_output_labels(out));
+}
+#define PLUSS_STREAM_GROUP_TERMINAL(method) \
+  pluss::table::DataFrame StreamGrouped::method() const { return grouped_.method(); }
+PLUSS_STREAM_GROUP_TERMINAL(count)
+PLUSS_STREAM_GROUP_TERMINAL(ndistinct)
+PLUSS_STREAM_GROUP_TERMINAL(sum)
+PLUSS_STREAM_GROUP_TERMINAL(mean)
+PLUSS_STREAM_GROUP_TERMINAL(median)
+PLUSS_STREAM_GROUP_TERMINAL(min)
+PLUSS_STREAM_GROUP_TERMINAL(max)
+PLUSS_STREAM_GROUP_TERMINAL(std)
+PLUSS_STREAM_GROUP_TERMINAL(var)
+PLUSS_STREAM_GROUP_TERMINAL(mode)
+#undef PLUSS_STREAM_GROUP_TERMINAL
+
+Stream Stream::put(const pluss::table::Shelf& bool_mask, const Stream& value) const {
+  PLUSS_CHECK(value.defined(), "Stream::put: replacement is undefined");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.put(bool_mask, value.to_shelf());
+  });
+}
+
+Stream Stream::put(const pluss::table::Shelf& bool_mask, double value) const {
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.put(bool_mask, value);
+  });
+}
+
+Stream Stream::put(const pluss::table::Shelf& bool_mask, std::string_view value) const {
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.put(bool_mask, value);
+  });
+}
+
+Stream Stream::put(const pluss::table::Shelf& bool_mask, pluss::null_t value) const {
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& shelf) {
+    return shelf.put(bool_mask, value);
+  });
+}
+
+Stream Stream::describe(bool render) const {
+  const auto out = to_shelf().describe(render);
+  return Stream::from_shelf(out, shelf_output_labels(out));
+}
+
+pluss::table::DataFrame Stream::extract(
+    std::string_view pattern,
+    pluss::msharp::RangeView::Of<std::string_view> names) const {
+  return to_shelf().extract(pattern, names);
+}
+
+Catalog Stream::framerize(std::string_view column) const {
+  PLUSS_CHECK(defined(), "Stream::framerize: undefined handle");
+  const auto key = column.empty() ? (named() ? name() : std::string("x")) : std::string(column);
+  return Catalog(std::vector<std::pair<std::string, Stream>>{{key, *this}});
+}
+
+std::string Stream::info_string() const {
+  auto out = to_shelf().info_string();
+  out.replace(0, std::string("Shelf Info").size(), "Stream Info");
+  return out;
+}
+
+void Stream::info() const { info(std::cout); }
+
+void Stream::info(std::ostream& os) const { os << info_string() << '\n'; }
 
 Stream Stream::select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
                       pluss::msharp::RangeView::Of<Stream> choices,
@@ -280,9 +425,90 @@ Stream Stream::sum() const {
   return Stream::from_shelf(to_shelf().sum().shelf());
 }
 
+Stream Stream::prod() const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().prod().shelf());
+}
+
+Stream Stream::count(bool count_true) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().count(count_true).shelf());
+}
+
+Stream Stream::any(bool skipnull) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().any(skipnull).shelf());
+}
+
+Stream Stream::all(bool skipnull) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().all(skipnull).shelf());
+}
+
 Stream Stream::mean() const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return Stream::from_shelf(to_shelf().mean().shelf());
+}
+
+Stream Stream::median() const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().median().shelf());
+}
+
+Stream Stream::percentiles(pluss::msharp::RangeView::Double points,
+                           std::int64_t min_count) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().percentiles(points, min_count));
+}
+
+Stream Stream::mode(bool drop_nulls) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().mode(drop_nulls));
+}
+
+Stream Stream::rank(pluss::table::RankTieRule ties,
+                    pluss::table::RankNullRule nulls,
+                    bool ascending,
+                    bool percentage) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) {
+    return t.rank(ties, nulls, ascending, percentage);
+  });
+}
+
+Stream Stream::duplicated(bool keep_first, bool keep_last) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) {
+    return t.duplicated(keep_first, keep_last);
+  });
+}
+
+Stream Stream::repeated() const {
+  PLUSS_CHECK(defined(), "Stream::repeated: undefined handle");
+  return Stream::from_shelf(to_shelf().repeated(), copy_label(*this));
+}
+
+double Stream::corr(const Stream& other, pluss::table::ShelfCorrMethod method) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::corr: undefined operand");
+  return to_shelf().corr(other.to_shelf(), method);
+}
+
+Stream Stream::corr_with(const Stream& other,
+                         pluss::table::ShelfCorrMethod method,
+                         std::int64_t min_count) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::corr_with: undefined operand");
+  return Stream::from_shelf(to_shelf().corr_with(other.to_shelf(), method, min_count).shelf());
+}
+
+Stream Stream::covar(const Stream& other,
+                     const pluss::table::StatisticOptions& options) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::covar: undefined operand");
+  return Stream::from_shelf(to_shelf().covar(other.to_shelf(), options).shelf());
+}
+
+Stream Stream::matmul(const Stream& other) const {
+  PLUSS_CHECK(defined() && other.defined(), "Stream::matmul: undefined operand");
+  return Stream::from_shelf(to_shelf().matmul(other.to_shelf()).shelf());
 }
 
 Stream Stream::min() const {
@@ -295,6 +521,16 @@ Stream Stream::max() const {
   return Stream::from_shelf(to_shelf().max().shelf());
 }
 
+Stream Stream::csmin() const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().csmin().shelf());
+}
+
+Stream Stream::csmax() const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().csmax().shelf());
+}
+
 Stream Stream::var(bool unbiased) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return Stream::from_shelf(to_shelf().var(unbiased).shelf());
@@ -303,6 +539,22 @@ Stream Stream::var(bool unbiased) const {
 Stream Stream::std(bool unbiased) const {
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return Stream::from_shelf(to_shelf().std(unbiased).shelf());
+}
+
+Stream Stream::se(pluss::table::ErrorTarget target,
+                  const pluss::table::StatisticOptions& options) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().se(target, options).shelf());
+}
+
+Stream Stream::skew(std::int64_t min_count) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().skew(min_count).shelf());
+}
+
+Stream Stream::kurtosis(std::int64_t min_count) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return Stream::from_shelf(to_shelf().kurtosis(min_count).shelf());
 }
 
 const pluss::Series& Stream::as_series() const {

@@ -140,7 +140,7 @@ pluss::kindle::Stream Shelf::kindelize() const {
 }
 
 pluss::scribble::Slot Shelf::scribbelize() const {
-  return kindelize().scribbelize();
+  return pluss::scribble::Slot::from_shelf(*this);
 }
 bool Shelf::is_valid(std::int64_t row) const {
   const auto idx = normalize_index(row, size());

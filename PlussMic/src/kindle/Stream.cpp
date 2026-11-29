@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <unordered_set>
 #include <cmath>
+#include <iostream>
 #include <ostream>
 #include <sstream>
 #include <span>
@@ -19,6 +20,8 @@
 #include "CodeM/core/Errors.h"
 #include "MSharp/Parallel.h"
 #include "scribble/Slot.h"
+#include "kindle/catalog.h"
+#include "table/DataFrame.h"
 #include "kindle/display/Display.h"
 #include "pluss/codeh/timeline_factory.h"
 #include <pluss/tils/kit/output.h>

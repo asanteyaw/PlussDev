@@ -27,7 +27,7 @@ Here is what `fillneginf(value)` does to each kind of cell:
 
 A missing cell is never filled by this method, because a missing cell holds no -inf to replace; use `fillnull` for that.
 
-`Slot` holds the rule for scribble. A slot cell that is a one-element number is treated exactly like a `Stream` record. A cell that holds a list of numbers is flagged when **any** number inside it is flagged.
+`Slot` holds the rule for scribble. Each Slot cell contains one scalar Pluss value or an explicit null. Numeric cells follow the same nonfinite rules as individual Stream records.
 
 ## Parameters
 
@@ -38,7 +38,7 @@ A missing cell is never filled by this method, because a missing cell holds no -
 ## Returns
 
 `Slot`
-    A slot of the same size; matching numbers (also inside list-valued cells) hold `value`.
+    A slot of the same size; matching numeric cells hold `value`.
 
 ## Examples
 
@@ -144,46 +144,12 @@ ptype: Series
 
 `fillneginf` is one link of this chain. Chained, `NULL` becomes 0, `NaN` becomes -1, `+inf` becomes 100 and `-inf` becomes -100, so every cell ends up an ordinary number with a value chosen for what it was.
 
-Example 4. A fill reaches inside a cell that holds a list.
-
-```cpp
-using namespace pluss::scribble;
-
-const double nan = pluss::series::scalar_nan;
-const double inf = pluss::series::scalar_inf;
-
-auto x = Slot({
-    pluss::make_series({1.0, 2.0}), pluss::make_series({1.0, nan}), pluss::make_series({2.0, inf}),
-    pluss::make_series({-inf, 3.0}), std::monostate{}});
-
-auto out = x.fillneginf(-1000.0);
-for (std::int64_t i = 0; i < out.size(); ++i) {
-    if (std::holds_alternative<std::monostate>(out.at(i))) { std::cout << i << ": NULL\n"; continue; }
-    std::cout << i << ": " << std::get<pluss::Series>(out.at(i)) << "\n";
-}
-```
-
-### Output
-
-```text
-0: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[1, 2]
-1: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[1, nan]
-2: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[2, inf]
-3: pluss::Series(shape=[2], strides=[1], dtype=float64, platform=cpu, numel=2, contiguous=true)
-data=[-1000, 3]
-4: NULL
-```
-
-The fill reaches **inside** a list-valued cell: only the matching numbers are replaced by `-1000.0` and their neighbours are untouched. The empty cell is still empty (`NULL`).
 
 ## Notes
 
 - `NULL` is **not** `NaN`: this method does not look at the validity mask. `dropnull` / `fillnull` handle missing cells; `dropinvalid` / `fillinvalid` handle all three kinds at once.
 - Data whose type cannot hold `NaN` or an infinity (integers, booleans, text, timestamps, durations) is never affected: it has none to find, so it is reported as having none, kept whole, and left unchanged.
-- A cell that holds a list of numbers is one cell: it is flagged, dropped or filled according to what is **inside** it. A cell that holds text, a timestamp or a duration cannot hold `NaN` or an infinity and is never flagged.
+- Each cell contains one scalar Pluss value or null. Text, timestamp and duration cells cannot hold `NaN` or an infinity and are never flagged.
 - A `Timeline`'s "not a time" (`NaT`) is a separate thing from `NaN`: it is asked about with `isnat`, never with this method.
 - Printing keeps the kinds apart: `head()`, `tail()` and `std::cout` show `NULL`, `NaN`, `inf` and `-inf`, and a PlussView window shows `NULL` on a red background and `NAN`, `INF` and `-INF` on a neutral one.
 
