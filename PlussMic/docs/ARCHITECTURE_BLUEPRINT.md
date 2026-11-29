@@ -63,11 +63,14 @@ dense domain. A mixed Slot additionally has per-cell kind information.
   Registry uses the same shared policies to coordinate batches of Slot
   operations. Slot is its mixed 1D execution engine. Registry reassembles the
   fields and observation domains without copying Catalog or Slot kernels.
-- Keep `Slot::Value` as a convenient public value boundary. Benchmark the current
-  `vector<variant<scalar Pluss objects>>` against a homogeneous Shelf-backed
-  representation and a compact mixed representation (kind tags, offsets, typed
-  child buffers). Adopt the latter only when it wins relevant workloads without
-  harming construction, random access, or mutation.
+- Keep `Slot::Value` as the public value boundary. The current hybrid keeps
+  direct values for small or materialized Slots and compact kind-tag/offset
+  references with typed child buffers for larger ones. The measured
+  [Slot storage benchmark](SLOT_STORAGE_BENCHMARK.md) shows a large retained
+  memory advantage before scalar traversal and a severe cold-read/full-scan
+  penalty for packed cells; the 32-cell switch is provisional. Favor grouped
+  typed work over repeated scalar materialization and remeasure construction,
+  access, mutation, and mixed workloads before tuning the switch or storage.
 - An untyped owning buffer with typed access is a possible *internal* allocation
   tool, not a replacement for typed operations. Alignment, lifetime, ownership,
   copy-on-write, and external-memory rules must be proven before using it.
@@ -106,13 +109,16 @@ module. Use narrow, composable option types by operation family rather than one
 universal options struct. Keep simple calls such as `a.add(b)`; advanced
 overloads state only choices relevant to that operation.
 
-[POLICY_AUDIT.md](POLICY_AUDIT.md) checks all sixteen operation families in the
-design discussion against PlussMic's own types and existing rules. It is a
+[POLICY_AUDIT.md](POLICY_AUDIT.md) reconciles the discussion's earlier
+22-family inventory with its later consolidated matrix and checks every family
+against PlussMic's own types and existing rules. It is a
 decision inventory, not an instruction to copy proposed defaults. In
 particular, 1D Stream and Slot have no structural absence; that state belongs
 to their 2D owners. The audit records matching, broadcasting, scope, output
 domain, ordering, duplicates, window/shift bases, group and join keys,
-reshaping, and mutation in addition to alignment, observation state, and kind.
+reshaping, index/reindex, sampling, calendar/time, conversion, callbacks, and
+mutation in addition to alignment, observation state, and kind. A proposed
+family does not imply that PlussMic already exposes every named operation.
 
 Before 2D methods grow, centralize the decisions in focused common policy
 files, with declarations in `*.h` and non-template implementations in `*.cpp`:
@@ -124,8 +130,9 @@ files, with declarations in `*.h` and non-template implementations in `*.cpp`:
   NaN, and infinities. It must not conflate absence with a stored null.
 - `KindPolicy`: validate operand kinds and permitted promotion. In particular,
   mixed text must never be silently converted to a number.
-- Family planners: centralize selection and mask rules, ordered scans/windows/
-  shifts, missing-data edits, grouping and joins, statistics, reshaping, and
+- Family planners: centralize selection/masks/bounds, ordered scans/windows/
+  shifts, missing-data edits, grouping and joins, statistics, reshaping,
+  indexing, sampling, calendar/time matching, dense conversion, callbacks, and
   structural mutation when each family is implemented. Keep their public
   options narrow and map them onto the shared primitives. Do not add one
   universal policy object or a parallel replacement for `RaggedPolicy`.
@@ -138,6 +145,23 @@ execute typed kernels; they should not each reimplement alignment or state
 semantics. A policy plan owns no payload and keeps the rectangular fast path.
 Use one central mixed-Slot batch/scatter helper for compatible length-preserving
 operations; reductions and row reordering use separate result contracts.
+
+Every 2D method should declare five internal contracts before dispatch:
+**domain and row identity**, **value/null/absent/nonfinite participation**,
+**kind and result dtype**, **output shape**, and **error behavior**. The
+operation family also determines whether columns act independently or rows
+move coherently. Broadcasting specifies scalar/singleton/axis constraints;
+it is not an automatic consequence of ragged alignment. Lookup bounds are
+separate from absence at a valid row. Incompatible or invalid operations raise
+`pluss::Error`; an operation may produce a null or IEEE value only when its
+documented contract explicitly permits it.
+
+Keep the operation trait record internal and small: family, arity, domain
+preservation, alignment requirement, state/kind rules, purity, ordering, and
+eligibility for SIMD/parallel/chunked execution. A planner can select a fast
+kernel without moving the semantic decision into each method. Floating-point
+reassociation and callback side effects need their own permissions; a
+mathematically associative operation does not automatically permit either.
 
 | Operation family | Domain rule | Null rule | Absence rule | Scope |
 | --- | --- | --- | --- | --- |
@@ -152,7 +176,8 @@ operations; reductions and row reordering use separate result contracts.
 
 This is a short summary. The linked audit covers the other families and the
 method-specific choices, including Kleene logic, paired statistics, group-key
-nulls, join cardinality, heterogeneous transpose, and domain growth.
+nulls, join cardinality, heterogeneous transpose, index identity, calendar
+matching, conversion loss, and domain growth.
 
 These are design contracts, not blanket changes to established defaults. Before
 changing a public default, compare current Table, Kindle, Scribble behavior and
@@ -187,10 +212,11 @@ Policies must never force an implicit text-to-number conversion in mixed Slot.
    operations where Catalog cannot represent the cell kinds. Test interior
    gaps, labels, row relationships, and identity fast paths. Do not impose
    sparse overhead on rectangular DataFrame.
-4. **Mixed Slot storage.** Benchmark current, Shelf-backed, and compact tagged
-   representations for construction, scans, arithmetic, access, slicing, and
-   mutation. Implement only the measured improvement; preserve the public
-   value interface and copy-on-write behavior.
+4. **Mixed Slot storage.** Retain the present hybrid while benchmarking
+   direct, Shelf-backed, and compact tagged paths for construction, scans,
+   arithmetic, access, slicing, and mutation on each platform. Tune only from
+   measured workloads; preserve the public value interface and copy-on-write
+   behavior.
 5. **Three-dimensional parity.** Extend the same domains and policies through
    Atlas, Archive, and Axel, including depth alignment and lossless persistence.
 
@@ -204,5 +230,8 @@ remain a release gate.
 
 Duplicate-label matching beyond rejection; heterogeneous numeric promotion;
 null behavior for every scan/window; mixed-kind transpose; bitmap-domain
-thresholds; an untyped allocation layer; and lazy expression fusion. None is
-required to establish the common state and alignment model.
+thresholds; an untyped allocation layer; and lazy expression fusion. Semantic
+profiles such as native/compatible/strict remain proposals, never a global
+mutable switch: if introduced, explicit method options override them and each
+profile gets compatibility tests. None of these proposals is required to
+establish the common state and alignment model.
