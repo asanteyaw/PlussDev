@@ -174,8 +174,8 @@ The window shows three columns of seven, four and two entries. Under the short c
 | nothing below the end of a column | the stream has no entry there (absent) |
 | `NULL` in bold red | the stream has an entry there and its value is unknown |
 | `NAN` | a value that is not a number |
-| the key and a number in the header (`kumasi_temp_c · 4`) | the key and how many entries it really has |
-| a thin bar under the name | how much of the longest key this one covers |
+| the key in the header (`kumasi_temp_c`) | the key's name, as it is in the catalog |
+| a thin bar under the name | how many entries the key has, against the longest key: a full bar is the longest |
 
 An absent cell is not a NULL: the NULL filter, the NaN filter and the Validity view ignore it. The left column counts entries.
 

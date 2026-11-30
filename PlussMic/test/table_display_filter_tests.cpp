@@ -174,8 +174,10 @@ void test_catalog_grid_is_ragged_not_padded() {
   pluss::kindle::display::CatalogGridModel grid(catalog);
   expect(grid.row_count() == 5 && grid.column_count() == 3 && grid.longest() == 5 && grid.shortest() == 2,
          "the grid is as long as the longest key and as wide as the catalog");
-  expect(grid.column_name(0) == "names \u00B7 3" && grid.column_name(1) == "scores \u00B7 5",
-         "a header carries the key and how many entries it really has");
+  expect(grid.column_name(0) == "names" && grid.column_name(1) == "scores",
+         "a header is the key's name alone");
+  expect(grid.column_meter(0) == 3.0 / 5.0 && grid.column_meter(1) == 1.0,
+         "how many entries a key has shows in the bar under it, against the longest key");
   expect(!grid.sortable(), "the independent columns of a ragged catalog are not sortable as rows");
   // Head: every key starts at the top.
   expect(grid.cell(0, 0).text == "John" && grid.cell(2, 0).text == "Mensah" && grid.cell(3, 0).absent && grid.cell(4, 0).absent,
@@ -262,7 +264,8 @@ void test_notebook_shows_each_type_in_its_own_shape() {
   expect(has(shelf_text, "101") && has(shelf_text, "103") && !has(shelf_text, "pluss-mime") && !has(shelf_text, "<table"),
          "a shelf prints its values as text");
   expect(has(catalog_text, "pluss-mime text/html") && has(catalog_text, "<table"), "a catalog is an HTML table");
-  expect(has(catalog_text, "a &middot; 3") || has(catalog_text, "a \u00b7 3"), "whose headers say how long each key is");
+  expect(has(catalog_text, "<th>a<div class=\"meter\">") && !has(catalog_text, "a &middot; 3") && !has(catalog_text, "a \u00b7 3"),
+         "whose headers are the key's name alone, its length shown by the bar under it");
   expect(has(catalog_text, "<td></td>"), "and whose missing entries are blank");
   const auto signs = DataFrame({{"v", Shelf(pluss::make_series(std::vector<double>{-2.5, 3.0}))}});
   const auto signs_html = pluss::table::display::render_notebook_html(signs);

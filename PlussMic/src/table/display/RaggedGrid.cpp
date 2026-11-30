@@ -158,7 +158,7 @@ std::string RaggedGridModel::column_name(const std::int64_t column) const {
     return {};
   }
   const auto& c = columns_[static_cast<std::size_t>(column)]->source;
-  return c.name + " · " + std::to_string(c.entries);  // the name, and how many entries it really has
+  return c.name;  // how long the column is shows in the bar under its name (column_meter), not in the name
 }
 
 // How much of the longest column this one covers: the raggedness, at a glance.
