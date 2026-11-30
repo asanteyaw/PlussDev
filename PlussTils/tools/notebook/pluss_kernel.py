@@ -122,6 +122,18 @@ class EngineBroken(EngineStopped):
         super().__init__(report)
 
 
+def number_end(code, i):
+    """Where the number that starts at i ends, or None when none starts there. A number keeps its digit separators
+    (10'000), exponents (1e-5) and suffixes (2.5f) together, so a separator is never read as the start of a character."""
+    n = len(code)
+    if not (code[i].isdigit() or (code[i] == "." and i + 1 < n and code[i + 1].isdigit())):
+        return None
+    j = i + 1
+    while j < n and (code[j].isalnum() or code[j] in "._'" or (code[j] in "+-" and code[j - 1] in "eEpP")):
+        j += 1
+    return j
+
+
 def rename_identifier(code, base, new):
     """Replace the identifier `base` by `new` in C++ code, leaving strings, characters and comments alone."""
     out, i, n = [], 0, len(code)
@@ -135,6 +147,10 @@ def rename_identifier(code, base, new):
         elif code.startswith("/*", i):
             j = code.find("*/", i + 2)
             j = n if j < 0 else j + 2
+            out.append(code[i:j])
+            i = j
+        elif number_end(code, i) is not None:
+            j = number_end(code, i)
             out.append(code[i:j])
             i = j
         elif c in "\"'":
@@ -314,7 +330,8 @@ class ClangCompleter:
             handle.write(text.rstrip("\n") + "\n")
         with open(unit, "w") as handle:
             handle.write('#include "%s"\n#include "%s"\n' % (ran, cell))
-        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=20", "-include", self.header, unit]
+        # No error limit: a cell run again defines all its names again, and every one must be seen to be renamed.
+        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=0", "-include", self.header, unit]
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
@@ -545,6 +562,9 @@ class PlussKernel(Kernel):
             c = line[i]
             if line.startswith("//", i):
                 break
+            if number_end(line, i) is not None:
+                i = number_end(line, i)
+                continue
             if c in "\"'":
                 j = i + 1
                 while j < n and line[j] != c:
@@ -656,7 +676,8 @@ class PlussKernel(Kernel):
                 text = rename_identifier(text, base, new)
         source = text
         out, err = "", ""
-        for _ in range(4):
+        renamed = set()  # every name renamed for this run: each round renames at least one more, so the loop ends
+        while True:
             guarded = self._guarded(source, macros)
             # The cell is compiled against the cells that ran before the engine sees it: a cell with an error is reported
             # without touching the engine (whose state a failed cell can break). A name defined again (a cell run
@@ -674,14 +695,17 @@ class PlussKernel(Kernel):
                     if "error:" not in err:
                         self._ran.append(guarded)
                     break
+            if names <= renamed:
+                # Renaming made no progress: say so, rather than run nothing in silence.
+                out, err = "", problems or err or "error: the names this cell defines again could not be renamed\n"
+                break
+            renamed |= names
             for base in names:
                 version = self._versions.get(base, 1) + 1
                 self._versions[base] = version
                 new = "%s__v%d" % (base, version)
                 macros[base] = new
                 source = rename_identifier(source, base, new)
-        else:
-            return out, err
         self._cell_info = (code, source, len(macros) if "#include" in code and macros else 0)
         if "error:" not in err:
             self._macros = macros

@@ -133,6 +133,8 @@ def main():
         check("a plot left on the last line shows nothing and is not an error", not r["mime"] and r["error"] is None, r)
         r = run("df.head()")
         check("a frame a method returns (head) is shown as a table", "text/html" in r["mime"], r)
+        r = run("df.info()")
+        check("a call that returns nothing (info) prints its text and is not an error", r["error"] is None and r["text"].strip() != "" and not r["mime"], r)
         r = run("#include <pluss/tils.h>", timeout=180)  # the whole PlussTils umbrella, which pulls the BI headers
         check("the PlussTils umbrella includes without an error", r["error"] is None, r)
         r = run('std::cout << pluss::timeline::make("2024-03-05").strftime("%Y") << std::endl;')
@@ -141,6 +143,11 @@ def main():
         r = run('pluss::tils::doc("DataFrame");')
         check("doc() answers offline from the download", len(r["text"].strip()) > 50 and "not found" not in r["text"].lower(), r)
         run("int kept_through_an_error = 41;")
+        # A cell run again that defines many names again (a simulation re-run with a new seed) runs and prints.
+        many = "".join("double v%d = %d;\n" % (i, i) for i in range(30)) + "std::cout << v29 + SEED << std::endl;"
+        run(many.replace("SEED", "1"))
+        r = run(many.replace("SEED", "2"))
+        check("a cell run again with many names runs and prints", r["text"].strip() == "31", r)
         r = run('throw std::runtime_error("boom from a cell");')
         check("an error a cell throws is shown with its own message", r["error"] is not None and "boom from a cell" in r.get("traceback", ""), r)
         r = run("pluss::series::arange(0.0, 6.0, 1.0).reshape({5});")
