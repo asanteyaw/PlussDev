@@ -1438,6 +1438,61 @@ void test_slot_shelf_view_cache() {
   expect(to_f64(grown.at(40)) == 2.0 && grown.sum().to_dbl() == 41.0, "pushed cell is used by later reductions");
 }
 
+void test_slot_kind_policy_accessors() {
+  namespace P = pluss::scribble::Policy;
+  const auto f = [](double v) { return Slot::Value(pluss::make_series(v)); };
+  const auto nt = [](const char* s) { return Slot::Value(pluss::make_note(s)); };
+  const Slot::Value null{};
+  const auto mixed = Slot({nt("Pear"), f(3.0), nt("apple,fig"), null, f(5.0)});
+
+  // nt(): text transforms keep other cells; text measurements give them null.
+  expect_pluss_error([&] { (void)mixed.nt().upper(); }, "nt() on a mixed Slot stays strict");
+  const auto up = mixed.nt(P::note_only).upper();
+  expect(to_string_value(up.at(0)) == "PEAR" && to_f64(up.at(1)) == 3.0 && is_null_value(up.at(3)),
+         "nt(note_only).upper keeps number cells");
+  const auto len = mixed.nt(P::note_only).length();
+  expect(to_i64(len.at(0)) == 4 && is_null_value(len.at(1)) && is_null_value(len.at(4)),
+         "nt(note_only).length gives number cells null");
+  expect_pluss_error([&] { (void)mixed.nt(P::series_only); }, "nt() needs a choice naming Note cells");
+  const auto parts = mixed.nt(P::note_only).split(",");
+  expect(!parts.fields().empty(), "nt(note_only).split gives fields");
+  const auto first = parts.fields(parts.fields().front());
+  expect(first.size() == mixed.size() && is_null_value(first.at(1)), "split rows of number cells are null");
+
+  // tl(): time cells only.
+  const auto when = Slot({Slot::Value(pluss::make_timeline({"2024-03-05T00:00:00Z"})), f(1.0),
+                          Slot::Value(pluss::make_timeline({"2021-07-01T00:00:00Z"}))});
+  const auto years = when.tl(P::timeline_only).year();
+  expect(to_i64(years.at(0)) == 2024 && is_null_value(years.at(1)) && to_i64(years.at(2)) == 2021,
+         "tl(timeline_only).year");
+
+  // ts(): numbers only, other cells keep their place.
+  const auto steps = Slot({f(1.0), nt("gap"), f(4.0), f(9.0)}).ts(P::series_only).diff();
+  expect(is_null_value(steps.at(0)) && to_string_value(steps.at(1)) == "gap" && to_f64(steps.at(2)) == 3.0 &&
+             to_f64(steps.at(3)) == 5.0,
+         "ts(series_only).diff runs across the number cells");
+
+  // Text comparisons and between with Slot bounds.
+  const auto early = mixed.lt("Q", P::note_only);  // byte order: "Pear" < "Q" < "apple,fig"
+  expect(to_bool(early.at(0)) && !to_bool(early.at(2)) && is_null_value(early.at(1)), "lt(text, note_only)");
+  const auto inside = Slot({f(2.0), nt("x"), f(9.0)})
+                          .between(Slot({f(1.0), f(0.0), f(1.0)}), Slot({f(5.0), f(5.0), f(5.0)}), true, P::series_only);
+  expect(to_bool(inside.at(0)) && is_null_value(inside.at(1)) && !to_bool(inside.at(2)), "between(Slot, Slot)");
+
+  // Logic on Bool cells mixed with text.
+  const auto b = [](bool v) { return Slot::Value(pluss::make_series(std::vector<bool>{v})); };
+  const auto both = Slot({b(true), nt("n/a"), b(false)}).land(Slot({b(true), b(true), b(true)}), P::series_only);
+  expect(to_bool(both.at(0)) && is_null_value(both.at(1)) && !to_bool(both.at(2)), "land(series_only)");
+
+  // describe, group, mode by kind.
+  expect(mixed.describe(false, P::series_only).size() > 0, "describe(series_only)");
+  const auto totals = mixed.group({}, P::series_only).by(Slot({nt("a"), nt("a"), nt("b"), nt("a"), nt("a")})).sum();
+  expect(!totals.fields().empty(), "group(series_only) takes the key at the same cells");
+  const auto modes = Slot({f(2.0), nt("x"), f(2.0), nt("x"), nt("y")}).mode(true, P::by_kind);
+  expect(modes.size() == 2 && to_f64(modes.at(0)) == 2.0 && to_string_value(modes.at(1)) == "x", "mode(by_kind)");
+  expect_pluss_error([&] { (void)modes.mode(false, P::by_kind); }, "mode by_kind needs drop_nulls");
+}
+
 int main() {
   ::setenv("PLUSS_ERROR_NATIVE_TRACE", "0", 0);
   try {
@@ -1452,6 +1507,7 @@ int main() {
     test_slot_methods();
     test_slot_kind_policy();
     test_slot_shelf_view_cache();
+    test_slot_kind_policy_accessors();
     test_registry_methods();
     test_scribble_lvalue_name_ranges();
     test_registry_loaders();

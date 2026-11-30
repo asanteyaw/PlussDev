@@ -385,7 +385,6 @@ PLUSS_SLOT_KINDS_REDUCE(Slot, percentiles,
                         (points, min_count))
 PLUSS_SLOT_KINDS_REDUCE(SlotValue, min, (const Policy::Kinds& kinds), ())
 PLUSS_SLOT_KINDS_REDUCE(SlotValue, max, (const Policy::Kinds& kinds), ())
-PLUSS_SLOT_KINDS_REDUCE(Slot, mode, (bool drop_nulls, const Policy::Kinds& kinds), (drop_nulls))
 
 #undef PLUSS_SLOT_KINDS_REDUCE
 
@@ -654,4 +653,215 @@ Slot Slot::duplicated(bool keep_first, bool keep_last, const Policy::Kinds& kind
   const auto others = slot_others(kinds, SlotFamily::Measure, "Slot::duplicated");
   const auto kp = slot_kind_part(*this, kinds.kind);
   return slot_kind_scatter(*this, kp, kp.part.duplicated(keep_first, keep_last), others, "Slot::duplicated");
+}
+
+// ---- Accessors (nt, tl, ts) with a mixed-kind choice. The accessor works on
+// the cells of its own kind plus the nulls; the choice says what happens to
+// the other cells. Its `kind` must be the accessor's kind (note_only,
+// timeline_only, series_only), so a choice never silently means something else.
+
+namespace {
+
+void slot_accessor_check(const Policy::Kinds& kinds, SlotKind kind, std::string_view where) {
+  kinds.validate(where);
+  PLUSS_CHECK(kinds.mixed != Policy::Mixed::ByKind,
+              std::string(where) + ": Policy::Mixed::ByKind does not apply to an accessor; use Only");
+  PLUSS_CHECK(kinds.mixed == Policy::Mixed::Strict || kinds.kind == kind,
+              std::string(where) + ": the choice must name " + slot_kind_name(kind) + " cells");
+}
+
+// An argument aligned with the values (axis, groups) is taken at the same cells.
+Slot slot_kind_arg(const Slot& arg, const Slot& base, const SlotKindPart& kp, std::string_view where) {
+  if (kp.whole) return arg;
+  PLUSS_CHECK(arg.size() == base.size(),
+              std::string(where) + ": an aligned argument must have the Slot's length");
+  return slot_take(arg, kp.positions);
+}
+
+SlotFamily slot_nt_family(std::string_view method) {
+  for (const auto* m : {"length", "starts", "ends", "has", "count", "matches", "fullmatch"})
+    if (method == m) return SlotFamily::Measure;
+  return SlotFamily::Transform;
+}
+
+SlotFamily slot_tl_family(std::string_view method) {
+  for (const auto* m : {"floor", "ceil", "round", "shift", "tz", "localize", "utc", "date"})
+    if (method == m) return SlotFamily::Transform;
+  return SlotFamily::Measure;
+}
+
+template <typename Op>
+Slot slot_kinds_accessor(const Slot& base, const Policy::Kinds& kinds, SlotKind kind,
+                         SlotFamily family, std::string_view where, Op&& op) {
+  const auto others = slot_others(kinds, family, where);
+  const auto kp = slot_kind_part(base, kind);
+  const auto pk = kp.part.kind();
+  const auto result = (pk == SlotKind::Null || pk == SlotKind::Empty)
+      ? slot_nulls(static_cast<std::size_t>(kp.part.size()))
+      : op(kp);
+  if (family == SlotFamily::Select) return result;
+  return slot_kind_scatter(base, kp, result, others, where);
+}
+
+template <typename Op>
+Registry slot_kinds_accessor_registry(const Slot& base, const Policy::Kinds& kinds, SlotKind kind,
+                                      std::string_view where, Op&& op) {
+  const auto others = slot_others(kinds, SlotFamily::Measure, where);
+  const auto kp = slot_kind_part(base, kind);
+  const auto pk = kp.part.kind();
+  PLUSS_CHECK(pk != SlotKind::Null && pk != SlotKind::Empty,
+              std::string(where) + ": no " + slot_kind_name(kind) + " cells to expand");
+  const auto result = op(kp);
+  if (kp.whole || others == Policy::Others::Drop) return result;
+  std::vector<std::pair<std::string, Slot>> fields;
+  for (const auto& name : result.fields())
+    fields.emplace_back(name, slot_write(base, kp.positions, result.fields(name), false));
+  return Registry(std::move(fields));
+}
+
+} // namespace
+
+SlotNoteAccessor Slot::nt(const Policy::Kinds& kinds) const {
+  slot_accessor_check(kinds, SlotKind::Note, "Slot::nt");
+  if (slot_policy_strict(*this, kinds, "Slot::nt")) return nt();
+  return SlotNoteAccessor(*this, kinds);
+}
+
+SlotTimelineAccessor Slot::tl(const Policy::Kinds& kinds) const {
+  slot_accessor_check(kinds, SlotKind::Timeline, "Slot::tl");
+  if (slot_policy_strict(*this, kinds, "Slot::tl")) return tl();
+  return SlotTimelineAccessor(*this, kinds);
+}
+
+SlotTimeSeriesAccessor Slot::ts(const Policy::Kinds& kinds) const {
+  slot_accessor_check(kinds, SlotKind::Series, "Slot::ts");
+  if (slot_policy_strict(*this, kinds, "Slot::ts")) return ts();
+  return SlotTimeSeriesAccessor(*this, kinds);
+}
+
+SlotNoteAccessor::SlotNoteAccessor(Slot base, Policy::Kinds kinds)
+    : base_(std::move(base)), kinds_(std::move(kinds)) {}
+SlotTimelineAccessor::SlotTimelineAccessor(Slot base, Policy::Kinds kinds)
+    : base_(std::move(base)), kinds_(std::move(kinds)) {}
+SlotTimeSeriesAccessor::SlotTimeSeriesAccessor(Slot base, Policy::Kinds kinds)
+    : base_(std::move(base)), kinds_(std::move(kinds)) {}
+
+// ---- Text comparisons, logic, bounded windows, describe, group.
+
+#define PLUSS_SLOT_KINDS_ONE(family, method, params, args)                      \
+  Slot Slot::method(PLUSS_SLOT_KINDS_UNPACK params) const {                     \
+    if (slot_policy_strict(*this, kinds, "Slot::" #method)) return method args; \
+    slot_reject_by_kind(kinds, "Slot::" #method);                               \
+    const auto others = slot_others(kinds, family, "Slot::" #method);           \
+    const auto kp = slot_kind_part(*this, kinds.kind);                          \
+    return slot_kind_scatter(*this, kp, kp.part.method args, others, "Slot::" #method); \
+  }
+
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, compare,
+                     (std::string_view other, pluss::table::ShelfBinaryCompareOp op, const Policy::Kinds& kinds),
+                     (other, op))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, lt, (std::string_view other, const Policy::Kinds& kinds), (other))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, le, (std::string_view other, const Policy::Kinds& kinds), (other))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, gt, (std::string_view other, const Policy::Kinds& kinds), (other))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, ge, (std::string_view other, const Policy::Kinds& kinds), (other))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, between,
+                     (std::string_view lo, std::string_view hi, bool inclusive, const Policy::Kinds& kinds),
+                     (lo, hi, inclusive))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Measure, between,
+                     (std::string_view lo, std::string_view hi, bool include_left, bool include_right,
+                      const Policy::Kinds& kinds),
+                     (lo, hi, include_left, include_right))
+PLUSS_SLOT_KINDS_ONE(SlotFamily::Transform, bounded,
+                     (const pluss::table::WindowBoundsFn& bounds, pluss::table::WindowStatistic statistic,
+                      const pluss::table::WindowOptions& options, const Policy::Kinds& kinds),
+                     (bounds, statistic, options))
+#undef PLUSS_SLOT_KINDS_ONE
+
+#define PLUSS_SLOT_KINDS_LOGIC(method)                                          \
+  Slot Slot::method(const Slot& other, const Policy::Kinds& kinds) const {      \
+    if (kinds.mixed == Policy::Mixed::Strict ||                                 \
+        (slot_policy_strict(*this, kinds, "Slot::" #method) &&                  \
+         slot_policy_strict(other, kinds, "Slot::" #method)))                   \
+      return method(other);                                                     \
+    slot_reject_by_kind(kinds, "Slot::" #method);                               \
+    const auto others = slot_others(kinds, SlotFamily::Measure, "Slot::" #method); \
+    const auto pair = slot_kind_pair(*this, other, kinds.kind, "Slot::" #method); \
+    return slot_kind_pair_scatter(*this, pair, pair.left.method(pair.right), others, "Slot::" #method); \
+  }
+PLUSS_SLOT_KINDS_LOGIC(land)
+PLUSS_SLOT_KINDS_LOGIC(rand)
+PLUSS_SLOT_KINDS_LOGIC(lor)
+PLUSS_SLOT_KINDS_LOGIC(ror)
+PLUSS_SLOT_KINDS_LOGIC(lxor)
+PLUSS_SLOT_KINDS_LOGIC(rxor)
+#undef PLUSS_SLOT_KINDS_LOGIC
+
+// between with Slot bounds: positions where the value and both bounds hold the
+// chosen kind (or null) take part; a chosen value facing another kind of bound
+// gives null.
+#define PLUSS_SLOT_KINDS_BETWEEN(params, args)                                  \
+  Slot Slot::between(PLUSS_SLOT_KINDS_UNPACK params) const {                    \
+    if (kinds.mixed == Policy::Mixed::Strict ||                                 \
+        (slot_policy_strict(*this, kinds, "Slot::between") &&                   \
+         slot_policy_strict(lo, kinds, "Slot::between") &&                      \
+         slot_policy_strict(hi, kinds, "Slot::between")))                       \
+      return between args;                                                      \
+    slot_reject_by_kind(kinds, "Slot::between");                                \
+    const auto others = slot_others(kinds, SlotFamily::Measure, "Slot::between"); \
+    PLUSS_CHECK(lo.size() == size() && hi.size() == size(),                     \
+                "Slot::between: bounds must have the Slot's length");           \
+    const auto a = slot_cell_kinds(*this);                                      \
+    const auto b = slot_cell_kinds(lo);                                         \
+    const auto c = slot_cell_kinds(hi);                                         \
+    const auto in = [&](SlotKind k) { return k == kinds.kind || k == SlotKind::Null; }; \
+    SlotKindPair pair;                                                          \
+    for (std::size_t i = 0; i < a.size(); ++i) {                                \
+      if (!in(a[i])) continue;                                                  \
+      if (in(b[i]) && in(c[i])) pair.positions.push_back(static_cast<std::int64_t>(i)); \
+      else pair.blocked.push_back(static_cast<std::int64_t>(i));                \
+    }                                                                           \
+    const auto value = slot_subset(*this, pair.positions);                      \
+    const auto lo_part = slot_subset(lo, pair.positions);                       \
+    const auto hi_part = slot_subset(hi, pair.positions);                       \
+    return slot_kind_pair_scatter(*this, pair, value.between(PLUSS_SLOT_KINDS_BETWEEN_ARGS args), \
+                                  others, "Slot::between");                     \
+  }
+#define PLUSS_SLOT_KINDS_BETWEEN_ARGS(l, h, ...) lo_part, hi_part, __VA_ARGS__
+PLUSS_SLOT_KINDS_BETWEEN((const Slot& lo, const Slot& hi, bool inclusive, const Policy::Kinds& kinds),
+                         (lo, hi, inclusive))
+PLUSS_SLOT_KINDS_BETWEEN((const Slot& lo, const Slot& hi, bool include_left, bool include_right,
+                          const Policy::Kinds& kinds),
+                         (lo, hi, include_left, include_right))
+#undef PLUSS_SLOT_KINDS_BETWEEN
+#undef PLUSS_SLOT_KINDS_BETWEEN_ARGS
+
+Slot Slot::describe(bool render, const Policy::Kinds& kinds) const {
+  if (slot_policy_strict(*this, kinds, "Slot::describe")) return describe(render);
+  slot_reject_by_kind(kinds, "Slot::describe");
+  return slot_kind_part(*this, kinds.kind).part.describe(render);
+}
+
+SlotGroupBuilder Slot::group(const pluss::table::ShelfGroupOptions& options, const Policy::Kinds& kinds) const {
+  if (slot_policy_strict(*this, kinds, "Slot::group")) return group(options);
+  slot_reject_by_kind(kinds, "Slot::group");
+  auto kp = slot_kind_part(*this, kinds.kind);
+  auto builder = kp.part.group(options);
+  builder.positions_ = std::move(kp.positions);
+  return builder;
+}
+
+// mode: Only gives the modes of one kind; ByKind gives each kind's modes, in
+// the kind order. Null cells belong to no kind, so ByKind needs drop_nulls.
+Slot Slot::mode(bool drop_nulls, const Policy::Kinds& kinds) const {
+  if (slot_policy_strict(*this, kinds, "Slot::mode")) return mode(drop_nulls);
+  if (kinds.mixed == Policy::Mixed::Only) return slot_kind_part(*this, kinds.kind).part.mode(drop_nulls);
+  PLUSS_CHECK(drop_nulls, "Slot::mode: Policy::Mixed::ByKind leaves null cells out; pass drop_nulls = true");
+  const auto g = slot_kind_groups(*this, kinds);
+  std::optional<Slot> out;
+  for (const auto& [kind, positions] : g.groups) {
+    if (positions.empty()) continue;
+    const auto m = slot_subset(*this, positions).mode(true);
+    out = out ? out->append(m) : m;
+  }
+  return out ? *out : Slot(std::vector<Slot::Value>{});
 }

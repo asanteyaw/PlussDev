@@ -81,6 +81,10 @@ struct Kinds {
 inline const Kinds series_only{Mixed::Only, SlotKind::Series};
 // Order or compare within each kind.
 inline const Kinds by_kind{Mixed::ByKind};
+// Work on the text, time or duration cells only (nt(), tl(), comparisons with text).
+inline const Kinds note_only{Mixed::Only, SlotKind::Note};
+inline const Kinds timeline_only{Mixed::Only, SlotKind::Timeline};
+inline const Kinds duration_only{Mixed::Only, SlotKind::Duration};
 
 } // namespace Policy
 
@@ -154,7 +158,9 @@ public:
   Slot transform(const std::function<Slot(const Slot&)>& fn,
                  pluss::table::ResultShape shape = pluss::table::ResultShape::Preserve) const;
   SlotGroupBuilder group(const pluss::table::ShelfGroupOptions& options = {}) const;
+  SlotGroupBuilder group(const pluss::table::ShelfGroupOptions& options, const Policy::Kinds& kinds) const;
   Slot describe(bool render = false) const;
+  Slot describe(bool render, const Policy::Kinds& kinds) const;
   Registry extract(std::string_view pattern,
       pluss::msharp::RangeView::Of<std::string_view> names = {}) const;
   Registry regify(std::string_view field = {}) const;
@@ -164,6 +170,7 @@ public:
   pluss::kindle::StreamPlotAccessor plot() const;
   pluss::kindle::StreamPlotAccessor plot(const pluss::table::DataFramePlotOptions& options) const;
   SlotTimeSeriesAccessor ts() const;
+  SlotTimeSeriesAccessor ts(const Policy::Kinds& kinds) const;
   Slot put(const pluss::table::Shelf& bool_mask, const Slot& value) const;
   Slot put(const pluss::table::Shelf& bool_mask, double value) const;
   Slot put(const pluss::table::Shelf& bool_mask, std::string_view value) const;
@@ -219,7 +226,9 @@ public:
   SlotCastAccessor cast(const pluss::table::ShelfCastOptions& options) const;
   Slot astype(pluss::codem::ScalarType dtype) const;
   SlotNoteAccessor nt() const;
+  SlotNoteAccessor nt(const Policy::Kinds& kinds) const;
   SlotTimelineAccessor tl() const;
+  SlotTimelineAccessor tl(const Policy::Kinds& kinds) const;
   SlotValue sum() const;
   SlotValue prod() const;
   SlotValue count(bool count_true = true) const;
@@ -439,6 +448,23 @@ public:
                       const Policy::Kinds& kinds) const;
   SlotValue covar(const Slot& other, const pluss::table::StatisticOptions& options, const Policy::Kinds& kinds) const;
   SlotValue matmul(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot compare(std::string_view other, pluss::table::ShelfBinaryCompareOp op, const Policy::Kinds& kinds) const;
+  Slot lt(std::string_view other, const Policy::Kinds& kinds) const;
+  Slot le(std::string_view other, const Policy::Kinds& kinds) const;
+  Slot gt(std::string_view other, const Policy::Kinds& kinds) const;
+  Slot ge(std::string_view other, const Policy::Kinds& kinds) const;
+  Slot between(std::string_view lo, std::string_view hi, bool inclusive, const Policy::Kinds& kinds) const;
+  Slot between(std::string_view lo, std::string_view hi, bool include_left, bool include_right, const Policy::Kinds& kinds) const;
+  Slot between(const Slot& lo, const Slot& hi, bool inclusive, const Policy::Kinds& kinds) const;
+  Slot between(const Slot& lo, const Slot& hi, bool include_left, bool include_right, const Policy::Kinds& kinds) const;
+  Slot land(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rand(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot lor(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot ror(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot lxor(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rxor(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot bounded(const pluss::table::WindowBoundsFn& bounds, pluss::table::WindowStatistic statistic,
+               const pluss::table::WindowOptions& options, const Policy::Kinds& kinds) const;
 
   // Conversion for bridge paths (throws when slot is not stream-compatible).
   pluss::kindle::Stream kindelize() const;
@@ -476,6 +502,10 @@ public:
   SlotGrouped by(const Slot& key) const;
   SlotGrouped by(const pluss::table::Shelf& key) const;
 private:
+  friend class Slot;
+  // Cells of the base Slot the values came from (mixed-kind policy); the key
+  // is taken at the same positions. Empty: the values are the whole Slot.
+  std::vector<std::int64_t> positions_{};
   Slot value_{};
   pluss::table::ShelfGroupOptions options_{};
 };
@@ -505,6 +535,7 @@ private:
 class SlotTimeSeriesAccessor {
 public:
   explicit SlotTimeSeriesAccessor(Slot base);
+  SlotTimeSeriesAccessor(Slot base, Policy::Kinds kinds);
   Slot returns(std::int64_t periods = 1) const;
   Slot log_returns(std::int64_t periods = 1) const;
   Slot diff(std::int64_t periods = 1) const;
@@ -553,6 +584,7 @@ public:
 private:
   pluss::kindle::StreamTimeSeriesAccessor stream_ts() const;
   Slot base_;
+  std::optional<Policy::Kinds> kinds_{};
 };
 
 // One possibly null Slot cell, with typed extraction rather than raw variant access.
@@ -595,6 +627,7 @@ private:
 class SlotNoteAccessor {
 public:
   explicit SlotNoteAccessor(Slot base);
+  SlotNoteAccessor(Slot base, Policy::Kinds kinds);
 
   Slot strip() const;
   Slot strip(std::string_view chars) const;
@@ -643,11 +676,13 @@ public:
 
 private:
   Slot base_{};
+  std::optional<Policy::Kinds> kinds_{};
 };
 
 class SlotTimelineAccessor {
 public:
   explicit SlotTimelineAccessor(Slot base);
+  SlotTimelineAccessor(Slot base, Policy::Kinds kinds);
 
   Slot isnat() const;
   Slot valid() const;
@@ -683,6 +718,7 @@ public:
 
 private:
   Slot base_{};
+  std::optional<Policy::Kinds> kinds_{};
 };
 
 std::ostream& operator<<(std::ostream& os, const Slot& slot);

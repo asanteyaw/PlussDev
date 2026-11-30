@@ -32,9 +32,11 @@ Slot Slot::sort(bool ascending, bool nulls_last, const scribble::Policy::Kinds& 
 |---|---|
 | Reductions | `sum` `prod` `count` `mean` `median` `var` `std` `se` `skew` `kurtosis` `percentiles` `min` `max` `csmin` `csmax` `mode` |
 | Value transforms | `abs` `clip` `log` `exp` `round` `cumsum` `cumprod` `cummin` `cummax` `scan` `window` `weigh`, and `add` `sub` `mul` `div` `truediv` `floordiv` `mod` `pow` with their reflected forms, with a number or a slot |
-| Measurements | `rank` `bucketize` `between` `compare` `lt` `le` `gt` `ge` `isfinite` `duplicated` |
+| Measurements | `rank` `bucketize` `between` `compare` `lt` `le` `gt` `ge` `isfinite` `duplicated`, and `land` `lor` `lxor` with their reflected forms; `between`, `compare`, `lt`, `le`, `gt` and `ge` also with text and with slot bounds |
 | Ordering and selection | `sort` `arrange` `top` `bottom` |
 | Paired statistics | `corr` `corr_with` `covar` `matmul` |
+| Others | `bounded` (value transform), `describe`, `group`, `mode` |
+| Accessors | `nt` `tl` `ts`, then any of their methods (below) |
 
 ## The choice
 
@@ -51,11 +53,12 @@ A choice is a `scribble::Policy::Kinds` value with four fields:
 |---|---|
 | `scribble::Policy::Mixed::Strict` | a mixed slot raises `pluss::Error`, exactly as without a choice |
 | `scribble::Policy::Mixed::Only` | work on the cells of `kind` and the null cells |
-| `scribble::Policy::Mixed::ByKind` | work within each kind separately; for `sort`, `arrange`, `rank` and `duplicated` |
+| `scribble::Policy::Mixed::ByKind` | work within each kind separately; for `sort`, `arrange`, `rank`, `duplicated` and `mode` |
 
-Two ready-made choices cover the common cases: `scribble::Policy::series_only`
-(work on the number cells) and `scribble::Policy::by_kind` (order or
-compare within each kind).
+Ready-made choices cover the common cases: `scribble::Policy::series_only`,
+`scribble::Policy::note_only`, `scribble::Policy::timeline_only` and
+`scribble::Policy::duration_only` (work on the cells of one kind), and
+`scribble::Policy::by_kind` (order or compare within each kind).
 
 What happens to the cells `scribble::Policy::Mixed::Only` leaves out:
 
@@ -70,6 +73,28 @@ What happens to the cells `scribble::Policy::Mixed::Only` leaves out:
 With a second slot (`add`, `gt`, `corr` and the like), only positions where both
 cells hold the chosen kind (or null) take part. A chosen cell facing a cell of
 another kind gives null.
+
+## Accessors
+
+`nt`, `tl` and `ts` take the choice too, and every method called through them
+then works on the cells of the accessor's kind:
+
+```cpp
+SlotNoteAccessor Slot::nt(const scribble::Policy::Kinds& kinds) const
+SlotTimelineAccessor Slot::tl(const scribble::Policy::Kinds& kinds) const
+SlotTimeSeriesAccessor Slot::ts(const scribble::Policy::Kinds& kinds) const
+```
+
+The choice must name the accessor's kind (`note_only`, `timeline_only`,
+`series_only`); any other kind raises `pluss::Error`. Methods that change the
+cells (`nt().upper()`, `nt().strip()`, `tl().floor()`, `tl().tz()`,
+`ts().diff()`, `ts().rolling()`) are value transforms. Methods that measure them
+(`nt().length()`, `nt().starts()`, `nt().matches()`, `tl().year()`,
+`tl().weekday_name()`, `tl().fmt()`) are measurements. Methods that expand a
+cell into several fields (`nt().split()`, `nt().findall()`, `ts().lag_block()`)
+give null in every field for the other cells. `ts().align_to()` and
+`ts().sort()` return the chosen cells only. A `ts()` argument that lines up with
+the values (`axis`, `groups`, `source_axis`) is taken at the same cells.
 
 Null cells always stay with the chosen kind, so they follow the same rules as in
 a slot of one kind: reductions skip them, `cumsum` keeps them null, and `sort`
@@ -325,6 +350,66 @@ ptype: Series
 
 Both lines are identical: a choice only matters when the kinds are mixed.
 
+Example 8. Text operations on the text cells of a mixed slot.
+
+```cpp
+using namespace pluss::scribble;
+namespace policy = pluss::scribble::Policy;
+
+auto labels = Slot({
+    pluss::make_note("north gate"), pluss::make_series(12.0), pluss::make_note("east wing"),
+    Slot::Value{}, pluss::make_series(7.0)});
+
+std::cout << labels.nt(policy::note_only).upper() << "\n";
+std::cout << labels.nt(policy::note_only).length();
+```
+
+### Output
+
+```text
+0  NORTH GATE
+1  12
+2  EAST WING
+3  NULL
+4  7
+ptype: Mixed (Note, Series)
+
+0  10
+1  NULL
+2  9
+3  NULL
+4  NULL
+ptype: Series
+```
+
+`upper()` changes the text and leaves the numbers and the empty cell where they were. `length()` measures text, so the number cells have no length and come back null.
+
+Example 9. A time-series step over the number cells, skipping a note.
+
+```cpp
+using namespace pluss::scribble;
+namespace policy = pluss::scribble::Policy;
+
+auto meter = Slot({
+    pluss::make_series(100.0), pluss::make_series(130.0), pluss::make_note("meter swapped"),
+    pluss::make_series(175.0), pluss::make_series(190.0)});
+
+std::cout << meter.ts(policy::series_only).diff();
+```
+
+### Output
+
+```text
+0  NULL
+1  30
+2  meter swapped
+3  45
+4  15
+ptype: Mixed (Series, Note)
+```
+
+`diff()` runs across the readings as if the note were not there: 130 - 100 = 30, then 175 - 130 = 45 across the note, then 15. The note keeps its place, and the first reading has no predecessor, so it is null.
+
 ## Notes
 
 - The default is strict: without a choice, a text cell is never read as a
@@ -333,8 +418,9 @@ Both lines are identical: a choice only matters when the kinds are mixed.
   it unchanged, and reductions follow the same rule as an empty numeric column
   (for example `sum()` raises `pluss::Error` because there is nothing to add).
 - Operations that take a second slot need both slots to have the same length.
-- `scribble::Policy::Mixed::ByKind` on any method other than `sort`, `arrange`, `rank` and
-  `duplicated` raises `pluss::Error`.
+- `scribble::Policy::Mixed::ByKind` applies to `sort`, `arrange`, `rank`, `duplicated` and
+  `mode` (each kind's modes, nulls left out); on any other method it raises
+  `pluss::Error`.
 
 ## See Also
 

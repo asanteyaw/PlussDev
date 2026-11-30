@@ -251,7 +251,14 @@ operation needs them; Shelf mutations are copy-on-write and `push_` drops the
 view. 100,000-cell check (best of five, local build): one-kind Slot `sum`,
 `cumsum` and `eq` now match Shelf (0.012/0.72/0.17 ms against
 0.012/0.68/0.16 ms); a mixed Slot with `series_only` adds the kind scan and
-write-back (0.62/1.88/1.01 ms). Registry reaches this policy through its planned delegation to Catalog or Slot. The proposal below is
+write-back (0.62/1.88/1.01 ms). Registry reaches this policy through its planned delegation to Catalog or Slot. The policy covers every Slot operation whose meaning depends on kind:
+reductions, value transforms, arithmetic, numeric and text comparisons,
+`between` (scalar, text and Slot bounds), logic (`land` family), `bounded`,
+`rank`, `bucketize`, `isfinite`, `duplicated`, ordering and selection, paired
+statistics, `describe`, `group` (the key is taken at the chosen cells), `mode`
+(also ByKind), and the `nt()`, `tl()` and `ts()` accessors (`note_only`,
+`timeline_only`, `series_only`). Text `rank` raises in Shelf and Stream too, so
+Slot matches the table stack there. The proposal below is
 the earlier draft, kept for history:
 - Numeric methods (`abs exp log clip std var cumsum ...`) apply to Series cells
   and must define what a Note, Timeline, Duration or NULL cell does. Proposal:

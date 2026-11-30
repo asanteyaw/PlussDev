@@ -251,13 +251,17 @@ SlotGroupBuilder::SlotGroupBuilder(Slot value, pluss::table::ShelfGroupOptions o
 
 SlotGrouped SlotGroupBuilder::by(const Slot& key) const {
   PLUSS_CHECK(key.defined(), "Slot::group: key is undefined");
+  // With a mixed-kind choice the values are some cells of a larger Slot: take
+  // the key at the same cells.
+  const auto aligned = positions_.empty() ? key : key.take(positions_);
   return SlotGrouped(pluss::kindle::Stream::from_shelf(value_.tabelize())
-      .group(options_).by(key.tabelize()));
+      .group(options_).by(aligned.tabelize()));
 }
 
 SlotGrouped SlotGroupBuilder::by(const pluss::table::Shelf& key) const {
+  const auto aligned = positions_.empty() ? key : key.take(std::span<const std::int64_t>(positions_));
   return SlotGrouped(pluss::kindle::Stream::from_shelf(value_.tabelize())
-      .group(options_).by(key));
+      .group(options_).by(aligned));
 }
 
 SlotGrouped::SlotGrouped(pluss::kindle::StreamGrouped grouped)
@@ -352,6 +356,8 @@ pluss::kindle::StreamTimeSeriesAccessor SlotTimeSeriesAccessor::stream_ts() cons
 }
 #define PLUSS_SLOT_TS_PERIOD(method) \
   Slot SlotTimeSeriesAccessor::method(std::int64_t periods) const { \
+    if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, \
+        "Slot::ts()." #method, [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).method(periods); }); \
     return Slot::from_shelf(stream_ts().method(periods).to_shelf()); \
   }
 PLUSS_SLOT_TS_PERIOD(returns)
@@ -364,12 +370,16 @@ PLUSS_SLOT_TS_PERIOD(lead)
 Slot SlotTimeSeriesAccessor::rolling(std::int64_t window,
     pluss::table::WindowStatistic statistic,
     const pluss::table::WindowOptions& options) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().rolling",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).rolling(window, statistic, options); });
   return Slot::from_shelf(stream_ts().rolling(window, statistic, options).to_shelf());
 }
 Slot SlotTimeSeriesAccessor::rolling(const Slot& axis, std::string_view duration,
     pluss::table::WindowStatistic statistic,
     const pluss::table::StatisticOptions& options,
     pluss::table::WindowClosure closure) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().rolling",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).rolling(slot_kind_arg(axis, base_, kp, "Slot::ts().rolling"), duration, statistic, options, closure); });
   return Slot::from_shelf(stream_ts().rolling(
       pluss::kindle::Stream::from_shelf(axis.tabelize()), duration,
       statistic, options, closure).to_shelf());
@@ -378,6 +388,8 @@ Slot SlotTimeSeriesAccessor::rolling(const Slot& axis, const Slot& groups,
     std::string_view duration, pluss::table::WindowStatistic statistic,
     const pluss::table::StatisticOptions& options,
     pluss::table::WindowClosure closure) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().rolling",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).rolling(slot_kind_arg(axis, base_, kp, "Slot::ts().rolling"), slot_kind_arg(groups, base_, kp, "Slot::ts().rolling"), duration, statistic, options, closure); });
   return Slot::from_shelf(stream_ts().rolling(
       pluss::kindle::Stream::from_shelf(axis.tabelize()),
       pluss::kindle::Stream::from_shelf(groups.tabelize()), duration,
@@ -387,6 +399,8 @@ Slot SlotTimeSeriesAccessor::timed(const Slot& axis, std::int64_t duration_nanos
     pluss::table::TimeWindowStatistic statistic,
     const pluss::table::StatisticOptions& options,
     pluss::table::WindowClosure closure) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().timed",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).timed(slot_kind_arg(axis, base_, kp, "Slot::ts().timed"), duration_nanos, statistic, options, closure); });
   return Slot::from_shelf(stream_ts().timed(
       pluss::kindle::Stream::from_shelf(axis.tabelize()), duration_nanos,
       statistic, options, closure).to_shelf());
@@ -394,30 +408,42 @@ Slot SlotTimeSeriesAccessor::timed(const Slot& axis, std::int64_t duration_nanos
 Slot SlotTimeSeriesAccessor::grouped(const Slot& groups, std::int64_t window,
     pluss::table::WindowStatistic statistic,
     const pluss::table::WindowOptions& options) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().grouped",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).grouped(slot_kind_arg(groups, base_, kp, "Slot::ts().grouped"), window, statistic, options); });
   return Slot::from_shelf(stream_ts().grouped(
       pluss::kindle::Stream::from_shelf(groups.tabelize()), window,
       statistic, options).to_shelf());
 }
 Slot SlotTimeSeriesAccessor::expanding(pluss::table::WindowStatistic statistic,
     const pluss::table::StatisticOptions& options) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().expanding",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).expanding(statistic, options); });
   return Slot::from_shelf(stream_ts().expanding(statistic, options).to_shelf());
 }
 Slot SlotTimeSeriesAccessor::ewm(double alpha, pluss::table::WindowStatistic statistic,
     bool adjusted, bool bias_corrected, std::int64_t min_count,
     bool ignore_nulls) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().ewm",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).ewm(alpha, statistic, adjusted, bias_corrected, min_count, ignore_nulls); });
   return Slot::from_shelf(stream_ts().ewm(alpha, statistic, adjusted,
       bias_corrected, min_count, ignore_nulls).to_shelf());
 }
 Slot SlotTimeSeriesAccessor::zscore_rolling(std::int64_t window,
     std::int64_t min_periods, double epsilon) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().zscore_rolling",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).zscore_rolling(window, min_periods, epsilon); });
   return Slot::from_shelf(stream_ts().zscore_rolling(window, min_periods, epsilon).to_shelf());
 }
 Slot SlotTimeSeriesAccessor::fill_gaps(pluss::subsp::stats::ts::GapFillMode mode,
     std::optional<double> constant) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Transform, "Slot::ts().fill_gaps",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).fill_gaps(mode, constant); });
   return Slot::from_shelf(stream_ts().fill_gaps(mode, constant).to_shelf());
 }
 Slot SlotTimeSeriesAccessor::align_to(const Slot& source_axis, const Slot& target_axis,
     pluss::table::TsAlignMode mode) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Select, "Slot::ts().align_to",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).align_to(slot_kind_arg(source_axis, base_, kp, "Slot::ts().align_to"), target_axis, mode); });
   return Slot::from_shelf(stream_ts().align_to(
       pluss::kindle::Stream::from_shelf(source_axis.tabelize()),
       pluss::kindle::Stream::from_shelf(target_axis.tabelize()), mode).to_shelf());
@@ -426,23 +452,34 @@ Slot SlotTimeSeriesAccessor::align_to(const Slot& source_axis, const Slot& targe
     pluss::table::TsAlignMode mode,
     pluss::subsp::stats::ts::GapFillMode fill_mode,
     std::optional<double> constant) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Select, "Slot::ts().align_to",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).align_to(slot_kind_arg(source_axis, base_, kp, "Slot::ts().align_to"), target_axis, mode, fill_mode, constant); });
   return Slot::from_shelf(stream_ts().align_to(
       pluss::kindle::Stream::from_shelf(source_axis.tabelize()),
       pluss::kindle::Stream::from_shelf(target_axis.tabelize()),
       mode, fill_mode, constant).to_shelf());
 }
 Registry SlotTimeSeriesAccessor::lag_block(
-    pluss::msharp::RangeView::Int lags) const { return stream_ts().lag_block(lags).scribbelize(); }
+    pluss::msharp::RangeView::Int lags) const { 
+  if (kinds_) return slot_kinds_accessor_registry(base_, *kinds_, SlotKind::Series, "Slot::ts().lag_block",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).lag_block(lags); });
+return stream_ts().lag_block(lags).scribbelize(); }
 Registry SlotTimeSeriesAccessor::rolling_block(
     pluss::msharp::RangeView::Int windows,
     const pluss::table::TsRollingBlockOptions& options) const {
+  if (kinds_) return slot_kinds_accessor_registry(base_, *kinds_, SlotKind::Series, "Slot::ts().rolling_block",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).rolling_block(windows, options); });
   return stream_ts().rolling_block(windows, options).scribbelize();
 }
 Registry SlotTimeSeriesAccessor::calendar(const Slot& axis) const {
+  if (kinds_) return slot_kinds_accessor_registry(base_, *kinds_, SlotKind::Series, "Slot::ts().calendar",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).calendar(slot_kind_arg(axis, base_, kp, "Slot::ts().calendar")); });
   return stream_ts().calendar(pluss::kindle::Stream::from_shelf(axis.tabelize())).scribbelize();
 }
 Slot SlotTimeSeriesAccessor::sort(const Slot& axis, bool ascending,
     bool nulls_last) const {
+  if (kinds_) return slot_kinds_accessor(base_, *kinds_, SlotKind::Series, SlotFamily::Select, "Slot::ts().sort",
+      [&](const SlotKindPart& kp) { return SlotTimeSeriesAccessor(kp.part).sort(slot_kind_arg(axis, base_, kp, "Slot::ts().sort"), ascending, nulls_last); });
   return Slot::from_shelf(stream_ts().sort(
       pluss::kindle::Stream::from_shelf(axis.tabelize()),
       ascending, nulls_last).to_shelf());
