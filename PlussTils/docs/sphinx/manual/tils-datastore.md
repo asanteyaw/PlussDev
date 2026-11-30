@@ -45,14 +45,14 @@ The **shape** column says how the data is arranged: `1D` is one column, `2D` has
 | `weather` | `Catalog` | 2D | A day of hourly temperature, humidity, pressure and wind |
 | `grades` | `Catalog` | 2D | Marks of six students in three subjects |
 | `prices` | `Catalog` | 2D | Closing prices of three shares over ten days, one price missing |
+| `spectra` | `Catalog` | 2D | Four spectra of eight points, one stream per sample |
 | `rainfall` | `Catalog` | ragged 2D | Monthly rainfall at four stations with 12, 12, 9 and 7 months on record, one month missing |
 | `sessions` | `Catalog` | ragged 2D | Seconds spent on each page by five visitors who opened 5, 3, 8, 1 and 6 pages |
 | `reviews` | `Catalog` | ragged 2D | Review comments for three products, four, two and three of them |
 | `scores` | `Slot` | 1D | Six scores, one value in each cell |
-| `spectra` | `Slot` | 1D | Four spectra of eight points, one curve in each cell |
 | `mixed` | `Slot` | 1D | One cell of every kind: a number, text, a time, a duration and an empty cell |
 | `patients` | `Registry` | 2D | Five patients with a name, a heart rate, an admission time and a waiting time |
-| `orders` | `Registry` | 2D | Four orders with a customer, a list of line prices and a note |
+| `orders` | `Registry` | 2D | Four orders with a customer, the number of lines, the total and a note |
 | `trials` | `Registry` | ragged 2D | Three runs of an experiment with 3, 5 and 2 trials |
 | `diary` | `Registry` | ragged 2D | A diary with 4 moods, 2 notes and 3 dates |
 
@@ -112,14 +112,14 @@ outliers: Stream, 1D, 8 x 1
 weather: Catalog, 2D, 24 x 4
 grades: Catalog, 2D, 6 x 3
 prices: Catalog, 2D, 10 x 3
+spectra: Catalog, 2D, 8 x 4
 rainfall: Catalog, ragged 2D, 12 x 4
 sessions: Catalog, ragged 2D, 8 x 5
 reviews: Catalog, ragged 2D, 4 x 3
 scores: Slot, 1D, 6 x 1
-spectra: Slot, 1D, 4 x 1
 mixed: Slot, 1D, 5 x 1
 patients: Registry, 2D, 5 x 4
-orders: Registry, 2D, 4 x 3
+orders: Registry, 2D, 4 x 4
 trials: Registry, ragged 2D, 5 x 3
 diary: Registry, ragged 2D, 4 x 3
 ```

@@ -240,6 +240,16 @@ namespace datastore_detail {
 
 // Monthly rainfall in millimetres at four stations that began recording in different months; one month at Wa is
 // missing (NULL), as a gauge was out of order.
+// 2D: four spectra of eight points, one stream per sample (a Slot cell holds one value, so a curve is a stream).
+[[nodiscard]] inline kindle::Catalog spectra_() {
+  return kindle::Catalog(std::vector<std::pair<std::string, kindle::Stream>>{
+      {"sample_1", kindle::Stream(pluss::make_series(std::vector<double>{0.1, 0.4, 0.9, 1.6, 1.2, 0.7, 0.3, 0.1}))},
+      {"sample_2", kindle::Stream(pluss::make_series(std::vector<double>{0.2, 0.3, 0.8, 1.9, 1.5, 0.6, 0.2, 0.1}))},
+      {"sample_3", kindle::Stream(pluss::make_series(std::vector<double>{0.1, 0.5, 1.1, 1.4, 1.0, 0.8, 0.4, 0.2}))},
+      {"sample_4", kindle::Stream(pluss::make_series(std::vector<double>{0.3, 0.6, 0.7, 1.2, 1.3, 0.9, 0.5, 0.3}))},
+  });
+}
+
 [[nodiscard]] inline kindle::Catalog rainfall_() {
   const auto mm = [](std::vector<double> v) { return pluss::make_series(std::move(v)); };
   return kindle::Catalog(std::vector<std::pair<std::string, kindle::Stream>>{
@@ -273,20 +283,10 @@ using Value = scribble::Slot::Value;
 [[nodiscard]] inline Value text_(const std::string& v) { return pluss::make_note(std::vector<std::string>{v}, {1}); }
 [[nodiscard]] inline Value when_(const std::string& v) { return pluss::make_timeline(std::vector<std::string>{v}); }
 [[nodiscard]] inline Value span_(std::int64_t seconds) { return pluss::duration::nanos(std::vector<std::int64_t>{seconds * 1'000'000'000LL}); }
-[[nodiscard]] inline Value curve_(std::vector<double> v) {
-  const auto n = static_cast<std::int64_t>(v.size());
-  return pluss::make_series(std::move(v), {n});
-}
 
 // 1D: a slot of six scalar scores.
 [[nodiscard]] inline scribble::Slot scores_() {
   return scribble::Slot({number_(61.5), number_(74.0), number_(88.25), number_(93.0), number_(55.5), number_(79.75)});
-}
-
-// 1D: a slot whose cells are curves of eight points each (a spectrum per sample).
-[[nodiscard]] inline scribble::Slot spectra_() {
-  return scribble::Slot({curve_({0.1, 0.4, 0.9, 1.6, 1.2, 0.7, 0.3, 0.1}), curve_({0.2, 0.3, 0.8, 1.9, 1.5, 0.6, 0.2, 0.1}),
-                         curve_({0.1, 0.5, 1.1, 1.4, 1.0, 0.8, 0.4, 0.2}), curve_({0.3, 0.6, 0.7, 1.2, 1.3, 0.9, 0.5, 0.3})});
 }
 
 // 1D: one cell of every kind, and an empty one.
@@ -305,11 +305,12 @@ using Value = scribble::Slot::Value;
   });
 }
 
-// 2D: four orders, each with a list of line prices (a curve) and a note.
+// 2D: four orders, each with a customer, how many lines it has, its total and a note: one value in every cell.
 [[nodiscard]] inline scribble::Registry orders_() {
   return scribble::Registry({
       {"customer", scribble::Slot({text_("Accra Mart"), text_("Tema Foods"), text_("Kumasi Stores"), text_("Cape Cafe")})},
-      {"lines", scribble::Slot({curve_({12.5, 8.0, 30.0}), curve_({99.0}), curve_({4.5, 4.5, 4.5, 9.0}), curve_({15.0, 22.0})})},
+      {"lines", scribble::Slot({number_(3), number_(1), number_(4), number_(2)})},
+      {"total", scribble::Slot({number_(50.5), number_(99.0), number_(22.5), number_(37.0)})},
       {"note", scribble::Slot({text_("deliver Monday"), text_("fragile"), text_("none"), text_("call first")})},
   });
 }
@@ -366,17 +367,17 @@ inline const std::vector<Entry>& entries_() {
       {"weather", "A day of hourly temperature, humidity, pressure and wind, one stream each (invented)", "2D", &make_<&weather_>},
       {"grades", "Marks of six students in three subjects (invented)", "2D", &make_<&grades_>},
       {"prices", "Closing prices of three shares over ten days, one price missing (invented)", "2D", &make_<&prices_>},
+      {"spectra", "Four spectra of eight points, one stream per sample (invented)", "2D", &make_<&spectra_>},
       // a ragged catalog
       {"rainfall", "Monthly rainfall at four stations with 12, 12, 9 and 7 months on record, one month missing (invented)", "ragged 2D", &make_<&rainfall_>},
       {"sessions", "Seconds spent on each page by five visitors who opened 5, 3, 8, 1 and 6 pages (invented)", "ragged 2D", &make_<&sessions_>},
       {"reviews", "Review comments for three products, four, two and three of them (invented)", "ragged 2D", &make_<&reviews_>},
       // a slot
       {"scores", "Six scores, one value in each cell (invented)", "1D", &make_<&scores_>},
-      {"spectra", "Four spectra of eight points, one curve in each cell (invented)", "1D", &make_<&spectra_>},
       {"mixed", "One cell of every kind: a number, text, a time, a duration and an empty cell", "1D", &make_<&mixed_>},
       // a registry
       {"patients", "Five patients with a name, a heart rate, an admission time and a waiting time (invented)", "2D", &make_<&patients_>},
-      {"orders", "Four orders with a customer, a list of line prices and a note (invented)", "2D", &make_<&orders_>},
+      {"orders", "Four orders with a customer, the number of lines, the total and a note (invented)", "2D", &make_<&orders_>},
       // a ragged registry
       {"trials", "Three runs of an experiment with 3, 5 and 2 trials (invented)", "ragged 2D", &make_<&trials_>},
       {"diary", "A diary with 4 moods, 2 notes and 3 dates (invented)", "ragged 2D", &make_<&diary_>},
