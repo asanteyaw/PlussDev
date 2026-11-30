@@ -124,12 +124,24 @@ Slot slot_nulls(std::size_t n) {
 
 struct SlotKindPart {
   Slot part{};
-  std::vector<std::int64_t> positions{};
+  std::span<const std::int64_t> positions{};
   bool whole{false};
+  std::shared_ptr<const detail::SlotImpl::KindPartCache> hold{};  // keeps `positions` alive
 };
 
+std::size_t slot_kind_index(SlotKind kind) {
+  switch (kind) {
+    case SlotKind::Series: return 0;
+    case SlotKind::Note: return 1;
+    case SlotKind::Timeline: return 2;
+    case SlotKind::Duration: return 3;
+    default: PLUSS_FAIL("Slot: a mixed-kind choice must name Series, Note, Timeline or Duration");
+  }
+}
+
 // The cells of `kind` and the null cells, in order. `whole` when the Slot holds
-// nothing else (then the part is the Slot itself).
+// nothing else (then the part is the Slot itself). The split is cached on the
+// Slot, so repeated operations on the same mixed Slot pay for it once.
 SlotKindPart slot_kind_part(const Slot& base, SlotKind kind) {
   PLUSS_CHECK(base.defined(), "Slot: undefined handle");
   SlotKindPart out;
@@ -139,11 +151,17 @@ SlotKindPart slot_kind_part(const Slot& base, SlotKind kind) {
     out.whole = true;
     return out;
   }
-  const auto kinds = slot_cell_kinds(base);
-  out.positions.reserve(kinds.size());
-  for (std::size_t i = 0; i < kinds.size(); ++i)
-    if (kinds[i] == kind || kinds[i] == SlotKind::Null) out.positions.push_back(static_cast<std::int64_t>(i));
-  out.part = slot_subset(base, out.positions);
+  const auto& impl = SlotKindAccess::impl(base);
+  auto& cached = impl.kind_part_cache_[slot_kind_index(kind)];
+  if (!cached) {
+    auto entry = std::make_shared<detail::SlotImpl::KindPartCache>();
+    entry->positions = impl.kind_positions(kind);
+    entry->part = slot_subset(base, entry->positions);
+    cached = std::move(entry);
+  }
+  out.hold = cached;
+  out.positions = cached->positions;
+  out.part = cached->part;
   return out;
 }
 
@@ -846,7 +864,7 @@ SlotGroupBuilder Slot::group(const pluss::table::ShelfGroupOptions& options, con
   slot_reject_by_kind(kinds, "Slot::group");
   auto kp = slot_kind_part(*this, kinds.kind);
   auto builder = kp.part.group(options);
-  builder.positions_ = std::move(kp.positions);
+  builder.positions_.assign(kp.positions.begin(), kp.positions.end());
   return builder;
 }
 

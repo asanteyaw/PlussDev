@@ -682,13 +682,40 @@ Slot::Value slot_value_fill_nonfinite(const Slot::Value& value, pluss::table::no
 } // namespace
 
 namespace detail {
+// A value buffer shared between packed Slots until one of them writes to it.
+// Copying a PackedSlotData (copy-on-write Slots, write-back of a result) then
+// copies only the cell references, not the values the result leaves alone.
+template <typename T>
+class SharedBuffer {
+public:
+  using value_type = typename T::value_type;
+  SharedBuffer() : data_(std::make_shared<T>()) {}
+  std::size_t size() const noexcept { return data_->size(); }
+  bool empty() const noexcept { return data_->empty(); }
+  const value_type& operator[](std::size_t i) const { return (*data_)[i]; }
+  const value_type* data() const noexcept { return data_->data(); }
+  auto end() { return mut().end(); }
+  template <typename... A> void push_back(A&&... a) { mut().push_back(std::forward<A>(a)...); }
+  template <typename... A> void emplace_back(A&&... a) { mut().emplace_back(std::forward<A>(a)...); }
+  template <typename It, typename... A> void insert(It pos, A&&... a) { mut().insert(pos, std::forward<A>(a)...); }
+  template <typename... A> void assign(A&&... a) { mut().assign(std::forward<A>(a)...); }
+  void reserve(std::size_t n) { mut().reserve(n); }
+
+private:
+  T& mut() {
+    if (data_.use_count() > 1) data_ = std::make_shared<T>(*data_);
+    return *data_;
+  }
+  std::shared_ptr<T> data_;
+};
+
 struct PackedSlotData {
   std::vector<std::uint64_t> refs;
-  std::array<std::vector<std::byte>, 17> numeric;
-  std::vector<std::string> text;
-  std::vector<std::pair<std::int64_t, std::string>> timestamps;
-  std::vector<std::int64_t> durations;
-  std::vector<Slot::Value> fallback;
+  std::array<SharedBuffer<std::vector<std::byte>>, 17> numeric;
+  SharedBuffer<std::vector<std::string>> text;
+  SharedBuffer<std::vector<std::pair<std::int64_t, std::string>>> timestamps;
+  SharedBuffer<std::vector<std::int64_t>> durations;
+  SharedBuffer<std::vector<Slot::Value>> fallback;
 };
 
 class SlotImpl final : public pluss::msharp::RefCounted {
@@ -855,6 +882,7 @@ public:
   void push(Slot::Value value) {
     ensure_packed();
     shelf_cache_.reset();
+    kind_part_cache_ = {};
     const auto added_kind = slot_kind_of_value(value);
     if (!profile_cache_.has_value()) profile_cache_ = analyze_slot(values());
     auto profile = *profile_cache_;
@@ -1018,6 +1046,38 @@ public:
     }
   }
 
+  // Positions of the cells of `kind` and of the null cells, read from the tags.
+  std::vector<std::int64_t> kind_positions(SlotKind kind) const {
+    ensure_packed();
+    std::vector<std::int64_t> out;
+    const auto n = size();
+    out.reserve(n);
+    if (!is_packed()) {
+      for (std::size_t i = 0; i < n; ++i) {
+        const auto k = slot_kind_of_value((*values_cache_)[i]);
+        if (k == kind || k == SlotKind::Null) out.push_back(static_cast<std::int64_t>(i));
+      }
+      return out;
+    }
+    const std::uint8_t want = kind == SlotKind::Note ? 17 : kind == SlotKind::Timeline ? 18 : 19;
+    const auto* refs = packed_->refs.data();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto tag = static_cast<std::uint8_t>(refs[i] >> 56);
+      const bool hit = tag == kNullTag ||
+          (kind == SlotKind::Series ? tag < 17 : tag == want) ||
+          (tag == 21 && cell_kind(i) == kind);
+      if (hit) out.push_back(static_cast<std::int64_t>(i));
+    }
+    return out;
+  }
+
+  // Per-kind split of a mixed Slot, kept until the Slot changes (push clears it).
+  struct KindPartCache {
+    std::vector<std::int64_t> positions;
+    Slot part;
+  };
+  mutable std::array<std::shared_ptr<const KindPartCache>, 4> kind_part_cache_{};
+
   std::vector<SlotKind> cell_kinds() const {
     ensure_packed();
     std::vector<SlotKind> out(size());
@@ -1061,27 +1121,32 @@ public:
       profile_cache_ = SlotProfile{.kind = SlotKind::Empty, .has_null = false, .stream_compatible = true};
       return;
     }
-    std::optional<SlotKind> seen;
-    std::optional<std::uint8_t> dtype_tag;
-    bool has_null = false, mixed = false, dtype_mixed = false;
-    for (std::size_t i = 0; i < refs.size(); ++i) {
-      const auto tag = static_cast<std::uint8_t>(refs[i] >> 56);
-      if (tag == kNullTag) {
-        has_null = true;
-        continue;
-      }
-      const auto k = cell_kind(i);
-      if (!seen) seen = k;
-      else if (*seen != k) mixed = true;
-      if (k == SlotKind::Series && tag < 17) {
-        if (!dtype_tag) dtype_tag = tag;
-        else if (*dtype_tag != tag) dtype_mixed = true;
-      }
-    }
+    // One pass over the tags: which tags occur (0-16 numeric dtypes, 17 text,
+    // 18 time, 19 duration, 20 null, 21 other values).
+    std::array<bool, 22> seen{};
+    for (const auto ref : refs) seen[static_cast<std::uint8_t>(ref >> 56)] = true;
+    const bool has_null = seen[kNullTag];
+    std::optional<SlotKind> kind;
+    bool mixed = false;
+    int numeric_tags = 0;
+    const auto note = [&](SlotKind k) {
+      if (!kind) kind = k;
+      else if (*kind != k) mixed = true;
+    };
+    for (std::uint8_t tag = 0; tag < 17; ++tag)
+      if (seen[tag]) ++numeric_tags;
+    if (numeric_tags > 0) note(SlotKind::Series);
+    if (seen[17]) note(SlotKind::Note);
+    if (seen[18]) note(SlotKind::Timeline);
+    if (seen[19]) note(SlotKind::Duration);
+    if (seen[21])
+      for (const auto ref : refs)
+        if (static_cast<std::uint8_t>(ref >> 56) == 21)
+          note(slot_kind_of_value(packed_->fallback[static_cast<std::size_t>(ref & kOffsetMask)]));
     if (mixed) profile_cache_ = SlotProfile{.kind = SlotKind::Mixed, .has_null = has_null, .stream_compatible = false};
-    else if (!seen) profile_cache_ = SlotProfile{.kind = SlotKind::Null, .has_null = true, .stream_compatible = false};
-    else if (dtype_mixed) profile_cache_ = SlotProfile{.kind = SlotKind::Series, .has_null = has_null, .stream_compatible = false};
-    else profile_cache_ = SlotProfile{.kind = *seen, .has_null = has_null, .stream_compatible = !has_null};
+    else if (!kind) profile_cache_ = SlotProfile{.kind = SlotKind::Null, .has_null = true, .stream_compatible = false};
+    else if (numeric_tags > 1) profile_cache_ = SlotProfile{.kind = SlotKind::Series, .has_null = has_null, .stream_compatible = false};
+    else profile_cache_ = SlotProfile{.kind = *kind, .has_null = has_null, .stream_compatible = !has_null};
   }
 
   // A packed copy holding the given cells, in the given order.
@@ -1137,8 +1202,20 @@ public:
       auto out = pluss::series::zeros({n}, dtype);
       auto* dst = out.raw_data();
       const auto* src = packed_->numeric[*kind_tag].data();
-      for (std::size_t j = 0; j < positions.size(); ++j)
-        if (valid[j]) std::memcpy(dst + j * width, src + off_of(j) * width, width);
+      const auto copy = [&](auto word) {
+        using W = decltype(word);
+        auto* d = reinterpret_cast<W*>(dst);
+        const auto* s = reinterpret_cast<const W*>(src);
+        for (std::size_t j = 0; j < positions.size(); ++j)
+          if (valid[j]) d[j] = s[off_of(j)];
+      };
+      if (width == 8) copy(std::uint64_t{});
+      else if (width == 4) copy(std::uint32_t{});
+      else if (width == 2) copy(std::uint16_t{});
+      else if (width == 1) copy(std::uint8_t{});
+      else
+        for (std::size_t j = 0; j < positions.size(); ++j)
+          if (valid[j]) std::memcpy(dst + j * width, src + off_of(j) * width, width);
       return pluss::table::Shelf(out, mask);
     }
     if (*kind_tag == 17) {

@@ -248,10 +248,14 @@ then delegates the one-kind part to the plain Slot method and hence to Shelf.
 A packed Slot now keeps the Shelf it was built from (or the one it last
 rebuilt) as its Shelf view, and packs per-cell buffers only when a cell-level
 operation needs them; Shelf mutations are copy-on-write and `push_` drops the
-view. 100,000-cell check (best of five, local build): one-kind Slot `sum`,
-`cumsum` and `eq` now match Shelf (0.012/0.72/0.17 ms against
-0.012/0.68/0.16 ms); a mixed Slot with `series_only` adds the kind scan and
-write-back (0.62/1.88/1.01 ms). Registry reaches this policy through its planned delegation to Catalog or Slot. The policy covers every Slot operation whose meaning depends on kind:
+view. Mixed Slots cache their per-kind split (positions and the one-kind part) until
+`push_`, and the packed value buffers are shared copy-on-write, so writing a
+result back copies only the cell references. 100,000-cell check (10% text
+cells, best of seven, local build), Shelf / one-kind Slot / repeated mixed
+`series_only`: `sum` 0.011/0.012/0.011 ms, `cumsum` 0.69/0.72/0.97, `mul`
+0.17/-/0.26, `eq` 0.16/0.17/0.39, `rank` 11.0/-/10.1. The first call on a new
+mixed Slot adds the one-time split (about 0.5 to 1.5 ms per kind, including
+first-touch allocation). Registry reaches this policy through its planned delegation to Catalog or Slot. The policy covers every Slot operation whose meaning depends on kind:
 reductions, value transforms, arithmetic, numeric and text comparisons,
 `between` (scalar, text and Slot bounds), logic (`land` family), `bounded`,
 `rank`, `bucketize`, `isfinite`, `duplicated`, ordering and selection, paired

@@ -1436,6 +1436,22 @@ void test_slot_shelf_view_cache() {
   expect(grown.size() == 41 && slot.size() == 40, "push_ copies before changing a shared Slot");
   expect(grown.tabelize().size() == 41, "push_ drops the cached Shelf view");
   expect(to_f64(grown.at(40)) == 2.0 && grown.sum().to_dbl() == 41.0, "pushed cell is used by later reductions");
+
+  // The per-kind split of a mixed Slot is cached; push_ must drop it, and a copy
+  // that grows must not change the original's buffers.
+  std::vector<Slot::Value> cells;
+  for (int i = 0; i < 40; ++i)
+    cells.push_back(i % 4 == 0 ? Slot::Value(pluss::make_note("x")) : Slot::Value(pluss::make_series(1.0)));
+  auto mixed = Slot(std::move(cells));
+  namespace P = pluss::scribble::Policy;
+  expect(mixed.sum(P::series_only).to_dbl() == 30.0, "mixed sum before push");
+  auto bigger = mixed;
+  bigger.push_(pluss::make_series(10.0));
+  expect(bigger.sum(P::series_only).to_dbl() == 40.0, "push_ drops the cached kind split");
+  expect(mixed.sum(P::series_only).to_dbl() == 30.0 && mixed.size() == 40, "the original keeps its cells");
+  const auto doubled = mixed.mul(2.0, P::series_only);
+  expect(to_string_value(doubled.at(0)) == "x" && to_f64(doubled.at(1)) == 2.0 && to_f64(mixed.at(1)) == 1.0,
+         "write-back shares untouched buffers without changing the source");
 }
 
 void test_slot_kind_policy_accessors() {
