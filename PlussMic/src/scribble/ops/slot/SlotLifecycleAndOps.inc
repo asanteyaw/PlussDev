@@ -171,6 +171,7 @@ Slot Slot::slice(std::int64_t start, std::int64_t stop) const {
 
 Slot Slot::take(std::span<const std::int64_t> indices) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
+  if (impl_ref_().is_packed()) return Slot(impl_ref_().gather(indices));
   std::vector<Value> out;
   out.reserve(indices.size());
   for (const auto idx : indices) {
@@ -644,6 +645,8 @@ Slot Slot::transform(const std::function<Slot(const Slot&)>& fn,
 Slot Slot::concat(const Slot& other) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   PLUSS_CHECK(other.defined(), "Slot::concat: other slot is undefined");
+  if (impl_ref_().is_packed() && other.impl_ref_().is_packed())
+    return Slot(detail::SlotImpl::concat(impl_ref_(), other.impl_ref_()));
   std::vector<Value> out;
   out.reserve(values().size() + other.values().size());
   out.insert(out.end(), values().begin(), values().end());
@@ -1267,16 +1270,27 @@ SlotValue Slot::matmul(const Slot& other) const {
 }
 
 Slot Slot::compare(double other, pluss::table::ShelfBinaryCompareOp op) const {
+  // Equality on a mixed Slot: a cell of another kind is simply not equal.
+  if (slot_is_equality(op) && kind() == SlotKind::Mixed)
+    return slot_mixed_equality(*this, SlotKind::Series, op == pluss::table::ShelfBinaryCompareOp::Ne,
+                               [&](const Slot& part) { return part.compare(other, op); });
   return slot_from_shelf(slot_numeric_shelf(*this, "Slot::compare").compare(other, op));
 }
 
 Slot Slot::compare(std::string_view other, pluss::table::ShelfBinaryCompareOp op) const {
   const auto family = kind();
+  if (slot_is_equality(op) && family == SlotKind::Mixed)
+    return slot_mixed_equality(*this, SlotKind::Note, op == pluss::table::ShelfBinaryCompareOp::Ne,
+                               [&](const Slot& part) { return part.compare(other, op); });
   return slot_from_shelf(slot_family_shelf(*this, family, "Slot::compare").compare(other, op));
 }
 
 Slot Slot::compare(const Slot& other, pluss::table::ShelfBinaryCompareOp op) const {
   const auto family = kind();
+  if (slot_is_equality(op) && (family == SlotKind::Mixed || other.kind() == SlotKind::Mixed ||
+                               (family != other.kind() && family != SlotKind::Null &&
+                                other.kind() != SlotKind::Null && family != SlotKind::Empty)))
+    return slot_mixed_equality_pair(*this, other, op);
   PLUSS_CHECK(family == other.kind(), "Slot::compare: operands must have the same payload kind");
   return slot_from_shelf(slot_family_shelf(*this, family, "Slot::compare")
                              .compare(slot_family_shelf(other, family, "Slot::compare"), op));

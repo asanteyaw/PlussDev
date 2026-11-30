@@ -347,8 +347,16 @@ pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
 
 pluss::table::Shelf slot_numeric_shelf(const Slot& slot, std::string_view where) {
   PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
+  // An empty or all-null Slot has no kind conflict: it reduces and transforms like
+  // an empty or all-null Float64 Shelf, so it follows Shelf's rules (and errors).
+  if (slot.kind() == SlotKind::Null || slot.kind() == SlotKind::Empty) {
+    const auto n = slot.size();
+    return pluss::table::Shelf(pluss::series::zeros({n}, pluss::codem::ScalarType::Float64),
+                               pluss::series::zeros({n}, pluss::codem::ScalarType::Bool));
+  }
   PLUSS_CHECK(slot.kind() == SlotKind::Series,
-              std::string(where) + ": every non-null cell must be numeric Series");
+              std::string(where) + ": every non-null cell must be numeric Series "
+              "(pass pluss::scribble::Policy::series_only to use only the number cells of a mixed Slot)");
   return slot_family_shelf(slot, SlotKind::Series, where);
 }
 
@@ -940,6 +948,243 @@ public:
     return pluss::table::Shelf(pluss::duration::nanos(nanos, {n}), mask);
   }
 
+  // ---- Packed bookkeeping primitives (mixed-kind policy, take, concat). They
+  // read and write the tag/offset buffers directly, so no cell is materialized
+  // as a separate Pluss object.
+  static constexpr std::uint64_t kOffsetMask = (std::uint64_t{1} << 56) - 1;
+  static constexpr std::uint8_t kNullTag = 20;
+
+  bool is_packed() const noexcept { return !values_cache_.has_value() && packed_ != nullptr; }
+
+  SlotKind cell_kind(std::size_t i) const {
+    if (!is_packed()) return slot_kind_of_value((*values_cache_)[i]);
+    const auto ref = packed_->refs[i];
+    const auto tag = static_cast<std::uint8_t>(ref >> 56);
+    if (tag < 17) return SlotKind::Series;
+    switch (tag) {
+      case 17: return SlotKind::Note;
+      case 18: return SlotKind::Timeline;
+      case 19: return SlotKind::Duration;
+      case kNullTag: return SlotKind::Null;
+      default: return slot_kind_of_value(packed_->fallback[static_cast<std::size_t>(ref & kOffsetMask)]);
+    }
+  }
+
+  std::vector<SlotKind> cell_kinds() const {
+    std::vector<SlotKind> out(size());
+    for (std::size_t i = 0; i < out.size(); ++i) out[i] = cell_kind(i);
+    return out;
+  }
+
+  static void copy_cell(const PackedSlotData& src, std::uint64_t ref, PackedSlotData& dst) {
+    const auto tag = static_cast<std::uint8_t>(ref >> 56);
+    const auto off = static_cast<std::size_t>(ref & kOffsetMask);
+    const auto put = [&](std::uint8_t t, std::size_t o) {
+      dst.refs.push_back((static_cast<std::uint64_t>(t) << 56) | o);
+    };
+    if (tag < 17) {
+      const auto width = pluss::codem::dtype_of(static_cast<pluss::codem::ScalarType>(tag)).itemsize;
+      auto& bytes = dst.numeric[tag];
+      const auto o = bytes.size() / width;
+      const auto* from = src.numeric[tag].data() + off * width;
+      bytes.insert(bytes.end(), from, from + width);
+      put(tag, o);
+    } else if (tag == 17) {
+      put(17, dst.text.size());
+      dst.text.push_back(src.text[off]);
+    } else if (tag == 18) {
+      put(18, dst.timestamps.size());
+      dst.timestamps.push_back(src.timestamps[off]);
+    } else if (tag == 19) {
+      put(19, dst.durations.size());
+      dst.durations.push_back(src.durations[off]);
+    } else if (tag == kNullTag) {
+      put(kNullTag, 0);
+    } else {
+      put(21, dst.fallback.size());
+      dst.fallback.push_back(src.fallback[off]);
+    }
+  }
+
+  void refresh_profile() {
+    const auto& refs = packed_->refs;
+    if (refs.empty()) {
+      profile_cache_ = SlotProfile{.kind = SlotKind::Empty, .has_null = false, .stream_compatible = true};
+      return;
+    }
+    std::optional<SlotKind> seen;
+    std::optional<std::uint8_t> dtype_tag;
+    bool has_null = false, mixed = false, dtype_mixed = false;
+    for (std::size_t i = 0; i < refs.size(); ++i) {
+      const auto tag = static_cast<std::uint8_t>(refs[i] >> 56);
+      if (tag == kNullTag) {
+        has_null = true;
+        continue;
+      }
+      const auto k = cell_kind(i);
+      if (!seen) seen = k;
+      else if (*seen != k) mixed = true;
+      if (k == SlotKind::Series && tag < 17) {
+        if (!dtype_tag) dtype_tag = tag;
+        else if (*dtype_tag != tag) dtype_mixed = true;
+      }
+    }
+    if (mixed) profile_cache_ = SlotProfile{.kind = SlotKind::Mixed, .has_null = has_null, .stream_compatible = false};
+    else if (!seen) profile_cache_ = SlotProfile{.kind = SlotKind::Null, .has_null = true, .stream_compatible = false};
+    else if (dtype_mixed) profile_cache_ = SlotProfile{.kind = SlotKind::Series, .has_null = has_null, .stream_compatible = false};
+    else profile_cache_ = SlotProfile{.kind = *seen, .has_null = has_null, .stream_compatible = !has_null};
+  }
+
+  // A packed copy holding the given cells, in the given order.
+  pluss::msharp::intrusive_ptr<SlotImpl> gather(std::span<const std::int64_t> positions) const {
+    PLUSS_CHECK(is_packed(), "Slot: gather needs packed storage");
+    auto out = pluss::msharp::make_intrusive<SlotImpl>();
+    out->packed_ = std::make_unique<PackedSlotData>();
+    out->packed_->refs.reserve(positions.size());
+    for (const auto p : positions) {
+      PLUSS_CHECK(p >= 0 && static_cast<std::size_t>(p) < packed_->refs.size(), "Slot: index out of bounds");
+      copy_cell(*packed_, packed_->refs[static_cast<std::size_t>(p)], *out->packed_);
+    }
+    out->refresh_profile();
+    return out;
+  }
+
+  static pluss::msharp::intrusive_ptr<SlotImpl> concat(const SlotImpl& a, const SlotImpl& b) {
+    PLUSS_CHECK(a.is_packed() && b.is_packed(), "Slot: concat needs packed storage");
+    auto out = pluss::msharp::make_intrusive<SlotImpl>();
+    out->packed_ = std::make_unique<PackedSlotData>(*a.packed_);
+    out->packed_->refs.reserve(a.packed_->refs.size() + b.packed_->refs.size());
+    for (const auto ref : b.packed_->refs) copy_cell(*b.packed_, ref, *out->packed_);
+    out->refresh_profile();
+    return out;
+  }
+
+  // A Shelf of the given cells when they hold one kind (one dtype, one zone) or
+  // null; otherwise nullopt.
+  std::optional<pluss::table::Shelf> gather_shelf(std::span<const std::int64_t> positions) const {
+    if (!is_packed() || !packed_->fallback.empty()) return std::nullopt;
+    const auto n = static_cast<std::int64_t>(positions.size());
+    std::optional<std::uint8_t> kind_tag;
+    std::vector<bool> valid(positions.size(), true);
+    bool has_null = false;
+    for (std::size_t j = 0; j < positions.size(); ++j) {
+      const auto tag = static_cast<std::uint8_t>(packed_->refs[static_cast<std::size_t>(positions[j])] >> 56);
+      if (tag == kNullTag) {
+        valid[j] = false;
+        has_null = true;
+        continue;
+      }
+      if (kind_tag && *kind_tag != tag) return std::nullopt;
+      kind_tag = tag;
+    }
+    if (!kind_tag) return std::nullopt;
+    const auto mask = has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt;
+    const auto off_of = [&](std::size_t j) {
+      return static_cast<std::size_t>(packed_->refs[static_cast<std::size_t>(positions[j])] & kOffsetMask);
+    };
+    if (*kind_tag < 17) {
+      const auto dtype = static_cast<pluss::codem::ScalarType>(*kind_tag);
+      const auto width = pluss::codem::dtype_of(dtype).itemsize;
+      auto out = pluss::series::zeros({n}, dtype);
+      auto* dst = out.raw_data();
+      const auto* src = packed_->numeric[*kind_tag].data();
+      for (std::size_t j = 0; j < positions.size(); ++j)
+        if (valid[j]) std::memcpy(dst + j * width, src + off_of(j) * width, width);
+      return pluss::table::Shelf(out, mask);
+    }
+    if (*kind_tag == 17) {
+      std::vector<std::string> out(positions.size());
+      for (std::size_t j = 0; j < positions.size(); ++j)
+        if (valid[j]) out[j] = packed_->text[off_of(j)];
+      return pluss::table::Shelf(pluss::make_note(out), mask);
+    }
+    if (*kind_tag == 18) {
+      std::vector<std::int64_t> ticks(positions.size(), 0);
+      std::optional<std::string> zone;
+      for (std::size_t j = 0; j < positions.size(); ++j) {
+        if (!valid[j]) continue;
+        const auto& stamp = packed_->timestamps[off_of(j)];
+        if (zone && *zone != stamp.second) return std::nullopt;
+        zone = stamp.second;
+        ticks[j] = stamp.first;
+      }
+      return pluss::table::Shelf(pluss::timeline::from_epoch(ticks, {n}, zone.value_or("UTC")), mask);
+    }
+    std::vector<std::int64_t> nanos(positions.size(), 0);
+    for (std::size_t j = 0; j < positions.size(); ++j)
+      if (valid[j]) nanos[j] = packed_->durations[off_of(j)];
+    return pluss::table::Shelf(pluss::duration::nanos(nanos, {n}), mask);
+  }
+
+  // Write the cells of `result` (a one-kind Shelf) at `positions`. keep: on a
+  // copy of this Slot; otherwise on `size` null cells.
+  pluss::msharp::intrusive_ptr<SlotImpl> merge(std::span<const std::int64_t> positions,
+                                               const pluss::table::Shelf& result, bool keep,
+                                               std::size_t size) const {
+    PLUSS_CHECK(static_cast<std::int64_t>(positions.size()) == result.size(),
+                "Slot: merge result length differs from its positions");
+    auto out = pluss::msharp::make_intrusive<SlotImpl>();
+    if (keep) {
+      PLUSS_CHECK(is_packed(), "Slot: merge needs packed storage");
+      out->packed_ = std::make_unique<PackedSlotData>(*packed_);
+    } else {
+      out->packed_ = std::make_unique<PackedSlotData>();
+      out->packed_->refs.assign(size, static_cast<std::uint64_t>(kNullTag) << 56);
+    }
+    auto& d = *out->packed_;
+    const auto m = positions.size();
+    const auto has_mask = pluss::table::detail::has_mask(result);
+    const auto valid = has_mask ? pluss::table::detail::validity_mask(result)->host<bool>() : std::vector<bool>{};
+    const auto ok = [&](std::size_t j) { return !has_mask || valid[j]; };
+    const auto set = [&](std::size_t j, std::uint8_t tag, std::size_t offset) {
+      d.refs[static_cast<std::size_t>(positions[j])] = (static_cast<std::uint64_t>(tag) << 56) | offset;
+    };
+    switch (result.kind()) {
+      case pluss::table::ShelfKind::Series: {
+        const auto series = result.as_series().to(pluss::codem::Platform::CPU).contiguous();
+        const auto tag = static_cast<std::uint8_t>(series.scalar_type());
+        const auto width = pluss::codem::dtype_of(series.scalar_type()).itemsize;
+        auto& bytes = d.numeric[tag];
+        const auto base = bytes.size() / width;
+        const auto* raw = reinterpret_cast<const std::byte*>(series.raw_data());
+        bytes.insert(bytes.end(), raw, raw + m * width);
+        for (std::size_t j = 0; j < m; ++j) set(j, ok(j) ? tag : kNullTag, ok(j) ? base + j : 0);
+        break;
+      }
+      case pluss::table::ShelfKind::Note: {
+        const auto note = result.as_note();
+        for (std::size_t j = 0; j < m; ++j) {
+          if (!ok(j)) { set(j, kNullTag, 0); continue; }
+          set(j, 17, d.text.size());
+          d.text.emplace_back(note.at(static_cast<std::int64_t>(j)));
+        }
+        break;
+      }
+      case pluss::table::ShelfKind::Timeline: {
+        const auto line = result.as_timeline();
+        const auto ticks = line.ticks();
+        const std::string zone(line.tz());
+        for (std::size_t j = 0; j < m; ++j) {
+          if (!ok(j)) { set(j, kNullTag, 0); continue; }
+          set(j, 18, d.timestamps.size());
+          d.timestamps.emplace_back(ticks[j], zone);
+        }
+        break;
+      }
+      case pluss::table::ShelfKind::Duration: {
+        const auto nanos = result.as_duration().host();
+        for (std::size_t j = 0; j < m; ++j) {
+          if (!ok(j)) { set(j, kNullTag, 0); continue; }
+          set(j, 19, d.durations.size());
+          d.durations.push_back(nanos[j]);
+        }
+        break;
+      }
+    }
+    out->refresh_profile();
+    return out;
+  }
+
 private:
   void pack(Slot::Value value) {
     auto add_ref = [&](std::uint8_t tag, std::size_t offset) {
@@ -1090,6 +1335,7 @@ std::vector<std::int64_t> slot_sample_rows(std::int64_t size,
 } // namespace
 
 
+#include "scribble/ops/slot/SlotKindPolicy.inc"
 #include "scribble/ops/slot/SlotLifecycleAndOps.inc"
 #include "scribble/ops/slot/SlotAccessors.inc"
 #include "scribble/ops/slot/SlotInteropAndRender.inc"

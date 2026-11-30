@@ -59,9 +59,9 @@ std::cout << out.to_int();
 - [`Slot::freq`](freq.md): per-value frequency counts.
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="min.html">
+  <a class="prev-link" href="mixed_kinds.html">
     <span class="label">Previous</span>
-    <span class="title">min</span>
+    <span class="title">Mixed kinds</span>
   </a>
   <a class="next-link" href="notinf.html">
     <span class="label">Next</span>

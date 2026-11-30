@@ -233,7 +233,24 @@ owned by Registry. Whole-Slot `as_series`, `as_note`,
 `as_timeline`, and `as_duration` now require a compatible homogeneous kind;
 `scribbelize` is the identity bridge.
 
-Nature drift for Slot (heterogeneous cells):
+Nature drift for Slot (heterogeneous cells) is settled by the scribble-only
+mixed-kind policy, `pluss::scribble::Policy` (declared in `Slot.h`, not in the
+shared `pluss::mic::Policy`). Each affected Slot method keeps its Shelf
+signature and gains one overload taking `Policy::Kinds` as its last argument:
+`Mixed::Strict` (default: a mixed Slot raises `pluss::Error`), `Mixed::Only`
+(one kind plus nulls) and `Mixed::ByKind` (sort, arrange, rank, duplicated
+within each kind; default order Series, Timeline, Duration, Note), with
+`Others::Natural/Keep/Null/Drop` for the cells `Only` leaves out. Presets:
+`Policy::series_only`, `Policy::by_kind`. Equality (`eq`, `ne`) on a mixed
+Slot needs no policy: another kind is not equal. Slot does the kind
+bookkeeping on its packed tag/offset buffers (no per-cell materialization),
+then delegates the one-kind part to the plain Slot method and hence to Shelf.
+100,000-cell check (best of five, local build): mixed `sum`/`cumsum`/`sort`/`eq`
+with `series_only` cost 1.2/2.9/5.9/2.3 ms against 0.4/1.5/4.7/0.8 ms for a
+one-kind Slot. The remaining gap between a one-kind Slot and Shelf is the
+per-call Shelf rebuild in `tabelize()`; caching it needs a copy-on-write check
+first. Registry should reuse the same policy per field. The proposal below is
+the earlier draft, kept for history:
 - Numeric methods (`abs exp log clip std var cumsum ...`) apply to Series cells
   and must define what a Note, Timeline, Duration or NULL cell does. Proposal:
   Series cells compute; other kinds raise `pluss::Error` naming the cell

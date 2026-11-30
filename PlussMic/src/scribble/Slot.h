@@ -24,6 +24,7 @@ namespace pluss::scribble {
 
 namespace detail {
 class SlotImpl;
+struct SlotKindAccess;
 }
 
 class SlotCastAccessor;
@@ -44,6 +45,44 @@ enum class SlotKind : std::uint8_t {
   Duration,
   Mixed
 };
+
+// Scribble-only policy: how an operation treats a Slot whose cells hold more than
+// one kind. Shared PlussMic policies live in pluss::mic::Policy; this one has no
+// meaning for the table and kindle stacks, whose columns hold one kind.
+namespace Policy {
+
+// How the cell kinds of a mixed Slot are handled.
+//   Strict  a mixed Slot raises pluss::Error (the default, as without options)
+//   Only    work on the cells of one kind (`kind`) and the null cells
+//   ByKind  order or compare within each kind separately (sort, arrange, rank,
+//           duplicated); kinds follow `order`
+enum class Mixed : std::uint8_t { Strict, Only, ByKind };
+
+// What happens to the cells an Only operation leaves out.
+//   Natural  the method family's rule: value transforms keep them in place,
+//            measurements give null, sort places them after, top/bottom and
+//            reductions leave them out
+//   Keep     keep them unchanged in place (value transforms, sort)
+//   Null     replace them with null
+//   Drop     remove them; the result holds only the chosen cells
+enum class Others : std::uint8_t { Natural, Keep, Null, Drop };
+
+struct Kinds {
+  Mixed mixed{Mixed::Strict};
+  SlotKind kind{SlotKind::Series};
+  // ByKind order; empty means Series, Timeline, Duration, Note.
+  std::vector<SlotKind> order{};
+  Others others{Others::Natural};
+
+  void validate(std::string_view where) const;
+};
+
+// Work on the number cells only.
+inline const Kinds series_only{Mixed::Only, SlotKind::Series};
+// Order or compare within each kind.
+inline const Kinds by_kind{Mixed::ByKind};
+
+} // namespace Policy
 
 class Slot {
 public:
@@ -304,6 +343,103 @@ public:
   SlotValue covar(const Slot& other, const pluss::table::StatisticOptions& options = {}) const;
   SlotValue matmul(const Slot& other) const;
 
+
+  // Mixed-kind overloads: the same operation with a Policy::Kinds choice for a
+  // Slot that holds more than one kind. With Policy::Kinds{} (Strict) each is
+  // identical to the overload without it.
+  SlotValue sum(const Policy::Kinds& kinds) const;
+  SlotValue prod(const Policy::Kinds& kinds) const;
+  SlotValue count(bool count_true, const Policy::Kinds& kinds) const;
+  SlotValue mean(const Policy::Kinds& kinds) const;
+  SlotValue median(const Policy::Kinds& kinds) const;
+  SlotValue var(bool unbiased, const Policy::Kinds& kinds) const;
+  SlotValue var(const pluss::table::StatisticOptions& options, const Policy::Kinds& kinds) const;
+  SlotValue std(bool unbiased, const Policy::Kinds& kinds) const;
+  SlotValue std(const pluss::table::StatisticOptions& options, const Policy::Kinds& kinds) const;
+  SlotValue se(pluss::table::ErrorTarget target, const pluss::table::StatisticOptions& options,
+               const Policy::Kinds& kinds) const;
+  SlotValue skew(std::int64_t min_count, const Policy::Kinds& kinds) const;
+  SlotValue kurtosis(std::int64_t min_count, const Policy::Kinds& kinds) const;
+  Slot percentiles(pluss::msharp::RangeView::Double points, std::int64_t min_count, const Policy::Kinds& kinds) const;
+  SlotValue min(const Policy::Kinds& kinds) const;
+  SlotValue max(const Policy::Kinds& kinds) const;
+  SlotValue csmin(const Policy::Kinds& kinds) const;
+  SlotValue csmax(const Policy::Kinds& kinds) const;
+  Slot mode(bool drop_nulls, const Policy::Kinds& kinds) const;
+  Slot abs(const Policy::Kinds& kinds) const;
+  Slot clip(double min_value, double max_value, const Policy::Kinds& kinds) const;
+  Slot log(const Policy::Kinds& kinds) const;
+  Slot exp(const Policy::Kinds& kinds) const;
+  Slot round(std::int64_t decimals, const Policy::Kinds& kinds) const;
+  Slot cumsum(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Slot cumprod(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Slot cummin(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Slot cummax(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Slot scan(pluss::table::ScanStatistic statistic, bool skip_nulls, const Policy::Kinds& kinds) const;
+  Slot window(std::int64_t width, pluss::table::ShelfWindowOp op, std::int64_t min_periods,
+              const Policy::Kinds& kinds) const;
+  Slot weigh(pluss::msharp::RangeView::Double weights, pluss::table::WindowStatistic statistic,
+             std::int64_t min_count, const Policy::Kinds& kinds) const;
+  Slot add(double other, const Policy::Kinds& kinds) const;
+  Slot add(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot radd(double other, const Policy::Kinds& kinds) const;
+  Slot radd(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot sub(double other, const Policy::Kinds& kinds) const;
+  Slot sub(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rsub(double other, const Policy::Kinds& kinds) const;
+  Slot rsub(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot mul(double other, const Policy::Kinds& kinds) const;
+  Slot mul(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rmul(double other, const Policy::Kinds& kinds) const;
+  Slot rmul(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot div(double other, const Policy::Kinds& kinds) const;
+  Slot div(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rdiv(double other, const Policy::Kinds& kinds) const;
+  Slot rdiv(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot truediv(double other, const Policy::Kinds& kinds) const;
+  Slot truediv(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rtruediv(double other, const Policy::Kinds& kinds) const;
+  Slot rtruediv(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot floordiv(double other, const Policy::Kinds& kinds) const;
+  Slot floordiv(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rfloordiv(double other, const Policy::Kinds& kinds) const;
+  Slot rfloordiv(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot mod(double other, const Policy::Kinds& kinds) const;
+  Slot mod(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rmod(double other, const Policy::Kinds& kinds) const;
+  Slot rmod(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot pow(double other, const Policy::Kinds& kinds) const;
+  Slot pow(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rpow(double other, const Policy::Kinds& kinds) const;
+  Slot rpow(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot rank(pluss::table::RankTieRule ties, pluss::table::RankNullRule nulls, bool ascending,
+            bool percentage, const Policy::Kinds& kinds) const;
+  Slot bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels,
+                 bool right, bool include_lowest, const Policy::Kinds& kinds) const;
+  Slot between(double lo, double hi, bool inclusive, const Policy::Kinds& kinds) const;
+  Slot between(double lo, double hi, bool include_left, bool include_right, const Policy::Kinds& kinds) const;
+  Slot compare(double other, pluss::table::ShelfBinaryCompareOp op, const Policy::Kinds& kinds) const;
+  Slot compare(const Slot& other, pluss::table::ShelfBinaryCompareOp op, const Policy::Kinds& kinds) const;
+  Slot lt(double other, const Policy::Kinds& kinds) const;
+  Slot lt(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot le(double other, const Policy::Kinds& kinds) const;
+  Slot le(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot gt(double other, const Policy::Kinds& kinds) const;
+  Slot gt(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot ge(double other, const Policy::Kinds& kinds) const;
+  Slot ge(const Slot& other, const Policy::Kinds& kinds) const;
+  Slot isfinite(const Policy::Kinds& kinds) const;
+  Slot duplicated(bool keep_first, bool keep_last, const Policy::Kinds& kinds) const;
+  Slot sort(bool ascending, bool nulls_last, const Policy::Kinds& kinds) const;
+  Slot arrange(bool ascending, bool nulls_last, const Policy::Kinds& kinds) const;
+  Slot top(std::int64_t n, const Policy::Kinds& kinds) const;
+  Slot bottom(std::int64_t n, const Policy::Kinds& kinds) const;
+  double corr(const Slot& other, pluss::table::ShelfCorrMethod method, const Policy::Kinds& kinds) const;
+  SlotValue corr_with(const Slot& other, pluss::table::ShelfCorrMethod method, std::int64_t min_count,
+                      const Policy::Kinds& kinds) const;
+  SlotValue covar(const Slot& other, const pluss::table::StatisticOptions& options, const Policy::Kinds& kinds) const;
+  SlotValue matmul(const Slot& other, const Policy::Kinds& kinds) const;
+
   // Conversion for bridge paths (throws when slot is not stream-compatible).
   pluss::kindle::Stream kindelize() const;
   Slot scribbelize() const;
@@ -320,6 +456,7 @@ public:
 
 private:
   friend class Registry;
+  friend struct detail::SlotKindAccess;
   friend class SlotCastAccessor;
   explicit Slot(pluss::msharp::intrusive_ptr<detail::SlotImpl> impl);
   bool streamable() const;

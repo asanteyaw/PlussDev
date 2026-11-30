@@ -62,6 +62,7 @@ api/slot/kindelize
 api/slot/max
 api/slot/mean
 api/slot/min
+api/slot/mixed_kinds
 api/slot/ndistinct
 api/slot/nnan
 api/slot/nneginf

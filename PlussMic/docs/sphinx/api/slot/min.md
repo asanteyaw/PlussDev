@@ -57,8 +57,8 @@ std::cout << out.to_int();
     <span class="label">Previous</span>
     <span class="title">mean</span>
   </a>
-  <a class="next-link" href="ndistinct.html">
+  <a class="next-link" href="mixed_kinds.html">
     <span class="label">Next</span>
-    <span class="title">ndistinct</span>
+    <span class="title">Mixed kinds</span>
   </a>
 </div>

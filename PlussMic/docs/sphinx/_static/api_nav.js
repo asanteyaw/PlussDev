@@ -1273,6 +1273,7 @@ window.PLUSS_API_NAV = {
       "max",
       "mean",
       "min",
+      "mixed_kinds",
       "ndistinct",
       "notinf",
       "notnan",

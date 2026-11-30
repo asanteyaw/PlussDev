@@ -805,8 +805,10 @@ void test_slot_methods() {
                      "mixed Slot statistics must reject implicit kind conversion");
   expect_pluss_error([&]() { (void)mixed_cells.add(2.0); },
                      "Slot::add should reject mixed numeric and text cells");
-  expect_pluss_error([&]() { (void)mixed_cells.eq(2.0); },
-                     "Slot comparison should reject mixed payload kinds");
+  expect_pluss_error([&]() { (void)mixed_cells.lt(2.0); },
+                     "Slot ordering comparison should reject mixed payload kinds");
+  expect(mixed_cells.eq(2.0).size() == mixed_cells.size(),
+         "Slot equality on mixed kinds compares (another kind is not equal)");
   const Slot mixed_numeric_dtypes({as_series_i64(1), as_series_f64(2.0)});
   expect_pluss_error([&]() { (void)mixed_numeric_dtypes.add(2.0); },
                      "Slot::add should reject implicit numeric dtype coercion");
@@ -1312,6 +1314,110 @@ void test_axel_methods() {
 
 } // namespace
 
+void test_slot_kind_policy() {
+  namespace P = pluss::scribble::Policy;
+  const auto f = [](double v) { return Slot::Value(pluss::make_series(v)); };
+  const auto nt = [](const char* s) { return Slot::Value(pluss::make_note(s)); };
+  const Slot::Value null{};
+  const auto mixed = Slot({f(4.0), nt("x"), f(1.0), null, f(9.0), nt("y")});
+  const auto& only = P::series_only;
+
+  // Strict by default: a mixed Slot refuses numeric work.
+  expect_pluss_error([&] { (void)mixed.sum(); }, "mixed sum must throw without a policy");
+  expect_pluss_error([&] { (void)mixed.sum(P::Kinds{}); }, "explicit Strict behaves as no policy");
+  expect_pluss_error([&] { (void)mixed.cumsum(); }, "mixed cumsum must throw without a policy");
+
+  // Reductions use the chosen cells only.
+  expect(mixed.sum(only).to_dbl() == 14.0, "series_only sum");
+  expect(std::abs(mixed.mean(only).to_dbl() - 14.0 / 3.0) < 1e-12, "series_only mean skips nulls and text");
+  expect(mixed.count(true, only).to_int() == 3, "series_only count");
+  expect(mixed.min(only).to_dbl() == 1.0 && mixed.max(only).to_dbl() == 9.0, "series_only min/max");
+  expect(mixed.csmin(only).to_int() == 2 && mixed.csmax(only).to_int() == 4, "csmin/csmax report Slot positions");
+  expect(mixed.min(P::Kinds{P::Mixed::Only, SlotKind::Note}).to_str() == "x", "Only Note min");
+  expect_pluss_error([&] { (void)mixed.sum(P::by_kind); }, "ByKind is rejected for reductions");
+
+  // Value transforms: Natural keeps other cells in place.
+  const auto cum = mixed.cumsum(true, only);
+  expect(cum.size() == 6 && to_f64(cum.at(0)) == 4.0 && to_f64(cum.at(2)) == 5.0 && to_f64(cum.at(4)) == 14.0,
+         "series_only cumsum accumulates across number cells");
+  expect(to_string_value(cum.at(1)) == "x" && to_string_value(cum.at(5)) == "y", "cumsum keeps text in place");
+  expect(is_null_value(cum.at(3)), "cumsum keeps the null cell null");
+  const auto nulled = mixed.mul(2.0, P::Kinds{P::Mixed::Only, SlotKind::Series, {}, P::Others::Null});
+  expect(to_f64(nulled.at(4)) == 18.0 && is_null_value(nulled.at(1)), "Others::Null blanks text cells");
+  const auto dropped = mixed.mul(2.0, P::Kinds{P::Mixed::Only, SlotKind::Series, {}, P::Others::Drop});
+  expect(dropped.size() == 4 && to_f64(dropped.at(0)) == 8.0, "Others::Drop keeps only the chosen cells");
+
+  // Measurements: Natural gives null; Keep has no meaning.
+  const auto ranks = mixed.rank(pluss::table::RankTieRule::Average, pluss::table::RankNullRule::Keep, true,
+                                false, only);
+  expect(to_f64(ranks.at(0)) == 2.0 && to_f64(ranks.at(2)) == 1.0 && to_f64(ranks.at(4)) == 3.0,
+         "series_only rank");
+  expect(is_null_value(ranks.at(1)) && is_null_value(ranks.at(5)), "rank gives text cells null");
+  expect_pluss_error([&] { (void)mixed.gt(3.0, P::Kinds{P::Mixed::Only, SlotKind::Series, {}, P::Others::Keep}); },
+                     "Keep is rejected for measurements");
+  const auto big = mixed.gt(3.0, only);
+  expect(to_bool(big.at(0)) && !to_bool(big.at(2)) && is_null_value(big.at(1)), "series_only gt");
+
+  // Ordering: Only sorts the chosen kind, others follow; ByKind sorts each kind.
+  const auto up = mixed.sort(true, true, only);
+  expect(to_f64(up.at(0)) == 1.0 && to_f64(up.at(1)) == 4.0 && to_f64(up.at(2)) == 9.0 && is_null_value(up.at(3)),
+         "series_only sort orders numbers, nulls after");
+  expect(to_string_value(up.at(4)) == "x" && to_string_value(up.at(5)) == "y", "others follow in original order");
+  const auto byk = Slot({nt("pear"), f(3.0), nt("apple"), f(2.0)}).sort(true, true, P::by_kind);
+  expect(to_f64(byk.at(0)) == 2.0 && to_f64(byk.at(1)) == 3.0 && to_string_value(byk.at(2)) == "apple" &&
+             to_string_value(byk.at(3)) == "pear",
+         "by_kind sort: Series first, then Note, each ordered");
+  const auto notes_first = Slot({nt("pear"), f(3.0), nt("apple")})
+                               .sort(true, true, P::Kinds{P::Mixed::ByKind, SlotKind::Series, {SlotKind::Note}});
+  expect(to_string_value(notes_first.at(0)) == "apple" && to_f64(notes_first.at(2)) == 3.0,
+         "by_kind order puts Note first when asked");
+  const auto best = mixed.top(2, only);
+  expect(best.size() == 2 && to_f64(best.at(0)) == 9.0 && to_f64(best.at(1)) == 4.0, "series_only top");
+  const auto dup = Slot({f(1.0), nt("a"), f(1.0), nt("a"), nt("b")})
+                       .duplicated(true, false, P::by_kind);
+  expect(!to_bool(dup.at(0)) && to_bool(dup.at(2)) && !to_bool(dup.at(1)) && to_bool(dup.at(3)) &&
+             !to_bool(dup.at(4)),
+         "by_kind duplicated within each kind");
+
+  // Binary with a Slot: both chosen kind -> compute; chosen facing other -> null.
+  const auto other = Slot({f(1.0), f(1.0), nt("z"), f(1.0), f(1.0), f(1.0)});
+  const auto sum2 = mixed.add(other, only);
+  expect(to_f64(sum2.at(0)) == 5.0 && to_f64(sum2.at(4)) == 10.0, "series_only add(Slot)");
+  expect(to_string_value(sum2.at(1)) == "x" && is_null_value(sum2.at(2)), "text passes, number+text null");
+  expect_pluss_error([&] { (void)mixed.add(Slot({f(1.0)}), only); }, "add(Slot) needs equal lengths");
+
+  // Equality on a mixed Slot needs no policy.
+  const auto e = mixed.eq(4.0);
+  expect(to_bool(e.at(0)) && !to_bool(e.at(1)) && !to_bool(e.at(2)) && is_null_value(e.at(3)),
+         "mixed eq(number): other kinds are not equal, null stays null");
+  const auto n = mixed.ne("x");
+  expect(!to_bool(n.at(1)) && to_bool(n.at(0)) && to_bool(n.at(5)), "mixed ne(text)");
+  const auto pairwise = mixed.eq(Slot({f(4.0), nt("x"), nt("1"), null, f(8.0), f(1.0)}));
+  expect(to_bool(pairwise.at(0)) && to_bool(pairwise.at(1)) && !to_bool(pairwise.at(2)) &&
+             is_null_value(pairwise.at(3)) && !to_bool(pairwise.at(4)) && !to_bool(pairwise.at(5)),
+         "mixed eq(Slot) compares cell by cell, kinds must match");
+
+  // A homogeneous numeric Slot gives the same results with or without a policy.
+  const auto plain = Slot({f(3.0), null, f(1.0), f(2.0)});
+  expect(plain.sum(only).to_dbl() == plain.sum().to_dbl(), "policy is a no-op on a numeric Slot");
+  const auto a = plain.cumsum(true, only);
+  const auto b = plain.cumsum();
+  for (std::int64_t i = 0; i < a.size(); ++i)
+    expect(is_null_value(a.at(i)) == is_null_value(b.at(i)) &&
+               (is_null_value(a.at(i)) || to_f64(a.at(i)) == to_f64(b.at(i))),
+           "cumsum with policy matches plain cumsum");
+
+  // No cells of the chosen kind: transforms pass through; reductions follow Shelf.
+  const auto words = Slot({nt("a"), nt("b")});
+  const auto same = words.abs(only);
+  expect(to_string_value(same.at(0)) == "a" && to_string_value(same.at(1)) == "b",
+         "abs on text only passes cells through");
+  expect_pluss_error([&] { (void)words.sum(only); }, "sum with no number cells follows Shelf");
+  expect(is_null_value(Slot({null, null}).abs().at(0)), "all-null Slot abs gives null like an all-null Shelf");
+  expect_pluss_error([&] { (void)mixed.sum(P::Kinds{P::Mixed::Only, SlotKind::Mixed}); },
+                     "Only needs a real kind");
+}
+
 int main() {
   ::setenv("PLUSS_ERROR_NATIVE_TRACE", "0", 0);
   try {
@@ -1324,6 +1430,7 @@ int main() {
     test_bucketize_1d_parity();
     test_window_1d_parity();
     test_slot_methods();
+    test_slot_kind_policy();
     test_registry_methods();
     test_scribble_lvalue_name_ranges();
     test_registry_loaders();
