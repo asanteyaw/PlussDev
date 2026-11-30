@@ -133,6 +133,11 @@ def main():
         check("a plot left on the last line shows nothing and is not an error", not r["mime"] and r["error"] is None, r)
         r = run("df.head()")
         check("a frame a method returns (head) is shown as a table", "text/html" in r["mime"], r)
+        run("#include <pluss/tils/kit/output.h>\npluss::tils::OutputEngine out_engine;")
+        r = run('out_engine.writeln("written", 42)')
+        check("a call that returns something that cannot be shown (writeln) prints its text and is not an error", r["error"] is None and "written 42" in r["text"], r)
+        r = run("df.plot()")
+        check("a builder on the last line (plot) is not an error", r["error"] is None, r)
         r = run("df.info()")
         check("a call that returns nothing (info) prints its text and is not an error", r["error"] is None and r["text"].strip() != "" and not r["mime"], r)
         r = run("#include <pluss/tils.h>", timeout=180)  # the whole PlussTils umbrella, which pulls the BI headers

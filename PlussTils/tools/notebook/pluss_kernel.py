@@ -71,9 +71,10 @@ inline void emit(const std::string& mime, const std::string& body) {
 }
 // What a cell's last value looks like, chosen once for every type, best first: a figure shows nothing (a figure appears
 // only when its show() is called, as in a program), a table type is an HTML table (see
-// pluss::table::display::NotebookTable: a frame and every frame a method returns, head() and describe() included), and
-// anything else that prints is shown as the terminal shows it.
-struct as_text {};
+// pluss::table::display::NotebookTable: a frame and every frame a method returns, head() and describe() included),
+// anything that prints is shown as the terminal shows it, and anything else is not shown at all.
+struct as_nothing {};
+struct as_text : as_nothing {};
 struct as_table : as_text {};
 struct as_figure : as_table {};
 template <class T>
@@ -89,6 +90,10 @@ template <class T>
 auto show_(T& value, as_text) -> decltype(std::cout << value, void()) {
   std::cout << value << std::endl;
 }
+// A value with no way to be shown (an OutputEngine that writeln() returns for chaining, a plot builder, an accessor) is
+// not shown: the cell runs, and what it printed along the way is its output, as it would be in a program.
+template <class T>
+void show_(T&, as_nothing) {}
 template <class T>
 void show(T&& value) {
   show_(value, as_figure{});
