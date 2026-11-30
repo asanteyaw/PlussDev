@@ -9,7 +9,7 @@ operations only make sense for one kind at a time, so by default a slot that
 mixes kinds refuses them: `sum()`, `cumsum()`, `sort()` and the rest raise a
 `pluss::Error` instead of guessing what a text cell should mean in a sum or
 where it belongs in an ordering. When you know how the kinds should be treated,
-pass a choice from `pluss::scribble::Policy` as the last argument of the same
+pass a choice from `scribble::Policy` as the last argument of the same
 method. Equality (`eq`, `ne`) is the exception: it needs no choice, because a
 cell of another kind is simply not equal.
 
@@ -23,9 +23,9 @@ Every operation below has its usual signature plus one more overload that takes
 the choice as its last argument, for example:
 
 ```cpp
-SlotValue pluss::scribble::Slot::sum(const pluss::scribble::Policy::Kinds& kinds) const
-Slot pluss::scribble::Slot::cumsum(bool skip_nulls, const pluss::scribble::Policy::Kinds& kinds) const
-Slot pluss::scribble::Slot::sort(bool ascending, bool nulls_last, const pluss::scribble::Policy::Kinds& kinds) const
+SlotValue Slot::sum(const scribble::Policy::Kinds& kinds) const
+Slot Slot::cumsum(bool skip_nulls, const scribble::Policy::Kinds& kinds) const
+Slot Slot::sort(bool ascending, bool nulls_last, const scribble::Policy::Kinds& kinds) const
 ```
 
 | Family | Methods taking a choice |
@@ -38,26 +38,26 @@ Slot pluss::scribble::Slot::sort(bool ascending, bool nulls_last, const pluss::s
 
 ## The choice
 
-A choice is a `pluss::scribble::Policy::Kinds` value with four fields:
+A choice is a `scribble::Policy::Kinds` value with four fields:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `mixed` | `Policy::Mixed::Strict` | how the kinds are handled (below) |
-| `kind` | `SlotKind::Series` | the kind `Policy::Mixed::Only` works on |
-| `order` | empty | the kind order for `Policy::Mixed::ByKind`; kinds not named follow in the order Series, Timeline, Duration, Note |
-| `others` | `Policy::Others::Natural` | what happens to the cells `Policy::Mixed::Only` leaves out (below) |
+| `mixed` | `scribble::Policy::Mixed::Strict` | how the kinds are handled (below) |
+| `kind` | `SlotKind::Series` | the kind `scribble::Policy::Mixed::Only` works on |
+| `order` | empty | the kind order for `scribble::Policy::Mixed::ByKind`; kinds not named follow in the order Series, Timeline, Duration, Note |
+| `others` | `scribble::Policy::Others::Natural` | what happens to the cells `scribble::Policy::Mixed::Only` leaves out (below) |
 
 | `mixed` | Effect |
 |---|---|
-| `Policy::Mixed::Strict` | a mixed slot raises `pluss::Error`, exactly as without a choice |
-| `Policy::Mixed::Only` | work on the cells of `kind` and the null cells |
-| `Policy::Mixed::ByKind` | work within each kind separately; for `sort`, `arrange`, `rank` and `duplicated` |
+| `scribble::Policy::Mixed::Strict` | a mixed slot raises `pluss::Error`, exactly as without a choice |
+| `scribble::Policy::Mixed::Only` | work on the cells of `kind` and the null cells |
+| `scribble::Policy::Mixed::ByKind` | work within each kind separately; for `sort`, `arrange`, `rank` and `duplicated` |
 
-Two ready-made choices cover the common cases: `pluss::scribble::Policy::series_only`
-(work on the number cells) and `pluss::scribble::Policy::by_kind` (order or
+Two ready-made choices cover the common cases: `scribble::Policy::series_only`
+(work on the number cells) and `scribble::Policy::by_kind` (order or
 compare within each kind).
 
-What happens to the cells `Policy::Mixed::Only` leaves out:
+What happens to the cells `scribble::Policy::Mixed::Only` leaves out:
 
 | Family | `Natural` (default) | `Keep` | `Null` | `Drop` |
 |---|---|---|---|---|
@@ -183,7 +183,7 @@ ptype: Series
 ptype: Series
 ```
 
-With `Policy::Others::Null` the notes become empty cells and the slot keeps its length. With `Policy::Others::Drop` they are removed, leaving only the four cells that were numbers or null.
+With `scribble::Policy::Others::Null` the notes become empty cells and the slot keeps its length. With `scribble::Policy::Others::Drop` they are removed, leaving only the four cells that were numbers or null.
 
 Example 4. Sorting one kind, then sorting within each kind.
 
@@ -333,7 +333,7 @@ Both lines are identical: a choice only matters when the kinds are mixed.
   it unchanged, and reductions follow the same rule as an empty numeric column
   (for example `sum()` raises `pluss::Error` because there is nothing to add).
 - Operations that take a second slot need both slots to have the same length.
-- `Policy::Mixed::ByKind` on any method other than `sort`, `arrange`, `rank` and
+- `scribble::Policy::Mixed::ByKind` on any method other than `sort`, `arrange`, `rank` and
   `duplicated` raises `pluss::Error`.
 
 ## See Also

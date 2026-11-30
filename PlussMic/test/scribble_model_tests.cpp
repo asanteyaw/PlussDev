@@ -1418,6 +1418,26 @@ void test_slot_kind_policy() {
                      "Only needs a real kind");
 }
 
+void test_slot_shelf_view_cache() {
+  // A Slot built from a Shelf keeps that Shelf as its view; changing a Shelf
+  // handed out by tabelize() in place must not change the Slot, and push_ must
+  // drop the stale view.
+  std::vector<double> xs(40, 1.0);
+  std::vector<bool> keep(40, true);
+  keep[3] = false;
+  const auto source = pluss::table::Shelf(pluss::make_series(xs), pluss::make_series(keep));
+  auto slot = Slot::from_shelf(source);
+  expect(slot.nnull() == 1, "Slot from a masked Shelf keeps its null");
+  auto view = slot.tabelize();
+  view.fillnull_(5.0);
+  expect(slot.nnull() == 1 && is_null_value(slot.at(3)), "fillnull_ on a handed-out Shelf leaves the Slot");
+  auto grown = slot;
+  grown.push_(pluss::make_series(2.0));
+  expect(grown.size() == 41 && slot.size() == 40, "push_ copies before changing a shared Slot");
+  expect(grown.tabelize().size() == 41, "push_ drops the cached Shelf view");
+  expect(to_f64(grown.at(40)) == 2.0 && grown.sum().to_dbl() == 41.0, "pushed cell is used by later reductions");
+}
+
 int main() {
   ::setenv("PLUSS_ERROR_NATIVE_TRACE", "0", 0);
   try {
@@ -1431,6 +1451,7 @@ int main() {
     test_window_1d_parity();
     test_slot_methods();
     test_slot_kind_policy();
+    test_slot_shelf_view_cache();
     test_registry_methods();
     test_scribble_lvalue_name_ranges();
     test_registry_loaders();

@@ -245,11 +245,13 @@ within each kind; default order Series, Timeline, Duration, Note), with
 Slot needs no policy: another kind is not equal. Slot does the kind
 bookkeeping on its packed tag/offset buffers (no per-cell materialization),
 then delegates the one-kind part to the plain Slot method and hence to Shelf.
-100,000-cell check (best of five, local build): mixed `sum`/`cumsum`/`sort`/`eq`
-with `series_only` cost 1.2/2.9/5.9/2.3 ms against 0.4/1.5/4.7/0.8 ms for a
-one-kind Slot. The remaining gap between a one-kind Slot and Shelf is the
-per-call Shelf rebuild in `tabelize()`; caching it needs a copy-on-write check
-first. Registry should reuse the same policy per field. The proposal below is
+A packed Slot now keeps the Shelf it was built from (or the one it last
+rebuilt) as its Shelf view, and packs per-cell buffers only when a cell-level
+operation needs them; Shelf mutations are copy-on-write and `push_` drops the
+view. 100,000-cell check (best of five, local build): one-kind Slot `sum`,
+`cumsum` and `eq` now match Shelf (0.012/0.72/0.17 ms against
+0.012/0.68/0.16 ms); a mixed Slot with `series_only` adds the kind scan and
+write-back (0.62/1.88/1.01 ms). Registry reaches this policy through its planned delegation to Catalog or Slot. The proposal below is
 the earlier draft, kept for history:
 - Numeric methods (`abs exp log clip std var cumsum ...`) apply to Series cells
   and must define what a Note, Timeline, Duration or NULL cell does. Proposal:

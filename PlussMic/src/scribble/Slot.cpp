@@ -695,7 +695,7 @@ class SlotImpl final : public pluss::msharp::RefCounted {
 public:
   SlotImpl() = default;
   explicit SlotImpl(const SlotImpl& other)
-      : packed_(other.packed_ ? std::make_unique<PackedSlotData>(*other.packed_) : nullptr),
+      : packed_((other.ensure_packed(), other.packed_) ? std::make_unique<PackedSlotData>(*other.packed_) : nullptr),
         values_cache_(other.values_cache_),
         profile_cache_(other.profile_cache_) {}
   explicit SlotImpl(std::vector<Slot::Value> values) {
@@ -716,9 +716,13 @@ public:
     const auto n = shelf.size();
     PLUSS_CHECK(n >= 32, "Slot: packed Shelf construction needs at least 32 cells");
     const auto has_mask = pluss::table::detail::has_mask(shelf);
-    const auto valid = has_mask
-        ? pluss::table::detail::validity_mask(shelf)->host<bool>()
-        : std::vector<bool>{};
+    bool has_null = false;
+    bool all_null = false;
+    if (has_mask) {
+      const auto& mask = *pluss::table::detail::validity_mask(shelf);
+      has_null = !mask.all().item<bool>();
+      all_null = has_null && !mask.any().item<bool>();
+    }
     const auto slot_kind = [&] {
       switch (shelf.kind()) {
         case pluss::table::ShelfKind::Series: return SlotKind::Series;
@@ -728,13 +732,30 @@ public:
       }
       PLUSS_FAIL("Slot: unsupported Shelf kind");
     }();
-    const auto null_count = has_mask
-        ? static_cast<std::size_t>(std::count(valid.begin(), valid.end(), false))
-        : std::size_t{0};
     profile_cache_ = SlotProfile{
-        .kind = null_count == static_cast<std::size_t>(n) ? SlotKind::Null : slot_kind,
-        .has_null = null_count != 0,
-        .stream_compatible = null_count == 0};
+        .kind = all_null ? SlotKind::Null : slot_kind,
+        .has_null = has_null,
+        .stream_compatible = !has_null};
+    // A plain CPU column already is the Shelf view of this Slot. Keep it and
+    // pack the per-cell buffers only when a cell-level operation needs them,
+    // so a Shelf result becomes a Slot without copying it.
+    if (profile_cache_->kind != SlotKind::Null && !pluss::table::detail::has_labels(shelf) &&
+        !shelf.named() &&
+        (shelf.kind() != pluss::table::ShelfKind::Series ||
+         shelf.as_series().platform() == pluss::codem::Platform::CPU)) {
+      shelf_cache_ = shelf;
+      return;
+    }
+    pack_shelf(shelf);
+  }
+
+  // Pack the cells of `shelf` into the tag/offset buffers.
+  void pack_shelf(const pluss::table::Shelf& shelf) const {
+    const auto n = shelf.size();
+    const auto has_mask = pluss::table::detail::has_mask(shelf);
+    const auto valid = has_mask
+        ? pluss::table::detail::validity_mask(shelf)->host<bool>()
+        : std::vector<bool>{};
     packed_ = std::make_unique<PackedSlotData>();
     packed_->refs.reserve(static_cast<std::size_t>(n));
     constexpr auto offset_mask = (std::uint64_t{1} << 56) - 1;
@@ -795,12 +816,22 @@ public:
     }
   }
 
-  std::size_t size() const noexcept {
-    return values_cache_.has_value() ? values_cache_->size() : packed_->refs.size();
+  // A Slot built from a plain Shelf keeps only that Shelf until a cell-level
+  // operation needs the packed buffers.
+  bool pending() const noexcept { return !values_cache_.has_value() && !packed_ && shelf_cache_.has_value(); }
+  void ensure_packed() const {
+    if (pending()) pack_shelf(*shelf_cache_);
+  }
+
+  std::size_t size() const {
+    if (values_cache_.has_value()) return values_cache_->size();
+    if (!packed_) return static_cast<std::size_t>(shelf_cache_->size());
+    return packed_->refs.size();
   }
 
   const Slot::Value& at(std::size_t index) const {
     if (values_cache_.has_value()) return (*values_cache_)[index];
+    ensure_packed();
     auto found = scalar_cache_.find(index);
     if (found != scalar_cache_.end()) return found->second;
     return scalar_cache_.emplace(index, materialize(index)).first->second;
@@ -808,6 +839,7 @@ public:
 
   const std::vector<Slot::Value>& values() const {
     if (!values_cache_.has_value()) {
+      ensure_packed();
       std::vector<Slot::Value> out;
       out.reserve(packed_->refs.size());
       for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
@@ -821,6 +853,8 @@ public:
   }
 
   void push(Slot::Value value) {
+    ensure_packed();
+    shelf_cache_.reset();
     const auto added_kind = slot_kind_of_value(value);
     if (!profile_cache_.has_value()) profile_cache_ = analyze_slot(values());
     auto profile = *profile_cache_;
@@ -882,6 +916,17 @@ private:
 
 public:
   std::optional<pluss::table::Shelf> compact_shelf() const {
+    const auto one_kind = profile_cache_.has_value() &&
+        (profile_cache_->kind == SlotKind::Series || profile_cache_->kind == SlotKind::Note ||
+         profile_cache_->kind == SlotKind::Timeline || profile_cache_->kind == SlotKind::Duration);
+    if (!one_kind) return std::nullopt;
+    if (shelf_cache_.has_value() && !values_cache_.has_value()) return shelf_cache_;
+    auto built = build_compact_shelf();
+    if (built.has_value()) shelf_cache_ = built;
+    return built;
+  }
+
+  std::optional<pluss::table::Shelf> build_compact_shelf() const {
     if (values_cache_.has_value() || !packed_ || !packed_->fallback.empty() ||
         !profile_cache_.has_value()) return std::nullopt;
     const auto kind = profile_cache_->kind;
@@ -954,7 +999,10 @@ public:
   static constexpr std::uint64_t kOffsetMask = (std::uint64_t{1} << 56) - 1;
   static constexpr std::uint8_t kNullTag = 20;
 
-  bool is_packed() const noexcept { return !values_cache_.has_value() && packed_ != nullptr; }
+  bool is_packed() const {
+    ensure_packed();
+    return !values_cache_.has_value() && packed_ != nullptr;
+  }
 
   SlotKind cell_kind(std::size_t i) const {
     if (!is_packed()) return slot_kind_of_value((*values_cache_)[i]);
@@ -971,6 +1019,7 @@ public:
   }
 
   std::vector<SlotKind> cell_kinds() const {
+    ensure_packed();
     std::vector<SlotKind> out(size());
     for (std::size_t i = 0; i < out.size(); ++i) out[i] = cell_kind(i);
     return out;
@@ -1225,6 +1274,9 @@ private:
 
 public:
   mutable std::optional<SlotProfile> profile_cache_{};
+  // The one-kind Shelf view of a packed Slot, built once. Shelf mutations are
+  // copy-on-write, so a Shelf handed out cannot change it; push() clears it.
+  mutable std::optional<pluss::table::Shelf> shelf_cache_{};
 };
 } // namespace detail
 
