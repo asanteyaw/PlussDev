@@ -1886,7 +1886,7 @@ Catalog CatalogKeyAccessor::freq(FreqOptions options) const {
 }
 
 Catalog CatalogKeyAccessor::ndistinct(DistinctOptions options) const {
-  return map_selected_([&](const Stream& stream) { return stream.ndistinct(options); });
+  return map_selected_([&](const Stream& stream) { return stream.ndistinct(options).stream(); });
 }
 
 Catalog CatalogKeyAccessor::astype(pluss::codem::ScalarType dtype) const {
@@ -2084,7 +2084,7 @@ Catalog CatalogNoteAccessor::fullmatch(std::string_view pattern) const {
 std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::findall(std::string_view pattern) const {
   std::unordered_map<std::string, pluss::table::DataFrame> out;
   out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().findall(pattern));
+  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().findall(pattern).tabelize());
   return out;
 }
 
@@ -2093,7 +2093,7 @@ std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::fi
     const pluss::table::TextOptions& options) const {
   std::unordered_map<std::string, pluss::table::DataFrame> out;
   out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().findall(pattern, options));
+  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().findall(pattern, options).tabelize());
   return out;
 }
 
@@ -2103,7 +2103,7 @@ std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::sp
     std::string prefix) const {
   std::unordered_map<std::string, pluss::table::DataFrame> out;
   out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().split(delimiter, limit, prefix));
+  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().split(delimiter, limit, prefix).tabelize());
   return out;
 }
 
@@ -2112,7 +2112,7 @@ std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::sp
     const pluss::table::TextOptions& options) const {
   std::unordered_map<std::string, pluss::table::DataFrame> out;
   out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().split(pattern, options));
+  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().split(pattern, options).tabelize());
   return out;
 }
 
@@ -2121,7 +2121,7 @@ std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::pa
     std::string prefix) const {
   std::unordered_map<std::string, pluss::table::DataFrame> out;
   out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().partition(separator, prefix));
+  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().partition(separator, prefix).tabelize());
   return out;
 }
 
@@ -2150,7 +2150,7 @@ std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::in
     std::string prefix) const {
   std::unordered_map<std::string, pluss::table::DataFrame> out;
   out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().indicate(delimiter, prefix));
+  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().indicate(delimiter, prefix).tabelize());
   return out;
 }
 

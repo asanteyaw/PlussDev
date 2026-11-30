@@ -29,6 +29,7 @@ Returns every declared `Relationship` in the workspace, in the order they were a
 | `confidence` | `double` | `1.0` |
 | `status` | `RelationshipValidationStatus` | `RelationshipValidationStatus::Declared` |
 | `note` | `std::optional<std::string>` | empty |
+| `enforced` | `bool` | `false` |
 
 `name` uniquely identifies the relationship (see [`add_relationship()`](add_relationship.md)
 for the uniqueness rule). `left_table`/`right_table` name the two tables it connects.
@@ -42,6 +43,11 @@ to have a match on the other (an unmatched row is only counted as a problem by
 `status` are descriptive fields — set directly here, or computed for you by
 [`deduce()`](deduce.md) and [`scan()`](scan.md) respectively; `Nexus` itself never adjusts
 a *declared* relationship's `status` in place. `note` is free text.
+
+Set `enforced = true` to make the link a workspace constraint. The existing tables
+must pass `validate_relationship()` when the link is added; subsequent frame updates
+that break its keys, cardinality, or required matches are rejected. An advisory link
+keeps the default `false` and can describe data that needs cleaning.
 
 This is the low-level read; [`neighbors()`](neighbors.md) and [`graph()`](graph.md) present
 the same declarations reshaped as `DataFrame`s for easier inspection.

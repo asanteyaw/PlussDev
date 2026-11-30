@@ -1,20 +1,36 @@
 namespace {
 
-CatalogReduceOptions with_reduce_axis(CatalogReduceOptions options, ReduceAxis axis) {
+CatalogReduceOptions with_reduce_axis(CatalogReduceOptions options, Axis axis) {
   options.axis = axis;
   return options;
 }
 
-Catalog reduce_recordwise(const Catalog& catalog,
-                          const std::function<Stream(const Stream&)>& reducer) {
+Stream reduce_recordwise(const Catalog& catalog,
+                         const std::function<StreamValue(const Stream&)>& reducer) {
   PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
   PLUSS_CHECK(static_cast<bool>(reducer), "Catalog reduction: reducer is empty");
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(catalog.nkeys()));
+  std::vector<double> values;
+  std::vector<double> valid;
+  values.reserve(static_cast<std::size_t>(catalog.nkeys()));
+  valid.reserve(static_cast<std::size_t>(catalog.nkeys()));
   for (const auto& key : catalog.keys()) {
-    out.emplace_back(key, reducer(catalog.keys(key)));
+    const auto& input = catalog.keys(key);
+    PLUSS_CHECK(input.kind() == StreamKind::Series,
+                "Catalog reduction: key '" + key + "' must contain numeric values");
+    const auto result = reducer(input);
+    const auto& scalar = result.stream();
+    const bool present = !detail::has_mask(scalar) ||
+                         detail::validity_mask(scalar)->host<bool>()[0];
+    values.push_back(present ? result.to_dbl() : 0.0);
+    valid.push_back(present ? 1.0 : 0.0);
   }
-  return Catalog(std::move(out));
+  const auto size = static_cast<std::int64_t>(values.size());
+  std::optional<pluss::Series> mask;
+  if (std::find(valid.begin(), valid.end(), 0.0) != valid.end()) {
+    mask = pluss::make_series(std::move(valid), {size}).to(pluss::codem::ScalarType::Bool);
+  }
+  return Stream(pluss::make_series(std::move(values), {size}), std::move(mask),
+                pluss::table::Shelf(pluss::make_note(catalog.keys())));
 }
 
 TabelizePolicy reduce_tabelize_policy(const CatalogReduceOptions& options) {
@@ -70,8 +86,8 @@ bool jagged_applicable(const CatalogReduceOptions& options) {
   const bool custom = options.ended != RaggedEnd::Skip || options.anchor != RaggedAnchor::Head ||
                       options.min_streams != 1;
   PLUSS_CHECK(options.min_streams >= 1, "Catalog reduction: min_streams must be >= 1");
-  if (options.axis != ReduceAxis::Key) {
-    PLUSS_CHECK(!custom, "Catalog reduction: ended, anchor and min_streams apply only to ReduceAxis::Key");
+  if (options.axis != Axis::Key) {
+    PLUSS_CHECK(!custom, "Catalog reduction: ended, anchor and min_streams apply only to Axis::Key");
     return false;
   }
   const bool native = (options.align == Align::Outer || options.align == Align::Inner ||
@@ -261,17 +277,15 @@ Stream jagged_reduce(const Catalog& catalog, JaggedOp op, const CatalogReduceOpt
   return jagged_reduce_many(catalog, {op}, options).front();
 }
 
-Catalog reduce_jagged(const Catalog& catalog, std::string_view out_key, JaggedOp op,
+Stream reduce_jagged(const Catalog& catalog, std::string_view out_key, JaggedOp op,
                       const CatalogReduceOptions& options, std::string_view where) {
   PLUSS_CHECK(catalog.defined(), std::string(where) + ": undefined handle");
-  if (catalog.empty()) return Catalog{};
+  if (catalog.empty()) return Stream(pluss::make_series(std::vector<double>{}, {0}));
   require_series_streams(catalog, where);
-  return Catalog(std::vector<std::pair<std::string, Stream>>{
-      {std::string(out_key), jagged_reduce(catalog, op, options)},
-  });
+  return jagged_reduce(catalog, op, options);
 }
 
-Catalog reduce_keywise(const Catalog& catalog,
+Stream reduce_keywise(const Catalog& catalog,
                        std::string_view out_key,
                        const CatalogReduceOptions& options,
                        const std::function<pluss::table::Shelf(const pluss::table::DataFrame&,
@@ -279,29 +293,27 @@ Catalog reduce_keywise(const Catalog& catalog,
                        std::string_view where) {
   PLUSS_CHECK(catalog.defined(), std::string(where) + ": undefined handle");
   PLUSS_CHECK(static_cast<bool>(reducer), std::string(where) + ": reducer is empty");
-  if (catalog.empty()) return Catalog{};
+  if (catalog.empty()) return Stream(pluss::make_series(std::vector<double>{}, {0}));
 
   require_series_streams(catalog, where);
   const auto frame = catalog.tabelize(reduce_tabelize_policy(options));
   const auto reduced = reducer(frame, options);
-  return Catalog(std::vector<std::pair<std::string, Stream>>{
-      {std::string(out_key), Stream::from_shelf(reduced)},
-  });
+  return Stream::from_shelf(reduced);
 }
 
 template <class RecordFn, class KeyFn>
-Catalog reduce_catalog(const Catalog& catalog,
+Stream reduce_catalog(const Catalog& catalog,
                        std::string_view out_key,
                        const CatalogReduceOptions& options,
                        RecordFn&& record_fn,
                        KeyFn&& key_fn,
                        std::string_view where) {
   switch (options.axis) {
-    case ReduceAxis::Record:
+    case Axis::Entry:
       return reduce_recordwise(
           catalog,
-          std::function<Stream(const Stream&)>(std::forward<RecordFn>(record_fn)));
-    case ReduceAxis::Key:
+          std::function<StreamValue(const Stream&)>(std::forward<RecordFn>(record_fn)));
+    case Axis::Key:
       return reduce_keywise(
           catalog,
           out_key,
@@ -316,10 +328,10 @@ Catalog reduce_catalog(const Catalog& catalog,
 } // namespace
 
 #define PLUSS_CATALOG_REDUCE_OVERLOADS(method) \
-  Catalog Catalog::method() const { \
+  Stream Catalog::method() const { \
     return method(CatalogReduceOptions{}); \
   } \
-  Catalog Catalog::method(ReduceAxis axis) const { \
+  Stream Catalog::method(Axis axis) const { \
     return method(with_reduce_axis(CatalogReduceOptions{}, axis)); \
   }
 
@@ -330,7 +342,7 @@ Catalog Catalog::reduce(std::initializer_list<std::string_view> ops, const Catal
 Catalog Catalog::reduce(const std::vector<std::string>& ops, const CatalogReduceOptions& requested) const {
   // Fused reductions are always across keys, whatever `axis` says.
   auto options = requested;
-  options.axis = ReduceAxis::Key;
+  options.axis = Axis::Key;
   PLUSS_CHECK(defined(), "Catalog::reduce: undefined handle");
   PLUSS_CHECK(!ops.empty(), "Catalog::reduce: no reductions requested");
   std::vector<JaggedOp> kinds;
@@ -369,7 +381,7 @@ Catalog Catalog::combine(std::string_view lhs, std::string_view rhs, std::string
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(sum)
-Catalog Catalog::sum(const CatalogReduceOptions& options) const {
+Stream Catalog::sum(const CatalogReduceOptions& options) const {
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "sum", JaggedOp::Sum, options, "Catalog::sum");
   }
@@ -385,7 +397,7 @@ Catalog Catalog::sum(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(mean)
-Catalog Catalog::mean(const CatalogReduceOptions& options) const {
+Stream Catalog::mean(const CatalogReduceOptions& options) const {
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "mean", JaggedOp::Mean, options, "Catalog::mean");
   }
@@ -401,7 +413,7 @@ Catalog Catalog::mean(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(min)
-Catalog Catalog::min(const CatalogReduceOptions& options) const {
+Stream Catalog::min(const CatalogReduceOptions& options) const {
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "min", JaggedOp::Min, options, "Catalog::min");
   }
@@ -417,7 +429,7 @@ Catalog Catalog::min(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(max)
-Catalog Catalog::max(const CatalogReduceOptions& options) const {
+Stream Catalog::max(const CatalogReduceOptions& options) const {
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "max", JaggedOp::Max, options, "Catalog::max");
   }
@@ -433,7 +445,7 @@ Catalog Catalog::max(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(var)
-Catalog Catalog::var(const CatalogReduceOptions& options) const {
+Stream Catalog::var(const CatalogReduceOptions& options) const {
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "var", JaggedOp::Var, options, "Catalog::var");
   }
@@ -454,7 +466,7 @@ Catalog Catalog::var(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(std)
-Catalog Catalog::std(const CatalogReduceOptions& options) const {
+Stream Catalog::std(const CatalogReduceOptions& options) const {
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "std", JaggedOp::Std, options, "Catalog::std");
   }

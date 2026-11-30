@@ -8,12 +8,12 @@
 ## Signature
 
 ```cpp
-Stream Stream::sum() const
+StreamValue Stream::sum() const
 ```
 
 ## What It Does
 
-Returns the sum of a `Series`-kind stream's values, as a one-element `Stream` —
+Returns the sum of a `Series`-kind stream's values, as a `StreamValue` —
 `NULL`-marked rows are excluded from the computation. Delegates to `Shelf::sum()`, so it's
 `Series`-only, same as [`mean()`](mean.md)/[`min()`](min.md)/[`max()`](max.md)/
 [`var()`](var.md)/[`std()`](std.md).
@@ -24,8 +24,7 @@ Returns the sum of a `Series`-kind stream's values, as a one-element `Stream` �
 
 ## Returns
 
-`Stream`
-    A one-element `Series` stream holding the sum.
+`StreamValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `stream()` to access its one-element Stream.
 
 ## Examples
 
@@ -35,14 +34,13 @@ Example 1. Sum a stream with one masked `NULL` row — the `NULL` row is exclude
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.sum();
+std::cout << stream.sum().to_dbl();
 ```
 
 ### Output
 
 ```text
-0  13
-ptype: Series
+13
 ```
 
 `1 + 3 + 4 + 5 = 13` — the masked `2` at index 1 is excluded, not treated as `0`.
@@ -69,9 +67,7 @@ Shelf::sum is only valid for Series payload
 
 - `Series`-only; throws on `Note`/`Timeline`/`TimeIndex` streams — see Example 2.
 - `NULL` rows are excluded from the sum, not treated as `0` — see Example 1.
-- Returns a one-element `Stream`, not a raw scalar — same pattern as every other reduction
-  in this family ([`mean()`](mean.md), [`min()`](min.md), [`max()`](max.md),
-  [`var()`](var.md), [`std()`](std.md), [`ndistinct()`](ndistinct.md)).
+- Returns a `StreamValue`; use `.to_dbl()` for the scalar or `.stream()` for its one-element Stream.
 - The thrown exception's `.what()` appends a native stack trace after the message text
   shown above; examples here show only the leading message for readability.
 

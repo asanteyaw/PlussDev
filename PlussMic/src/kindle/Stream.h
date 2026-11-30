@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <iosfwd>
@@ -244,7 +245,11 @@ public:
   Stream lxor(const Stream& other) const;
   Stream rxor(const Stream& other) const;
   Stream between(double lo, double hi, bool inclusive = false) const;
+  Stream between(double lo, double hi, bool include_left, bool include_right) const;
   Stream between(std::string_view lo, std::string_view hi, bool inclusive = true) const;
+  Stream between(std::string_view lo, std::string_view hi, bool include_left, bool include_right) const;
+  Stream between(const Stream& lo, const Stream& hi, bool inclusive = true) const;
+  Stream between(const Stream& lo, const Stream& hi, bool include_left, bool include_right) const;
   Stream bucketize(pluss::msharp::RangeView::Double bins,
                    pluss::msharp::RangeView::Int labels = {},
                    bool right = true,
@@ -297,6 +302,12 @@ public:
   Stream take(std::span<const std::int64_t> indices) const;
   Stream sample(std::int64_t n) const;
   Stream sample(std::int64_t n, std::uint64_t random_state, bool replace = false) const;
+  template <std::floating_point Float>
+  Stream sample(Float frac) const { return sample_fraction_(static_cast<double>(frac), std::nullopt, false); }
+  template <std::floating_point Float>
+  Stream sample(Float frac, std::uint64_t random_state, bool replace = false) const {
+    return sample_fraction_(static_cast<double>(frac), random_state, replace);
+  }
   Stream shuffle(std::optional<std::uint64_t> random_state = std::nullopt) const;
   Stream append(const Stream& other) const;
   Stream shift(std::int64_t periods = 1) const;
@@ -328,13 +339,15 @@ public:
                        GroupReduce op,
                        bool unbiased = true) const;
   Stream filter(const pluss::Series& bool_mask) const;
+  Stream filter(const pluss::table::Shelf& bool_mask) const;
   Stream dropnull() const;
   Stream ffill(std::int64_t limit = -1) const;
   Stream bfill(std::int64_t limit = -1) const;
   Stream distinct(DistinctOptions options = {}) const;
   Stream freq(FreqOptions options = {}) const;
-  Stream ndistinct(DistinctOptions options = {}) const;
+  StreamValue ndistinct(DistinctOptions options = {}) const;
   Stream map(const std::function<Stream(const Stream&)>& fn) const;
+  Stream map(const std::function<StreamValue(const StreamValue&)>& fn) const;
   Stream flow(const std::function<Stream(const Stream&)>& fn) const;
   Stream fold(const std::function<Stream(const Stream&)>& fn,
               pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
@@ -346,9 +359,9 @@ public:
   Stream put(const pluss::table::Shelf& bool_mask, std::string_view value) const;
   Stream put(const pluss::table::Shelf& bool_mask, pluss::null_t value) const;
   Stream describe(bool render = false) const;
-  pluss::table::DataFrame extract(std::string_view pattern,
+  Catalog extract(std::string_view pattern,
       pluss::msharp::RangeView::Of<std::string_view> names = {}) const;
-  Catalog framerize(std::string_view name = {}) const;
+  Catalog catify(std::string_view name = {}) const;
   std::string info_string() const;
   void info() const;
   void info(std::ostream& os) const;
@@ -381,14 +394,14 @@ public:
   StreamPlotAccessor plot() const;
   StreamPlotAccessor plot(const pluss::table::DataFramePlotOptions& options) const;
 
-  // Reductions return scalar Stream (Series payload with numel == 1).
-  Stream sum() const;
-  Stream prod() const;
-  Stream count(bool count_true = true) const;
-  Stream any(bool skipnull = true) const;
-  Stream all(bool skipnull = true) const;
-  Stream mean() const;
-  Stream median() const;
+  // Reductions return StreamValue (backed by a scalar Stream payload).
+  StreamValue sum() const;
+  StreamValue prod() const;
+  StreamValue count(bool count_true = true) const;
+  StreamValue any(bool skipnull = true) const;
+  StreamValue all(bool skipnull = true) const;
+  StreamValue mean() const;
+  StreamValue median() const;
   Stream percentiles(pluss::msharp::RangeView::Double points = {0.25, 0.5, 0.75},
                      std::int64_t min_count = 1) const;
   Stream mode(bool drop_nulls = true) const;
@@ -398,23 +411,25 @@ public:
               bool percentage = false) const;
   Stream duplicated(bool keep_first = true, bool keep_last = false) const;
   Stream repeated() const;
-  Stream min() const;
-  Stream max() const;
-  Stream csmin() const;
-  Stream csmax() const;
-  Stream var(bool unbiased = true) const;
-  Stream std(bool unbiased = true) const;
-  Stream se(pluss::table::ErrorTarget target = pluss::table::ErrorTarget::Mean,
+  StreamValue min() const;
+  StreamValue max() const;
+  StreamValue csmin() const;
+  StreamValue csmax() const;
+  StreamValue var(bool unbiased = true) const;
+  StreamValue var(const pluss::table::StatisticOptions& options) const;
+  StreamValue std(bool unbiased = true) const;
+  StreamValue std(const pluss::table::StatisticOptions& options) const;
+  StreamValue se(pluss::table::ErrorTarget target = pluss::table::ErrorTarget::Mean,
             const pluss::table::StatisticOptions& options = {}) const;
-  Stream skew(std::int64_t min_count = 3) const;
-  Stream kurtosis(std::int64_t min_count = 4) const;
+  StreamValue skew(std::int64_t min_count = 3) const;
+  StreamValue kurtosis(std::int64_t min_count = 4) const;
   double corr(const Stream& other,
               pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson) const;
-  Stream corr_with(const Stream& other,
+  StreamValue corr_with(const Stream& other,
                    pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
                    std::int64_t min_count = 1) const;
-  Stream covar(const Stream& other, const pluss::table::StatisticOptions& options = {}) const;
-  Stream matmul(const Stream& other) const;
+  StreamValue covar(const Stream& other, const pluss::table::StatisticOptions& options = {}) const;
+  StreamValue matmul(const Stream& other) const;
 
   const pluss::Series& as_series() const;
   const pluss::Note& as_note() const;
@@ -439,6 +454,7 @@ private:
   Stream& with_mask_(const pluss::Series& mask);
   Stream clear_mask() const;
   Stream& clear_mask_();
+  Stream sample_fraction_(double frac, std::optional<std::uint64_t> random_state, bool replace) const;
   detail::StreamImpl& mut_impl_();
   const detail::StreamImpl& impl_ref_() const;
 
@@ -458,21 +474,21 @@ private:
 class StreamGrouped {
 public:
   explicit StreamGrouped(pluss::table::ShelfGrouped grouped);
-  pluss::table::DataFrame agg(pluss::msharp::RangeView::Of<pluss::table::ShelfGroupSpec> specs) const;
-  pluss::table::DataFrame agg(std::initializer_list<pluss::table::ShelfGroupSpec> specs) const;
+  Catalog agg(pluss::msharp::RangeView::Of<pluss::table::ShelfGroupSpec> specs) const;
+  Catalog agg(std::initializer_list<pluss::table::ShelfGroupSpec> specs) const;
   Stream transform(pluss::table::GroupOp op) const;
   Stream filter(const pluss::Series& keep) const;
   Stream filter(const pluss::table::Shelf& keep) const;
-  pluss::table::DataFrame count() const;
-  pluss::table::DataFrame ndistinct() const;
-  pluss::table::DataFrame sum() const;
-  pluss::table::DataFrame mean() const;
-  pluss::table::DataFrame median() const;
-  pluss::table::DataFrame min() const;
-  pluss::table::DataFrame max() const;
-  pluss::table::DataFrame std() const;
-  pluss::table::DataFrame var() const;
-  pluss::table::DataFrame mode() const;
+  Catalog count() const;
+  Catalog ndistinct() const;
+  Catalog sum() const;
+  Catalog mean() const;
+  Catalog median() const;
+  Catalog min() const;
+  Catalog max() const;
+  Catalog std() const;
+  Catalog var() const;
+  Catalog mode() const;
 private:
   pluss::table::ShelfGrouped grouped_;
 };
@@ -538,15 +554,15 @@ public:
                const pluss::table::TextOptions& options) const;
   Stream matches(std::string_view pattern, bool full = false) const;
   Stream fullmatch(std::string_view pattern) const;
-  pluss::table::DataFrame findall(std::string_view pattern) const;
-  pluss::table::DataFrame findall(std::string_view pattern,
+  Catalog findall(std::string_view pattern) const;
+  Catalog findall(std::string_view pattern,
                                   const pluss::table::TextOptions& options) const;
-  pluss::table::DataFrame split(std::string_view delimiter,
+  Catalog split(std::string_view delimiter,
                                 std::int64_t limit = -1,
                                 std::string prefix = "part") const;
-  pluss::table::DataFrame split(std::string_view pattern,
+  Catalog split(std::string_view pattern,
                                 const pluss::table::TextOptions& options) const;
-  pluss::table::DataFrame partition(std::string_view separator,
+  Catalog partition(std::string_view separator,
                                     std::string prefix = "part") const;
   Stream pad(std::int64_t width,
              pluss::table::TextAlign align = pluss::table::TextAlign::Left,
@@ -556,7 +572,7 @@ public:
                std::int64_t step = 1) const;
   Stream normalize(pluss::table::UnicodeForm form = pluss::table::UnicodeForm::NFC) const;
   Stream encode(std::string_view encoding = "base64") const;
-  pluss::table::DataFrame indicate(std::string_view delimiter = "|",
+  Catalog indicate(std::string_view delimiter = "|",
                                    std::string prefix = "") const;
   Stream replace(std::string_view from, std::string_view to) const;
   Stream replace(std::string_view from,
@@ -661,10 +677,10 @@ public:
                   pluss::table::TsAlignMode mode,
                   pluss::subsp::stats::ts::GapFillMode fill_mode,
                   std::optional<double> constant = std::nullopt) const;
-  pluss::table::DataFrame lag_block(pluss::msharp::RangeView::Int lags) const;
-  pluss::table::DataFrame rolling_block(pluss::msharp::RangeView::Int windows,
+  Catalog lag_block(pluss::msharp::RangeView::Int lags) const;
+  Catalog rolling_block(pluss::msharp::RangeView::Int windows,
                                         const pluss::table::TsRollingBlockOptions& options = {}) const;
-  pluss::table::DataFrame calendar(const Stream& axis) const;
+  Catalog calendar(const Stream& axis) const;
   Stream sort(const Stream& axis,
               bool ascending = true,
               bool nulls_last = true) const;

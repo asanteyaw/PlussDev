@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "common/ObservationState.h"
+#include "common/Policy.h"
 
 namespace pluss::kindle {
 
@@ -29,79 +30,14 @@ class Catalog;
 struct TabelizePolicy;
 struct CatalogReduceOptions;
 
-// What kind of operation is asking. Each class has its own sensible default.
-enum class OpClass : std::uint8_t {
-  Reduce = 0,       // sum/mean/min/max/var/std across streams: reduce what is present
-  Elementwise = 1,  // a + b between streams: an absent operand makes the value unknown
-  Relational = 2,   // join/merge/pull/traverse: keep every record, report what lacks a partner
-  Pairwise = 3,     // corr/cov: complete pairs only
-  Plot = 4,         // draw what exists
-  Rectangular = 5,  // tabelize/DataFrame/SQL/wide export: must be rectangular, so pad, never trim
-  Persist = 6,      // storage: lossless
-};
-
-// Which indices exist in a result.
-enum class RaggedDomain : std::uint8_t {
-  Longest = 0,   // every index up to the longest stream
-  Shortest = 1,  // only indices every stream has (lossy: the layout counts what is cut)
-  Exact = 2,     // streams must have equal length, otherwise an error
-  Anchor = 3,    // follow one named stream's extent (RaggedPolicy::anchor_stream)
-};
-
-// What "the same index" means across streams.
-enum class RaggedAlignment : std::uint8_t {
-  Head = 0,   // first records line up
-  Tail = 1,   // last records line up
-  Label = 2,  // records line up by their stream labels
-};
-
-// What an absent record does to the operation.
-enum class RaggedAbsent : std::uint8_t {
-  Skip = 0,          // contributes nothing (reductions)
-  Null = 1,          // the result there is unknown
-  Fill = 2,          // use RaggedPolicy::fill
-  ForwardFill = 3,   // repeat the previous record
-  BackwardFill = 4,  // use the next record
-  Error = 5,         // absence is an error
-};
-
-// What an in-range null does.
-enum class RaggedNulls : std::uint8_t {
-  Skip = 0,       // ignored like an absent record
-  Propagate = 1,  // the result at that index is null
-};
-
-// For results that need not be rectangular.
-enum class RaggedMaterialize : std::uint8_t {
-  Preserve = 0,  // stay ragged: only trailing absence is trimmed
-  Pad = 1,       // one entry per index, nulls (or the fill) where there is no record
-};
-
-enum class RaggedLoss : std::uint8_t {
-  Report = 0,  // losses are counted and reported, the operation proceeds
-  Error = 1,   // any loss (records dropped, trimmed or discarded) is an error
-};
-
-struct RaggedPolicy {
-  RaggedDomain domain{RaggedDomain::Longest};
-  RaggedAlignment alignment{RaggedAlignment::Head};
-  RaggedAbsent absent{RaggedAbsent::Skip};
-  RaggedNulls nulls{RaggedNulls::Skip};
-  RaggedMaterialize materialize{RaggedMaterialize::Preserve};
-  RaggedLoss loss{RaggedLoss::Report};
-  std::int64_t min_support{1};            // fewest contributing streams for a value to exist
-  std::optional<double> fill{};           // value used when absent == Fill
-  std::optional<std::string> anchor_stream{};  // stream followed when domain == Anchor
-
-  // The documented default for an operation class.
-  static RaggedPolicy defaults(OpClass op);
-
-  // Throws when the combination is contradictory (Fill without a value, a
-  // missing anchor stream, min_support < 1, ...).
-  void validate(std::string_view where) const;
-
-  bool operator==(const RaggedPolicy& other) const = default;
-};
+using OpClass = pluss::mic::Policy::Operation;
+using RaggedDomain = pluss::mic::Policy::Domain;
+using RaggedAlignment = pluss::mic::Policy::Matching;
+using RaggedAbsent = pluss::mic::Policy::Absent;
+using RaggedNulls = pluss::mic::Policy::Nulls;
+using RaggedMaterialize = pluss::mic::Policy::Materialize;
+using RaggedLoss = pluss::mic::Policy::Loss;
+using RaggedPolicy = pluss::mic::Policy::Ragged;
 
 // How a catalog's streams sit in one shared index space under a policy.
 // Index space: [0, longest). Head alignment starts every stream at 0; Tail

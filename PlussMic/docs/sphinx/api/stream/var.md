@@ -8,13 +8,13 @@
 ## Signature
 
 ```cpp
-Stream Stream::var(bool unbiased = true) const
+StreamValue Stream::var(bool unbiased = true) const
 ```
 
 ## What It Does
 
-Returns the variance of a `Series`-kind stream's non-`NULL` values, as a one-element
-`Stream`. `unbiased` (default `true`) selects Bessel's correction — dividing the sum of
+Returns the variance of a `Series`-kind stream's non-`NULL` values as a
+`StreamValue`. `unbiased` (default `true`) selects Bessel's correction — dividing the sum of
 squared deviations by `n - 1` instead of `n`. Delegates to `Shelf::var()`, so it's
 `Series`-only, same as [`sum()`](sum.md)/[`mean()`](mean.md)/[`min()`](min.md)/
 [`max()`](max.md)/[`std()`](std.md).
@@ -28,8 +28,7 @@ squared deviations by `n - 1` instead of `n`. Delegates to `Shelf::var()`, so it
 
 ## Returns
 
-`Stream`
-    A one-element `Series` stream holding the variance.
+`StreamValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `stream()` to access its one-element Stream.
 
 ## Examples
 
@@ -39,14 +38,13 @@ Example 1. Default (`unbiased=true`) divides by `n - 1`.
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.var();
+std::cout << stream.var().to_dbl();
 ```
 
 ### Output
 
 ```text
-0  2.91666666667
-ptype: Series
+2.91666666667
 ```
 
 Example 2. `unbiased=false` divides by `n` instead, giving a smaller value.
@@ -55,14 +53,13 @@ Example 2. `unbiased=false` divides by `n` instead, giving a smaller value.
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.var(false);
+std::cout << stream.var(false).to_dbl();
 ```
 
 ### Output
 
 ```text
-0  2.1875
-ptype: Series
+2.1875
 ```
 
 ## Notes

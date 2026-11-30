@@ -8,15 +8,15 @@
 ## Signatures
 
 ```cpp
-Catalog Catalog::std() const
-Catalog Catalog::std(pluss::kindle::ReduceAxis axis) const
-Catalog Catalog::std(const pluss::kindle::CatalogReduceOptions& options) const
+Stream Catalog::std() const
+Stream Catalog::std(pluss::kindle::Axis axis) const
+Stream Catalog::std(const pluss::kindle::CatalogReduceOptions& options) const
 ```
 
 ## What It Does
 
-Computes standard deviation either per stream (`ReduceAxis::Record`) or across the
-selected numeric keys row-by-row (`ReduceAxis::Key`).
+Returns a Stream of standard deviations, either one result per key (`Axis::Entry`)
+or one result per aligned entry across the selected numeric keys (`Axis::Key`).
 
 ## Options
 

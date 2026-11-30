@@ -17,6 +17,7 @@ public:
 
   std::int64_t size() const noexcept { return size_; }
   bool implicit() const noexcept { return !gathered_; }
+  bool identity_for(std::int64_t source_size) const noexcept;
   ObservationLocation locate(std::int64_t output_row) const noexcept;
 
 private:

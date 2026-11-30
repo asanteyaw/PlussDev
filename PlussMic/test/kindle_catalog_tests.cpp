@@ -25,7 +25,7 @@ namespace {
 
 using pluss::kindle::Catalog;
 using pluss::kindle::CatalogReduceOptions;
-using pluss::kindle::ReduceAxis;
+using pluss::kindle::Axis;
 using pluss::kindle::Stream;
 using pluss::kindle::StreamKind;
 using pluss::table::DataFrame;
@@ -101,6 +101,10 @@ double scalar_stream_to_double(const Stream& s) {
   const auto values = s.as_series().to(pluss::codem::ScalarType::Float64).host<double>();
   expect(values.size() == 1, "scalar stream must contain one value");
   return values[0];
+}
+
+double scalar_stream_to_double(const pluss::kindle::StreamValue& s) {
+  return s.to_dbl();
 }
 
 DataFrame make_base_frame() {
@@ -254,10 +258,10 @@ void test_stream_methods() {
   expect(metric.cumsum(false).nnull() == 4,
          "Stream::cumsum(false) should null all positions after the first null");
   const Stream bool_stream(bool_mask({true, false, true}));
-  expect(bool_stream.count().value().to_int() == 2 &&
-             bool_stream.count(false).value().to_int() == 1 &&
-             bool_stream.any().value().to_int() == 1 &&
-             bool_stream.all().value().to_int() == 0,
+  expect(bool_stream.count().to_int() == 2 &&
+             bool_stream.count(false).to_int() == 1 &&
+             bool_stream.any().to_int() == 1 &&
+             bool_stream.all().to_int() == 0,
          "Stream Bool reductions should follow Shelf");
   expect(filled.rank().size() == filled.size() &&
              filled.duplicated().size() == filled.size(),
@@ -266,19 +270,19 @@ void test_stream_methods() {
              metric.cumsum().to_shelf().as_series().host<double>(),
          "Stream::scan should delegate cumulative statistics and preserve row positions");
   expect(filled.percentiles().size() == 3 &&
-             filled.csmin().value().to_str() == filled.to_shelf().csmin().to_str() &&
-             filled.csmax().value().to_str() == filled.to_shelf().csmax().to_str(),
+             filled.csmin().to_str() == filled.to_shelf().csmin().to_str() &&
+             filled.csmax().to_str() == filled.to_shelf().csmax().to_str(),
          "Stream summary methods should match Shelf shapes and extreme case labels");
-  expect(std::isfinite(filled.se().value().to_dbl()) &&
-             std::isfinite(filled.skew().value().to_dbl()) &&
-             std::isfinite(filled.kurtosis().value().to_dbl()),
+  expect(std::isfinite(filled.se().to_dbl()) &&
+             std::isfinite(filled.skew().to_dbl()) &&
+             std::isfinite(filled.kurtosis().to_dbl()),
          "Stream statistical reductions should expose finite scalar results");
 
   const auto mean = filled.mean();
   expect(std::fabs(scalar_stream_to_double(mean) - 16.0) < 1e-9, "stream mean mismatch");
-  expect(std::fabs(mean.value().to_dbl() - 16.0) < 1e-9,
+  expect(std::fabs(mean.to_dbl() - 16.0) < 1e-9,
          "StreamValue should extract a reduced numeric scalar");
-  expect(mean.value().kind() == StreamKind::Series, "StreamValue kind mismatch");
+  expect(mean.stream().kind() == StreamKind::Series, "StreamValue kind mismatch");
   expect_pluss_error([&]() { (void)filled.value().to_dbl(); },
                "StreamValue should reject scalar extraction from multiple values");
   const auto null_scalar = Stream(pluss::make_series({7.0}), bool_mask({false}));
@@ -460,9 +464,9 @@ void test_catalog_plot_accessor() {
     (void)fig;
   }, "Catalog::plot().bar(shared x, PadScalar) should pad ragged y values against the x anchor");
 
-  const auto reduced = paired.keys({"x", "y"}).sum(pluss::kindle::ReduceAxis::Key);
-  expect(reduced.nkeys() == 1 && reduced.has("sum"),
-         "Catalog::sum(ReduceAxis::Key) should behave like cross-key reduction");
+  const auto reduced = paired.keys({"x", "y"}).sum(pluss::kindle::Axis::Key);
+  expect(reduced.size() == 4 && reduced.kind() == StreamKind::Series,
+         "Catalog::sum(Axis::Key) should behave like cross-key reduction");
 }
 
 void test_catalog_plot_feature_selection() {
@@ -751,21 +755,18 @@ void test_catalog_reductions() {
   auto base = make_base_catalog().keys({"id", "metric"}).astype(pluss::codem::ScalarType::Float64);
 
   const auto record_sum = base.sum();
-  expect(record_sum.nkeys() == 2, "Catalog::sum() should keep one scalar stream per key");
-  expect(std::fabs(scalar_stream_to_double(record_sum.keys("id")) - 15.0) < 1e-9,
-         "Catalog::sum() id mismatch");
-  expect(std::fabs(scalar_stream_to_double(record_sum.keys("metric")) - 80.0) < 1e-9,
-         "Catalog::sum() metric mismatch");
+  expect(record_sum.size() == 2 && record_sum.has_label(),
+         "Catalog::sum() should return one labeled value per key");
+  expect(record_sum.as_series().host<double>() == std::vector<double>({15.0, 80.0}),
+         "Catalog::sum() key values mismatch");
 
-  const auto key_sum = base.sum(ReduceAxis::Key);
-  expect(key_sum.nkeys() == 1 && key_sum.has("sum"),
-         "Catalog::sum(Key) should return a single reduced stream");
-  expect(key_sum.keys("sum").as_series().host<double>() ==
+  const auto key_sum = base.sum(Axis::Key);
+  expect(key_sum.as_series().host<double>() ==
              std::vector<double>({13.0, 1.0, 32.0, 45.0, 4.0}),
          "Catalog::sum(Key) should reduce across selected keys row-wise");
 
   const auto pop_var = base.var(CatalogReduceOptions{.unbiased = false});
-  expect(std::fabs(scalar_stream_to_double(pop_var.keys("id")) - 2.0) < 1e-9,
+  expect(std::fabs(pop_var.as_series().host<double>()[0] - 2.0) < 1e-9,
          "Catalog::var(population) mismatch");
 
   const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
@@ -773,23 +774,23 @@ void test_catalog_reductions() {
       {"right", Stream(pluss::make_series(std::vector<double>{10.0, 20.0, 30.0}, {3}))},
   });
 
-  const auto inner = ragged.sum(CatalogReduceOptions{.axis = ReduceAxis::Key, .align = pluss::kindle::Align::Inner});
-  expect(inner.keys("sum").as_series().host<double>() == std::vector<double>({11.0, 22.0, 33.0}),
+  const auto inner = ragged.sum(CatalogReduceOptions{.axis = Axis::Key, .align = pluss::kindle::Align::Inner});
+  expect(inner.as_series().host<double>() == std::vector<double>({11.0, 22.0, 33.0}),
          "Catalog::sum(Key, Inner) should trim to common length");
 
-  const auto outer = ragged.sum(CatalogReduceOptions{.axis = ReduceAxis::Key, .align = pluss::kindle::Align::Outer});
-  expect(outer.keys("sum").as_series().host<double>() == std::vector<double>({11.0, 22.0, 33.0, 4.0, 5.0}),
+  const auto outer = ragged.sum(CatalogReduceOptions{.axis = Axis::Key, .align = pluss::kindle::Align::Outer});
+  expect(outer.as_series().host<double>() == std::vector<double>({11.0, 22.0, 33.0, 4.0, 5.0}),
          "Catalog::sum(Key, Outer) should preserve the longest stream and ignore missing values by default");
 
   expect_throw(
       [&]() {
-        (void)ragged.sum(CatalogReduceOptions{.axis = ReduceAxis::Key, .align = pluss::kindle::Align::Strict});
+        (void)ragged.sum(CatalogReduceOptions{.axis = Axis::Key, .align = pluss::kindle::Align::Strict});
       },
       "Catalog::sum(Key, Strict) should reject unequal lengths");
 
   expect_throw(
       [&]() {
-        (void)make_base_catalog().keys({"id", "city"}).sum(ReduceAxis::Key);
+        (void)make_base_catalog().keys({"id", "city"}).sum(Axis::Key);
       },
       "Catalog::sum(Key) should reject non-Series streams");
 }
@@ -908,7 +909,7 @@ Catalog jagged_catalog_nan_as_null(const std::vector<std::vector<double>>& cols)
   return Catalog(std::move(streams));
 }
 
-Catalog reduce_by_name(const Catalog& c, const std::string& op, const CatalogReduceOptions& o) {
+Stream reduce_by_name(const Catalog& c, const std::string& op, const CatalogReduceOptions& o) {
   if (op == "sum") return c.sum(o);
   if (op == "mean") return c.mean(o);
   if (op == "min") return c.min(o);
@@ -926,27 +927,27 @@ void test_catalog_jagged_reductions() {
   };
   const auto ragged = jagged_catalog(cols);
   CatalogReduceOptions by_key;
-  by_key.axis = ReduceAxis::Key;
+  by_key.axis = Axis::Key;
 
   // Default: position i reduces over the streams that reach it.
-  expect(near_all(stream_values(ragged.sum(ReduceAxis::Key).keys("sum")), {8.5, 5.9, 5.3, 2.2, 6.8, 0.01}),
+  expect(near_all(stream_values(ragged.sum(Axis::Key)), {8.5, 5.9, 5.3, 2.2, 6.8, 0.01}),
          "sum over a ragged catalog should reduce only the streams present at each position");
-  expect(near_all(stream_values(ragged.mean(ReduceAxis::Key).keys("mean")),
+  expect(near_all(stream_values(ragged.mean(Axis::Key)),
                   {8.5 / 3, 5.9 / 3, 5.3 / 3, 1.1, 3.4, 0.01}),
          "mean should divide by the number of streams present, not the number of streams");
-  expect(near_all(stream_values(ragged.min(ReduceAxis::Key).keys("min")), {2.3, 0.3, 0.9, 0.1, 3.1, 0.01}),
+  expect(near_all(stream_values(ragged.min(Axis::Key)), {2.3, 0.3, 0.9, 0.1, 3.1, 0.01}),
          "min should ignore ended streams");
-  expect(near_all(stream_values(ragged.max(ReduceAxis::Key).keys("max")), {3.6, 4.3, 2.5, 2.1, 3.7, 0.01}),
+  expect(near_all(stream_values(ragged.max(Axis::Key)), {3.6, 4.3, 2.5, 2.1, 3.7, 0.01}),
          "max should ignore ended streams");
-  const auto var = ragged.var(ReduceAxis::Key).keys("var");
+  const auto var = ragged.var(Axis::Key);
   expect(std::fabs(stream_values(var)[3] - 2.0) < 1e-12, "unbiased variance of {2.1, 0.1} is 2");
   expect(!stream_valid(var)[5], "variance at a position with one contributor is undefined (null)");
   expect(stream_valid(var)[0] && stream_valid(var)[4], "variance is defined where two or more streams contribute");
-  expect(std::fabs(stream_values(ragged.std(ReduceAxis::Key).keys("std"))[3] - std::sqrt(2.0)) < 1e-12,
+  expect(std::fabs(stream_values(ragged.std(Axis::Key))[3] - std::sqrt(2.0)) < 1e-12,
          "std is the square root of the variance");
   CatalogReduceOptions biased = by_key;
   biased.unbiased = false;
-  expect(stream_valid(ragged.var(biased).keys("var"))[5] && stream_values(ragged.var(biased).keys("var"))[5] == 0.0,
+  expect(stream_valid(ragged.var(biased))[5] && stream_values(ragged.var(biased))[5] == 0.0,
          "population variance of a single value is 0");
 
   // The padded alignment options are still available explicitly.
@@ -955,34 +956,34 @@ void test_catalog_jagged_reductions() {
   expect_throw([&] { (void)ragged.sum(strict); }, "Align::Strict should still reject ragged input");
   CatalogReduceOptions inner = by_key;
   inner.align = pluss::kindle::Align::Inner;
-  expect(near_all(stream_values(ragged.sum(inner).keys("sum")), {8.5, 5.9, 5.3}), "Align::Inner trims to the shortest stream");
+  expect(near_all(stream_values(ragged.sum(inner)), {8.5, 5.9, 5.3}), "Align::Inner trims to the shortest stream");
 
   // Nulls inside a stream are skipped like missing positions; skipnull=false lets them poison the position.
   const auto with_null = Catalog(std::vector<std::pair<std::string, Stream>>{
       {"s0", with_nulls_stream({1.0, 99.0, 3.0}, {true, false, true})}, {"s1", dstream({10.0, 20.0})}});
-  expect(near_all(stream_values(with_null.sum(ReduceAxis::Key).keys("sum")), {11.0, 20.0, 3.0}),
+  expect(near_all(stream_values(with_null.sum(Axis::Key)), {11.0, 20.0, 3.0}),
          "a null is skipped like an absent value");
   CatalogReduceOptions keep_null = by_key;
   keep_null.skipnull = false;
-  const auto poisoned = with_null.sum(keep_null).keys("sum");
+  const auto poisoned = with_null.sum(keep_null);
   expect(stream_valid(poisoned)[0] && !stream_valid(poisoned)[1] && stream_valid(poisoned)[2],
          "skipnull=false should null only the position that contains a null");
 
   // NaN is a value, not a missing cell: it is not skipped, and it propagates through the position it sits in.
   const auto with_nan = jagged_catalog({{1.0, std::nan(""), 3.0}, {10.0, 20.0}});
-  const auto nan_sum = with_nan.sum(ReduceAxis::Key).keys("sum");
+  const auto nan_sum = with_nan.sum(Axis::Key);
   expect(stream_valid(nan_sum) == std::vector<bool>({true, true, true}), "a NaN position is still a valid (non-null) position");
   expect(stream_values(nan_sum)[0] == 11.0 && std::isnan(stream_values(nan_sum)[1]) && stream_values(nan_sum)[2] == 3.0,
          "a NaN is not skipped: it propagates through its own position only");
 
   // Equal-length catalogs behave exactly as before.
   const auto even = jagged_catalog({{1.0, 2.0}, {3.0, 4.0}});
-  expect(near_all(stream_values(even.sum(ReduceAxis::Key).keys("sum")), {4.0, 6.0}), "equal lengths reduce as before");
+  expect(near_all(stream_values(even.sum(Axis::Key)), {4.0, 6.0}), "equal lengths reduce as before");
 
   // ended = Null: a finished stream makes the result unknown from there on.
   CatalogReduceOptions ended_null = by_key;
   ended_null.ended = pluss::kindle::RaggedEnd::Null;
-  const auto nulled = ragged.sum(ended_null).keys("sum");
+  const auto nulled = ragged.sum(ended_null);
   expect(stream_values(nulled).size() == 6, "ended=Null keeps the length of the longest stream");
   expect(stream_valid(nulled) == std::vector<bool>({true, true, true, false, false, false}),
          "ended=Null nulls every position after the shortest stream ends");
@@ -993,26 +994,26 @@ void test_catalog_jagged_reductions() {
   // min_streams: require N contributing streams.
   CatalogReduceOptions two = by_key;
   two.min_streams = 2;
-  expect(stream_valid(ragged.sum(two).keys("sum")) == std::vector<bool>({true, true, true, true, true, false}),
+  expect(stream_valid(ragged.sum(two)) == std::vector<bool>({true, true, true, true, true, false}),
          "min_streams=2 nulls the position only one stream reaches");
   CatalogReduceOptions all = by_key;
   all.min_streams = 3;
-  expect(stream_valid(ragged.sum(all).keys("sum")) == std::vector<bool>({true, true, true, false, false, false}),
+  expect(stream_valid(ragged.sum(all)) == std::vector<bool>({true, true, true, false, false, false}),
          "min_streams equal to the stream count matches ended=Null for null-free data");
 
   // anchor = Tail: line the last values up instead of the first.
   const auto pair = jagged_catalog({{1.0, 2.0, 3.0}, {10.0, 20.0}});
   CatalogReduceOptions tail = by_key;
   tail.anchor = pluss::kindle::RaggedAnchor::Tail;
-  expect(near_all(stream_values(pair.sum(tail).keys("sum")), {1.0, 12.0, 23.0}), "anchor=Tail aligns the ends");
-  expect(near_all(stream_values(pair.sum(by_key).keys("sum")), {11.0, 22.0, 3.0}), "anchor=Head aligns the starts");
+  expect(near_all(stream_values(pair.sum(tail)), {1.0, 12.0, 23.0}), "anchor=Tail aligns the ends");
+  expect(near_all(stream_values(pair.sum(by_key)), {11.0, 22.0, 3.0}), "anchor=Head aligns the starts");
 
   // The flags only apply to the jagged path; elsewhere they are an error, never ignored.
   // Inner runs natively too, so the flags are valid with it: inside the shared
   // window every stream is present, and ended=Null changes nothing.
   CatalogReduceOptions inner_null = ended_null;
   inner_null.align = pluss::kindle::Align::Inner;
-  const auto inner_nulled = ragged.sum(inner_null).keys("sum");
+  const auto inner_nulled = ragged.sum(inner_null);
   expect(near_all(stream_values(inner_nulled), {8.5, 5.9, 5.3}) &&
              stream_valid(inner_nulled) == std::vector<bool>({true, true, true}),
          "ended=Null with Align::Inner is valid and finds no absent records inside the window");
@@ -1050,7 +1051,7 @@ void test_catalog_jagged_reductions() {
         o.min_streams = 1 + static_cast<std::int64_t>(rng() % 3);
         const bool inner = (rng() % 3) == 0;
         o.align = inner ? pluss::kindle::Align::Inner : pluss::kindle::Align::Outer;
-        const auto got = reduce_by_name(catalog, op, o).keys(op);
+        const auto got = reduce_by_name(catalog, op, o);
         const auto want = naive_jagged(random_cols, op, skipnull, true, o.ended == pluss::kindle::RaggedEnd::Null,
                                        o.anchor == pluss::kindle::RaggedAnchor::Tail, o.min_streams, inner);
         expect(near_all(stream_values(got), want.value, 1e-9) && stream_valid(got) == want.valid,
@@ -1065,7 +1066,7 @@ void test_catalog_jagged_reductions() {
   }
   const auto big_catalog = jagged_catalog(big);
   for (const auto& op : ops) {
-    const auto got = reduce_by_name(big_catalog, op, by_key).keys(op);
+    const auto got = reduce_by_name(big_catalog, op, by_key);
     const auto want = naive_jagged(big, op, true, true);
     expect(near_all(stream_values(got), want.value, 1e-9) && stream_valid(got) == want.valid,
            "parallel jagged " + op + " should match the reference implementation");
@@ -1212,14 +1213,14 @@ void test_ragged_policy_and_layout() {
 
   // Reductions use the layout: Inner with tail alignment reduces the aligned tails.
   CatalogReduceOptions tails;
-  tails.axis = ReduceAxis::Key;
+  tails.axis = Axis::Key;
   tails.align = Align::Inner;
   tails.anchor = RaggedAnchor::Tail;
-  expect(near_all(stream_values(catalog.sum(tails).keys("sum")), {4.3, 6.5, 6.21}),
+  expect(near_all(stream_values(catalog.sum(tails)), {4.3, 6.5, 6.21}),
          "Inner + Tail sums the last three records of each stream");
   CatalogReduceOptions heads = tails;
   heads.anchor = RaggedAnchor::Head;
-  expect(near_all(stream_values(catalog.sum(heads).keys("sum")), {8.5, 5.9, 5.3}), "Inner + Head sums the first three records");
+  expect(near_all(stream_values(catalog.sum(heads)), {8.5, 5.9, 5.3}), "Inner + Head sums the first three records");
 }
 
 void test_observation_domains() {
@@ -1263,6 +1264,12 @@ void test_observation_domains() {
              gathered.locate(1).state == ObservationState::Absent &&
              gathered.locate(2).physical_position == 0,
          "label alignment uses an explicit gather with absence distinct from null");
+  const auto identity = AlignmentMap::gather({0, 1, 2});
+  expect(identity.implicit() && identity.identity_for(3) && !identity.identity_for(2) &&
+             identity.locate(2).physical_position == 2,
+         "identity label alignment retains an implicit no-copy mapping");
+  expect(!positional.identity_for(3) && !gathered.identity_for(3),
+         "sparse and reordered mappings cannot use the identity fast path");
   expect_pluss_error([&] { (void)AlignmentMap::gather({0, -2}); },
                      "invalid gather position raises pluss::Error");
 
@@ -1276,6 +1283,14 @@ void test_observation_domains() {
              frame.features("long").as_series().host<double>() ==
                  std::vector<double>({1.0, 2.0, 3.0}),
          "Catalog positional alignment preserves both stored null and padded absence");
+
+  constexpr std::uint64_t precise = (std::uint64_t{1} << 53) + 17;
+  const Catalog exact(std::vector<std::pair<std::string, Stream>>{
+      {"wide", Stream(pluss::make_series(std::vector<std::uint64_t>{precise, precise + 1}, {2}))},
+  });
+  expect(exact.tabelize().features("wide").as_series().host<std::uint64_t>() ==
+             std::vector<std::uint64_t>({precise, precise + 1}),
+         "rectangular interop preserves wide integers without text conversion");
 }
 
 void test_catalog_join_policy() {
@@ -1580,6 +1595,24 @@ void test_catalog_label_alignment() {
   expect(note_values(outer.labels().values().cast().note().as_note())
              == std::vector<std::string>({"A", "B", "C", "D"}),
          "Catalog::tabelize(label, outer) should keep anchor labels then append new labels");
+  const auto right_values = outer.features("right").as_series().host<double>();
+  expect(right_values[0] == 10.0 && right_values[2] == 30.0 && right_values[3] == 40.0,
+         "Catalog::tabelize(label, outer) should gather present numeric values without text conversion");
+  expect(pluss::table::detail::validity_mask(outer.features("right"))->host<bool>() ==
+             std::vector<bool>({true, false, true, true}),
+         "Catalog::tabelize(label, outer) should mask absent entries");
+
+  constexpr std::uint64_t precise = (std::uint64_t{1} << 53) + 17;
+  const auto wide_label = pluss::table::Shelf(pluss::make_note({"B", "A"}));
+  const Catalog exact_labeled(std::vector<std::pair<std::string, Stream>>{
+      {"anchor", labeled_series({1.0, 2.0}, {"A", "B"})},
+      {"wide", Stream(pluss::make_series(std::vector<std::uint64_t>{precise, precise + 1}, {2}),
+                      std::nullopt, wide_label)},
+  });
+  policy.align = pluss::kindle::Align::Inner;
+  expect(exact_labeled.tabelize(policy).features("wide").as_series().host<std::uint64_t>() ==
+             std::vector<std::uint64_t>({precise + 1, precise}),
+         "Catalog::tabelize(label, inner) should preserve wide integers when reordering");
 
   policy.align = pluss::kindle::Align::Strict;
   expect_throw([&]() { (void)labeled.tabelize(policy); },
@@ -1593,6 +1626,92 @@ void test_catalog_label_alignment() {
   policy.align = pluss::kindle::Align::Strict;
   expect_throw([&]() { (void)unlabeled.tabelize(policy); },
                "Catalog::tabelize(pos, strict) should reject length mismatch");
+
+  const Catalog with_empty(std::vector<std::pair<std::string, Stream>>{
+      {"full", Stream(pluss::make_series(std::vector<double>{1.0, 2.0}, {2}))},
+      {"empty", Stream(pluss::make_series(std::vector<double>{}, {0}))},
+  });
+  policy.align = pluss::kindle::Align::Outer;
+  const auto padded = with_empty.tabelize(policy);
+  expect(padded.features("empty").size() == 2 &&
+             pluss::table::detail::validity_mask(padded.features("empty"))->host<bool>() ==
+                 std::vector<bool>({false, false}),
+         "Catalog::tabelize should pad an empty typed stream with nulls");
+}
+
+void test_catalog_stream_math_parity() {
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"values", Stream(pluss::make_series(std::vector<double>{1.25, 2.5, 3.75}, {3}))},
+      {"short", Stream(pluss::make_series(std::vector<double>{4.0, 5.0}, {2}))},
+      {"text", Stream(pluss::make_note({"a", "b"}))},
+  });
+  const auto added = ragged.add(2.0);
+  expect(added.keys("values").as_series().host<double>() ==
+             std::vector<double>({3.25, 4.5, 5.75}),
+         "Catalog scalar arithmetic should delegate to numeric streams");
+  expect(added.keys("short").size() == 2 && added.keys("text").as_note().at(0) == "a",
+         "Catalog scalar arithmetic should retain ragged lengths and text streams");
+  expect(ragged.rsub(10.0).keys("short").as_series().host<double>() ==
+             std::vector<double>({6.0, 5.0}),
+         "Catalog reverse subtraction should use the stream's operand order");
+  expect(ragged.round().keys("values").as_series().host<double>() ==
+             ragged.keys("values").round().as_series().host<double>(),
+         "Catalog round should delegate to Stream");
+  expect(ragged.cumsum().keys("short").as_series().host<double>() ==
+             std::vector<double>({4.0, 9.0}),
+         "Catalog cumulative operations should preserve each stream's domain");
+  const auto numeric = ragged.keys({"values", "short"});
+  expect(numeric.lt(2.5).keys("values").as_series().host<bool>() ==
+             std::vector<bool>({true, false, false}),
+         "Catalog scalar comparisons should delegate to Stream");
+  expect(numeric.lt(2.5, false).keys("values").as_series().host<bool>() ==
+             std::vector<bool>({true, true, false}),
+         "Catalog nonstrict comparison should include equality");
+  expect(ragged.keys({"text"}).eq("a").keys("text").as_series().host<bool>() ==
+             std::vector<bool>({true, false}),
+         "Catalog text comparisons should delegate to Stream");
+}
+
+void test_catalog_observation_states() {
+  const Catalog catalog(std::vector<std::pair<std::string, Stream>>{
+      {"long", Stream(pluss::make_series(std::vector<double>{1.0, 99.0, 3.0}, {3}),
+                      bool_mask({true, false, true}))},
+      {"short", Stream(pluss::make_series(std::vector<double>{2.0}, {1}))},
+  });
+  expect(catalog.is_absent().keys("short").as_series().host<bool>() ==
+             std::vector<bool>({false, true, true}),
+         "Catalog::is_absent should mark positions beyond a stream's domain");
+  expect(catalog.is_null().keys("long").as_series().host<bool>() ==
+             std::vector<bool>({false, true, false}),
+         "Catalog::is_null should mark existing null cells only");
+  expect(catalog.is_null().keys("short").as_series().host<bool>() ==
+             std::vector<bool>({false, false, false}),
+         "Catalog::is_null should not classify absent cells as null");
+  expect(catalog.is_valid().keys("long").as_series().host<bool>() ==
+             std::vector<bool>({true, false, true}),
+         "Catalog::is_valid should mark existing valid cells only");
+  const auto filled = catalog.fill_absent(0.0);
+  expect(filled.keys("short").as_series().host<double>() ==
+             std::vector<double>({2.0, 0.0, 0.0}),
+         "Catalog::fill_absent should extend and fill only missing positions");
+  expect(filled.is_null().keys("long").as_series().host<bool>() ==
+             std::vector<bool>({false, true, false}),
+         "Catalog::fill_absent should preserve existing null cells");
+  expect(filled.is_absent().keys("short").as_series().host<bool>() ==
+             std::vector<bool>({false, false, false}),
+         "Catalog::fill_absent should turn absent cells into values");
+
+  const Catalog labeled(std::vector<std::pair<std::string, Stream>>{
+      {"a", labeled_series({1.0, 2.0}, {"A", "B"})},
+      {"b", labeled_series({3.0, 4.0}, {"B", "C"})},
+  });
+  expect(labeled.is_absent().keys("b").as_series().host<bool>() ==
+             std::vector<bool>({true, false, false}),
+         "Catalog::is_absent should locate interior gaps by label");
+  const auto label_filled = labeled.fill_absent(0.0);
+  expect(label_filled.keys("b").as_series().host<double>() ==
+             std::vector<double>({0.0, 3.0, 4.0}),
+         "Catalog::fill_absent should fill label gaps without retyping values");
 }
 
 void test_catalog_sort_group_missing() {
@@ -2436,13 +2555,13 @@ void test_catalog_fused_reductions() {
     if (trial % 5 == 2) opt.min_streams = 2;
     if (trial % 4 == 3) opt.align = pluss::kindle::Align::Inner;
 
-    opt.axis = pluss::kindle::ReduceAxis::Key;
+    opt.axis = pluss::kindle::Axis::Key;
     const auto fused = cat.reduce(all, opt);
     expect(fused.keys() == all, "fused reduce returns one stream per op, in order");
-    const Catalog singles[] = {cat.sum(opt), cat.mean(opt), cat.min(opt), cat.max(opt), cat.var(opt), cat.std(opt)};
+    const Stream singles[] = {cat.sum(opt), cat.mean(opt), cat.min(opt), cat.max(opt), cat.var(opt), cat.std(opt)};
     for (std::size_t i = 0; i < all.size(); ++i) {
       const auto a = fused.get(all[i]).value();
-      const auto b = singles[i].get(all[i]).value();
+      const auto& b = singles[i];
       expect(a.size() == b.size(), "fused '" + all[i] + "' has the single reduction's length");
       const auto va = stream_valid(a), vb = stream_valid(b);
       expect(va == vb, "fused '" + all[i] + "' has the single reduction's validity");
@@ -2668,9 +2787,17 @@ void test_fillnull_widens_for_fractions() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   ::setenv("PLUSS_ERROR_NATIVE_TRACE", "0", 0);
   try {
+    if (argc > 1 && std::string_view(argv[1]) == "reductions") {
+      test_stream_methods();
+      test_catalog_reductions();
+      test_catalog_jagged_reductions();
+      test_catalog_fused_reductions();
+      std::cout << "[kindle_catalog_tests] reduction checks passed\n";
+      return 0;
+    }
     test_stream_methods();
     test_stream_meta_and_fingerprint();
     test_fillnull_widens_for_fractions();
@@ -2691,6 +2818,8 @@ int main() {
     test_catalog_ragged_persistence();
     test_catalog_construction_and_selection();
     test_catalog_label_alignment();
+    test_catalog_stream_math_parity();
+    test_catalog_observation_states();
     test_catalog_sort_group_missing();
     test_catalog_and_archive_lvalue_name_ranges();
     test_catalog_aggregates_apply_text_merge();

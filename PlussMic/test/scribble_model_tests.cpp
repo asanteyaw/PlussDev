@@ -249,11 +249,11 @@ void test_shared_1d_semantic_matrix() {
   same_numeric("arrange", shelf.arrange(), stream.arrange(), slot.arrange());
   same_numeric("is null", shelf.isnull(), stream.isnull(), slot.isnull());
   same_numeric("equal", shelf.eq(3.0), stream.eq(3.0), slot.eq(3.0));
-  expect(stream.sum().value().to_dbl() == shelf.sum().to_dbl() &&
-             slot.sum().value(0).to_dbl() == shelf.sum().to_dbl(),
+  expect(stream.sum().to_dbl() == shelf.sum().to_dbl() &&
+             slot.sum().to_dbl() == shelf.sum().to_dbl(),
          "sum scalar result matches Shelf");
-  expect(stream.count().value().to_int() == shelf.count().to_int() &&
-             slot.count().value(0).to_int() == shelf.count().to_int(),
+  expect(stream.count().to_int() == shelf.count().to_int() &&
+             slot.count().to_int() == shelf.count().to_int(),
          "count scalar result matches Shelf");
 
   const auto labels = Shelf(pluss::make_note({"one", "null", "three", "four"}));
@@ -291,10 +291,10 @@ void test_paired_statistics_1d_parity() {
          "Stream correlation must match Shelf");
   expect(std::abs(left_slot.corr(right_slot) - expected_corr) < 1e-12,
          "Slot correlation must match Shelf");
-  expect(left_stream.matmul(right_stream).value().to_dbl() ==
+  expect(left_stream.matmul(right_stream).to_dbl() ==
              left_shelf.matmul(right_shelf).to_dbl(),
          "Stream dot product must match Shelf");
-  expect(left_slot.matmul(right_slot).value(0).to_dbl() ==
+  expect(left_slot.matmul(right_slot).to_dbl() ==
              left_shelf.matmul(right_shelf).to_dbl(),
          "Slot dot product must match Shelf");
   expect(left_stream.rsub(10.0).as_series().host<double>() ==
@@ -331,7 +331,7 @@ void test_1d_callback_shape_contracts() {
          "Stream flow permits a deliberate shape change");
   expect(slot.flow([](const Slot& x) { return x.head(1); }).size() == 1,
          "Slot flow permits a deliberate shape change");
-  expect(stream.fold([](const pluss::kindle::Stream& x) { return x.sum(); }).size() == 1,
+  expect(stream.fold([](const pluss::kindle::Stream& x) { return x.sum().stream(); }).size() == 1,
          "Stream fold accepts a scalar reduction");
   expect(slot.fold([](const Slot& x) { return x.head(1); }).size() == 1,
          "Slot fold accepts a single-cell result");
@@ -355,12 +355,30 @@ void test_remaining_1d_surface() {
          "Stream put should replace the masked row");
   expect(stream.sort(false).to_shelf().as_series().host<double>()[0] == 3.0,
          "Stream sort should delegate to Shelf ordering");
-  expect(stream.framerize("measurement").nkeys() == 1,
-         "Stream framerize should make one Catalog key");
+  expect(stream.sample(0.5, 42).size() == 2,
+         "Stream fractional sampling should use Shelf rounding");
+  const auto mapped_stream = stream.map([](const pluss::kindle::StreamValue& cell) {
+    return pluss::kindle::StreamValue(pluss::kindle::Stream(pluss::make_series({cell.to_dbl() + 1.0})));
+  });
+  expect(mapped_stream.to_shelf().as_series().host<double>()[0] == 2.0,
+         "Stream scalar map should match Shelf cell mapping");
+  expect(stream.between(1.0, 3.0, true, false).to_shelf().as_series().host<bool>()[2] == false,
+         "Stream between should honor separate endpoint flags");
+  expect(std::abs(stream.var(pluss::table::StatisticOptions{0, 1}).to_dbl() - 2.0 / 3.0) < 1e-10,
+         "Stream variance should accept Shelf statistic options");
+  expect(stream.catify("measurement").nkeys() == 1,
+         "Stream catify should make one Catalog key");
+  const pluss::kindle::Catalog stream_text_columns =
+      pluss::kindle::Stream(pluss::make_note({"a,b", "c,d"})).nt().split(",");
+  expect(stream_text_columns.nkeys() == 2 && stream_text_columns.nentries() == 2,
+         "Stream text expansion should return a two-key Catalog");
+  const pluss::kindle::Catalog stream_lag_columns = stream.ts().lag_block({1, 2});
+  expect(stream_lag_columns.nkeys() == 2 && stream_lag_columns.nentries() == 3,
+         "Stream time-series expansion should return a Catalog");
   expect(!stream.info_string().empty() && stream.describe().size() > 0,
          "Stream introspection should return content");
   expect(stream.group().by(pluss::kindle::Stream(pluss::make_note({"a", "a", "b"})))
-                 .sum().ncases() == 2,
+                 .sum().nentries() == 2,
          "Stream grouping should delegate to Shelf and aggregate by key");
 
   const Slot mixed({as_series_f64(1.0), as_note("two"), std::monostate{}});
@@ -368,6 +386,15 @@ void test_remaining_1d_surface() {
          "mixed Slot dtype should preserve null positions");
   expect(mixed.put(mask, Slot({as_note("changed")})).value(1).to_str() == "changed",
          "mixed Slot put should replace one selected cell");
+  expect(mixed.filter(mask).size() == 1 && mixed.filter(mask).value(0).to_str() == "two",
+         "mixed Slot filter should honor a Shelf mask");
+  std::int64_t mapped_cells = 0;
+  const auto mapped_mixed = mixed.map([&](const Slot::Value& cell) {
+    ++mapped_cells;
+    return cell;
+  });
+  expect(mapped_cells == 2 && mapped_mixed.value(2).is_null(),
+         "Slot scalar map should skip and preserve null cells");
   expect(mixed.put(mask, pluss::series::null).value(1).is_null(),
          "mixed Slot put should support an explicit null");
   const std::vector<Shelf> conditions{mask};
@@ -375,21 +402,57 @@ void test_remaining_1d_surface() {
   const auto selected = Slot::select(conditions, choices, mixed);
   expect(selected.value(1).to_str() == "chosen" && selected.value(0).to_dbl() == 1.0,
          "Slot select should preserve mixed cells outside a chosen row");
-  expect(mixed.framerize("field").nfields() == 1,
-         "Slot framerize should make one Registry field");
+  expect(mixed.regify("field").nfields() == 1,
+         "Slot regify should make one Registry field");
+  const Registry slot_text_fields = Slot({as_note("a,b"), as_note("c,d")}).nt().split(",");
+  expect(slot_text_fields.nfields() == 2 && slot_text_fields.nstate() == 2,
+         "Slot text expansion should return a two-field Registry");
   expect(mixed.info_string().find("Mixed") != std::string::npos,
          "mixed Slot info should report its kind");
   const Slot numeric({as_series_f64(1.0), as_series_f64(2.0), as_series_f64(3.0)});
+  expect(numeric.sample(0.5, 42).size() == 2,
+         "Slot fractional sampling should use Shelf rounding");
+  expect(!numeric.between(1.0, 3.0, true, false).value(2).to_dbl(),
+         "Slot between should honor separate endpoint flags");
+  expect(std::abs(numeric.var(pluss::table::StatisticOptions{0, 1}).to_dbl() - 2.0 / 3.0) < 1e-10,
+         "Slot variance should accept Shelf statistic options");
   const std::vector<Slot> numeric_choices{Slot({as_series_f64(8.0)})};
   expect(Slot::select(conditions, numeric_choices, numeric).value(1).to_dbl() == 8.0,
          "homogeneous Slot select should use Shelf and return Slot");
   expect(numeric.ts().diff().size() == 3,
          "Slot time-series operations should return Slot");
+  const Registry slot_lag_fields = numeric.ts().lag_block({1, 2});
+  expect(slot_lag_fields.nfields() == 2 && slot_lag_fields.nstate() == 3,
+         "Slot time-series expansion should return a Registry");
   expect(numeric.group().by(Slot({as_note("a"), as_note("a"), as_note("b")}))
-                 .sum().ncases() == 2,
+                 .sum().nstate() == 2,
          "Slot grouping should delegate through the 1D engine");
   expect_pluss_error([&] { (void)mixed.group(); },
                      "mixed Slot grouping should require one comparable kind");
+}
+
+void test_2d_numeric_delegation() {
+  const pluss::kindle::Catalog catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+      {"measure", pluss::kindle::Stream(pluss::make_series({-2.0, 4.0, 8.0}))},
+      {"label", pluss::kindle::Stream(pluss::make_note({"a", "b"}))},
+  });
+  const auto catalog_abs = catalog.abs();
+  expect(catalog_abs.keys("measure").to_shelf().as_series().host<double>()[0] == 2.0 &&
+             catalog_abs.keys("label").size() == 2,
+         "Catalog abs should delegate numeric keys and retain ragged text keys");
+  expect(catalog.clip(0.0, 5.0).keys("measure").to_shelf().as_series().host<double>()[2] == 5.0,
+         "Catalog clip should delegate to Stream");
+
+  const Registry registry({
+      {"measure", Slot({as_series_f64(-2.0), as_series_f64(4.0), as_series_f64(8.0)})},
+      {"label", Slot({as_note("a"), as_note("b")})},
+  });
+  const auto registry_abs = registry.abs();
+  expect(registry_abs.fields("measure").value(0).to_dbl() == 2.0 &&
+             registry_abs.fields("label").size() == 2,
+         "Registry abs should delegate numeric fields and retain ragged text fields");
+  expect(registry.clip(0.0, 5.0).fields("measure").value(2).to_dbl() == 5.0,
+         "Registry clip should delegate to Slot");
 }
 
 void test_bucketize_1d_parity() {
@@ -672,7 +735,7 @@ void test_slot_methods() {
   expect(nullable.cummax().value(3).to_dbl() == 3.0 &&
              nullable.cummin().value(3).to_dbl() == 1.0,
          "Slot cumulative extrema should match Shelf");
-  expect(nullable.prod().value(0).to_dbl() == 3.0,
+  expect(nullable.prod().to_dbl() == 3.0,
          "Slot::prod should reduce non-null cells");
   const auto running = nullable.cumsum();
   expect(running.size() == nullable.size() && running.value(1).is_null(),
@@ -683,25 +746,25 @@ void test_slot_methods() {
          "Slot::cumsum should continue after a null by default");
   expect(nullable.cumsum(false).value(3).is_null(),
          "Slot::cumsum(false) should null positions after the first null");
-  expect(nullable.sum().value(0).to_dbl() == 5.0,
+  expect(nullable.sum().to_dbl() == 5.0,
          "Slot::sum should reduce non-null cells through Shelf");
-  expect(nullable.count().value(0).to_int() == 3,
+  expect(nullable.count().to_int() == 3,
          "Slot::count should follow Shelf's non-null count");
   const Slot bool_cells({as_series_bool(true), std::monostate{},
                          as_series_bool(false), as_series_bool(true)});
-  expect(bool_cells.any().value(0).to_int() == 1 &&
-             bool_cells.all().value(0).to_int() == 0 &&
-             bool_cells.count(false).value(0).to_int() == 1,
+  expect(bool_cells.any().to_int() == 1 &&
+             bool_cells.all().to_int() == 0 &&
+             bool_cells.count(false).to_int() == 1,
          "Slot Bool reductions should match Shelf and skip nulls");
   expect_pluss_error([&]() { (void)mixed_cells.count(); },
                      "mixed Slot count must reject ambiguous kinds");
-  expect(std::abs(nullable.mean().value(0).to_dbl() - 5.0 / 3.0) < 1e-12,
+  expect(std::abs(nullable.mean().to_dbl() - 5.0 / 3.0) < 1e-12,
          "Slot::mean should reduce non-null cells through Shelf");
-  expect(nullable.min().value(0).to_dbl() == 1.0 &&
-             nullable.max().value(0).to_dbl() == 3.0,
+  expect(nullable.min().to_dbl() == 1.0 &&
+             nullable.max().to_dbl() == 3.0,
          "Slot extrema should reduce non-null cells through Shelf");
-  expect(std::abs(nullable.var().value(0).to_dbl() - 4.0 / 3.0) < 1e-12 &&
-             std::abs(nullable.std().value(0).to_dbl() - std::sqrt(4.0 / 3.0)) < 1e-12,
+  expect(std::abs(nullable.var().to_dbl() - 4.0 / 3.0) < 1e-12 &&
+             std::abs(nullable.std().to_dbl() - std::sqrt(4.0 / 3.0)) < 1e-12,
          "Slot variance and standard deviation should match Shelf");
   expect(nullable.abs().value(1).is_null(), "Slot::abs should retain nulls");
   expect(nullable.clip(1.5, 2.5).value(3).to_dbl() ==
@@ -725,18 +788,18 @@ void test_slot_methods() {
                  nullable.cumsum().value(3).to_dbl(),
          "Slot::scan should use Shelf semantics while preserving null positions");
   expect(nullable.percentiles().size() == 3 &&
-             nullable.csmin().value(0).to_str() == nullable.tabelize().csmin().to_str() &&
-             nullable.csmax().value(0).to_str() == nullable.tabelize().csmax().to_str(),
+             nullable.csmin().to_str() == nullable.tabelize().csmin().to_str() &&
+             nullable.csmax().to_str() == nullable.tabelize().csmax().to_str(),
          "Slot summary methods should wrap Shelf case labels as Slots");
   const Slot ordered_text({as_note("beta"), as_note("alpha")});
-  expect(ordered_text.csmin().value(0).to_str() ==
+  expect(ordered_text.csmin().to_str() ==
              ordered_text.tabelize().csmin().to_str(),
          "Slot extreme case labels should also work for homogeneous Note cells");
   expect(ordered_text.eq(std::string_view{"alpha"}).value(0).to_int() == 0 &&
              ordered_text.eq(std::string_view{"alpha"}).value(1).to_int() == 1,
          "Slot named text comparison should delegate to Shelf");
-  expect(std::isfinite(nullable.se().value(0).to_dbl()) &&
-             std::isfinite(nullable.skew().value(0).to_dbl()),
+  expect(std::isfinite(nullable.se().to_dbl()) &&
+             std::isfinite(nullable.skew().to_dbl()),
          "Slot statistical reductions should return finite scalar values");
   expect_pluss_error([&]() { (void)mixed_cells.skew(); },
                      "mixed Slot statistics must reject implicit kind conversion");
@@ -760,11 +823,11 @@ void test_slot_methods() {
              dup_ids.duplicated().value(1).to_int() == 1,
          "Slot mode and duplicate marking should follow Shelf");
   expect(dup_ids.freq().size() >= 3, "Slot::freq should delegate to Stream");
-  expect(to_i64(dup_ids.ndistinct().at(0)) == 3, "Slot::ndistinct should return scalar count");
-  expect(to_f64(dup_ids.sum().at(0)) == 10.0, "Slot::sum should reduce through Stream");
-  expect(to_f64(dup_ids.mean().at(0)) == 2.0, "Slot::mean should reduce through Stream");
-  expect(to_i64(dup_ids.min().at(0)) == 1, "Slot::min should reduce through Stream");
-  expect(to_i64(dup_ids.max().at(0)) == 3, "Slot::max should reduce through Stream");
+  expect(dup_ids.ndistinct().to_int() == 3, "Slot::ndistinct should return scalar count");
+  expect(to_f64(dup_ids.sum().payload()) == 10.0, "Slot::sum should reduce through Stream");
+  expect(to_f64(dup_ids.mean().payload()) == 2.0, "Slot::mean should reduce through Stream");
+  expect(to_i64(dup_ids.min().payload()) == 1, "Slot::min should reduce through Stream");
+  expect(to_i64(dup_ids.max().payload()) == 3, "Slot::max should reduce through Stream");
   const auto cast_note = dup_ids.cast().note();
   expect(is_note(cast_note.at(0)), "Slot::cast(Note) should convert payload");
   const Slot mixed_cast_input({as_series_i64(3), as_note("4"), std::monostate{},
@@ -945,8 +1008,8 @@ void test_registry_methods() {
          "Registry::freq(fields) should delegate to selected Slot");
   expect(to_i64(duplicate_reg.fields({"ids"}).ndistinct().fields("ids").at(0)) == 2,
          "Registry::ndistinct(fields) should delegate to selected Slot");
-  expect(to_f64(duplicate_reg.fields("ids").sum().at(0)) == 4.0, "Slot::sum through Registry::fields mismatch");
-  expect(to_f64(duplicate_reg.fields("ids").mean().at(0)) == 4.0 / 3.0, "Slot::mean through Registry::fields mismatch");
+  expect(to_f64(duplicate_reg.fields("ids").sum().payload()) == 4.0, "Slot::sum through Registry::fields mismatch");
+  expect(to_f64(duplicate_reg.fields("ids").mean().payload()) == 4.0 / 3.0, "Slot::mean through Registry::fields mismatch");
   const auto ids_as_note = duplicate_reg.fields({"ids"}).cast().note();
   expect(is_note(ids_as_note.fields("ids").at(0)), "Registry::cast(fields) should delegate to Slot");
   const auto ids_as_note_accessor = duplicate_reg.fields({"ids"}).cast().note();
@@ -1257,6 +1320,7 @@ int main() {
     test_paired_statistics_1d_parity();
     test_1d_callback_shape_contracts();
     test_remaining_1d_surface();
+    test_2d_numeric_delegation();
     test_bucketize_1d_parity();
     test_window_1d_parity();
     test_slot_methods();

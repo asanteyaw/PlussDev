@@ -8,15 +8,15 @@
 ## Signatures
 
 ```cpp
-Catalog Catalog::max() const
-Catalog Catalog::max(pluss::kindle::ReduceAxis axis) const
-Catalog Catalog::max(const pluss::kindle::CatalogReduceOptions& options) const
+Stream Catalog::max() const
+Stream Catalog::max(pluss::kindle::Axis axis) const
+Stream Catalog::max(const pluss::kindle::CatalogReduceOptions& options) const
 ```
 
 ## What It Does
 
-Returns maxima either per stream (`ReduceAxis::Record`) or across the selected numeric
-keys row-by-row (`ReduceAxis::Key`).
+Returns a Stream of maxima, either one result per key (`Axis::Entry`) or one result
+per aligned entry across the selected numeric keys (`Axis::Key`).
 
 ## Notes
 

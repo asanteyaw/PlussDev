@@ -8,13 +8,13 @@
 ## Signature
 
 ```cpp
-Stream Stream::mean() const
+StreamValue Stream::mean() const
 ```
 
 ## What It Does
 
-Returns the arithmetic mean of a `Series`-kind stream's non-`NULL` values, as a one-element
-`Stream`. `NULL`-marked rows are excluded from both the sum and the divisor. Delegates to
+Returns the arithmetic mean of a `Series`-kind stream's non-`NULL` values as a
+`StreamValue`. `NULL`-marked rows are excluded from both the sum and the divisor. Delegates to
 `Shelf::mean()`, so it's `Series`-only, same as [`sum()`](sum.md)/[`min()`](min.md)/
 [`max()`](max.md)/[`var()`](var.md)/[`std()`](std.md).
 
@@ -24,8 +24,7 @@ Returns the arithmetic mean of a `Series`-kind stream's non-`NULL` values, as a 
 
 ## Returns
 
-`Stream`
-    A one-element `Series` stream holding the mean.
+`StreamValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `stream()` to access its one-element Stream.
 
 ## Examples
 
@@ -35,14 +34,13 @@ Example 1. Mean of a stream with one masked `NULL` row.
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.mean();
+std::cout << stream.mean().to_dbl();
 ```
 
 ### Output
 
 ```text
-0  3.25
-ptype: Series
+3.25
 ```
 
 `(1 + 3 + 4 + 5) / 4 = 3.25` — both the sum and the divisor exclude the masked row; the
@@ -53,8 +51,7 @@ divisor is `4` (non-`NULL` count), not `5` (total row count).
 - `Series`-only; throws `"Shelf::mean is only valid for Series payload"` on
   `Note`/`Timeline`/`TimeIndex` streams.
 - The divisor is the count of **non-`NULL`** rows, not the total row count — see Example 1.
-- Returns a one-element `Stream`, not a raw scalar, same as every other reduction in this
-  family.
+- Returns a `StreamValue`; use `.to_dbl()` for the scalar or `.stream()` for its one-element Stream.
 
 ## See Also
 

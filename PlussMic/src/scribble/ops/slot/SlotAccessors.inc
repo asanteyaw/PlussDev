@@ -78,29 +78,29 @@ Slot SlotNoteAccessor::fullmatch(std::string_view pattern) const {
   return slot_from_shelf(PLUSS_SLOT_NT_SHELF().nt().fullmatch(pattern));
 }
 
-pluss::table::DataFrame SlotNoteAccessor::findall(std::string_view pattern) const {
-  return PLUSS_SLOT_NT_SHELF().nt().findall(pattern);
+Registry SlotNoteAccessor::findall(std::string_view pattern) const {
+  return PLUSS_SLOT_NT_SHELF().nt().findall(pattern).scribbelize();
 }
 
-pluss::table::DataFrame SlotNoteAccessor::findall(std::string_view pattern,
+Registry SlotNoteAccessor::findall(std::string_view pattern,
                                                   const pluss::table::TextOptions& options) const {
-  return PLUSS_SLOT_NT_SHELF().nt().findall(pattern, options);
+  return PLUSS_SLOT_NT_SHELF().nt().findall(pattern, options).scribbelize();
 }
 
-pluss::table::DataFrame SlotNoteAccessor::split(std::string_view delimiter,
+Registry SlotNoteAccessor::split(std::string_view delimiter,
                                                 std::int64_t limit,
                                                 std::string prefix) const {
-  return PLUSS_SLOT_NT_SHELF().nt().split(delimiter, limit, std::move(prefix));
+  return PLUSS_SLOT_NT_SHELF().nt().split(delimiter, limit, std::move(prefix)).scribbelize();
 }
 
-pluss::table::DataFrame SlotNoteAccessor::split(std::string_view pattern,
+Registry SlotNoteAccessor::split(std::string_view pattern,
                                                 const pluss::table::TextOptions& options) const {
-  return PLUSS_SLOT_NT_SHELF().nt().split(pattern, options);
+  return PLUSS_SLOT_NT_SHELF().nt().split(pattern, options).scribbelize();
 }
 
-pluss::table::DataFrame SlotNoteAccessor::partition(std::string_view separator,
+Registry SlotNoteAccessor::partition(std::string_view separator,
                                                     std::string prefix) const {
-  return PLUSS_SLOT_NT_SHELF().nt().partition(separator, std::move(prefix));
+  return PLUSS_SLOT_NT_SHELF().nt().partition(separator, std::move(prefix)).scribbelize();
 }
 
 Slot SlotNoteAccessor::pad(std::int64_t width,
@@ -123,9 +123,9 @@ Slot SlotNoteAccessor::encode(std::string_view encoding) const {
   return slot_from_shelf(PLUSS_SLOT_NT_SHELF().nt().encode(encoding));
 }
 
-pluss::table::DataFrame SlotNoteAccessor::indicate(std::string_view delimiter,
+Registry SlotNoteAccessor::indicate(std::string_view delimiter,
                                                    std::string prefix) const {
-  return PLUSS_SLOT_NT_SHELF().nt().indicate(delimiter, std::move(prefix));
+  return PLUSS_SLOT_NT_SHELF().nt().indicate(delimiter, std::move(prefix)).scribbelize();
 }
 
 Slot SlotNoteAccessor::replace(std::string_view from, std::string_view to) const {

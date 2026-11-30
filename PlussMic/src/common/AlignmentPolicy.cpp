@@ -21,11 +21,28 @@ AlignmentMap AlignmentMap::gather(std::vector<std::int64_t> physical_rows) {
   for (const auto row : physical_rows) {
     PLUSS_CHECK(row >= -1, "AlignmentMap: physical row must be nonnegative or -1 for absence");
   }
+  bool identity = true;
+  for (std::size_t i = 0; i < physical_rows.size(); ++i) {
+    if (physical_rows[i] != static_cast<std::int64_t>(i)) {
+      identity = false;
+      break;
+    }
+  }
+  if (identity) {
+    const auto size = static_cast<std::int64_t>(physical_rows.size());
+    return positional(ObservationDomain::dense(size), size);
+  }
   AlignmentMap out;
   out.size_ = static_cast<std::int64_t>(physical_rows.size());
   out.gather_ = std::move(physical_rows);
   out.gathered_ = true;
   return out;
+}
+
+bool AlignmentMap::identity_for(std::int64_t source_size) const noexcept {
+  return !gathered_ && source_size == size_ &&
+         domain_.form() == ObservationDomain::Form::Dense &&
+         domain_.size() == size_;
 }
 
 ObservationLocation AlignmentMap::locate(std::int64_t output_row) const noexcept {

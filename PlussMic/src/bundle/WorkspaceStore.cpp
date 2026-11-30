@@ -71,7 +71,7 @@ std::vector<std::pair<std::string, TableMeta>> parse_meta_frame(const DataFrame&
 
 DataFrame graph_frame(const std::vector<Relationship>& relationships) {
   std::vector<std::string> names, lefts, rights, keys, cards, statuses, notes;
-  std::vector<bool> left_optional, right_optional;
+  std::vector<bool> left_optional, right_optional, enforced;
   std::vector<double> confidences;
   for (const auto& rel : relationships) {
     names.push_back(rel.name);
@@ -81,6 +81,7 @@ DataFrame graph_frame(const std::vector<Relationship>& relationships) {
     cards.push_back(relationship_cardinality_string(rel.cardinality));
     left_optional.push_back(rel.left_optional);
     right_optional.push_back(rel.right_optional);
+    enforced.push_back(rel.enforced);
     confidences.push_back(rel.confidence);
     statuses.push_back(validation_status_string(rel.status));
     notes.push_back(optional_text(rel.note));
@@ -93,6 +94,7 @@ DataFrame graph_frame(const std::vector<Relationship>& relationships) {
       {"cardinality", Shelf(pluss::make_note(cards))},
       {"left_optional", Shelf(pluss::make_series(left_optional))},
       {"right_optional", Shelf(pluss::make_series(right_optional))},
+      {"enforced", Shelf(pluss::make_series(enforced))},
       {"confidence", Shelf(pluss::make_series(confidences))},
       {"status", Shelf(pluss::make_note(statuses))},
       {"note", Shelf(pluss::make_note(notes))},
@@ -111,6 +113,7 @@ std::vector<Relationship> parse_graph_frame(const DataFrame& frame) {
     rel.cardinality = parse_relationship_cardinality(note_cell(frame, "cardinality", i));
     rel.left_optional = bool_cell(frame, "left_optional", i);
     rel.right_optional = bool_cell(frame, "right_optional", i);
+    if (frame.get("enforced").has_value()) rel.enforced = bool_cell(frame, "enforced", i);
     rel.confidence = double_cell(frame, "confidence", i);
     rel.status = parse_relationship_status(note_cell(frame, "status", i));
     rel.note = parse_optional_text(note_cell(frame, "note", i));

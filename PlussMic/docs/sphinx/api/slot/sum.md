@@ -8,12 +8,12 @@
 ## Signature
 
 ```cpp
-Slot Slot::sum() const
+SlotValue Slot::sum() const
 ```
 
 ## What It Does
 
-Returns a new, single-value slot holding the sum of the slot's values.
+Returns a `SlotValue` holding the sum of the slot's values.
 
 ## Parameters
 
@@ -21,8 +21,7 @@ Returns a new, single-value slot holding the sum of the slot's values.
 
 ## Returns
 
-`Slot`
-    A new `Series` slot with exactly one value: the sum.
+`SlotValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `payload()` for the Pluss value.
 
 ## Examples
 
@@ -31,7 +30,7 @@ Example 1. Sum three values.
 ```cpp
 auto slot = pluss::scribble::Slot({pluss::make_series(1), pluss::make_series(2), pluss::make_series(3)});
 auto out = slot.sum();
-std::cout << std::get<pluss::Series>(out.at(0)).host<std::int64_t>()[0];
+std::cout << out.to_int();
 ```
 
 ### Output
@@ -43,8 +42,7 @@ std::cout << std::get<pluss::Series>(out.at(0)).host<std::int64_t>()[0];
 ## Notes
 
 - Always collapses to exactly one value.
-- Bridges through [`kindelize()`](kindelize.md) internally — requires the
-  slot to be stream-compatible (a single, homogeneous numeric kind).
+- Delegates through the compatible typed Shelf operation; numeric reductions require a homogeneous numeric Slot.
 - Requires the slot to be defined — an undefined `Slot` throws
   `"Slot: undefined handle"`.
 

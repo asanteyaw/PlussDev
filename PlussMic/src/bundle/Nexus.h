@@ -321,6 +321,7 @@ private:
 
   const detail::NexusImpl& impl_ref_() const;
   detail::NexusImpl& mut_impl_();
+  void require_enforced_(std::string_view changed, std::string_view where) const;
 
   pluss::msharp::intrusive_ptr<detail::NexusImpl> impl_{nullptr};
 };

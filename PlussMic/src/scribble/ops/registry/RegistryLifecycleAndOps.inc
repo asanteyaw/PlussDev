@@ -583,6 +583,31 @@ Registry& Registry::prune_() {
   return *this;
 }
 
+Registry Registry::abs() const {
+  return map([](const Slot& slot) {
+    return slot.kind() == SlotKind::Series ? slot.abs() : slot;
+  });
+}
+
+Registry Registry::clip(double min_value, double max_value) const {
+  return map([&](const Slot& slot) {
+    return slot.kind() == SlotKind::Series
+               ? slot.clip(min_value, max_value) : slot;
+  });
+}
+
+Registry Registry::log() const {
+  return map([](const Slot& slot) {
+    return slot.kind() == SlotKind::Series ? slot.log() : slot;
+  });
+}
+
+Registry Registry::exp() const {
+  return map([](const Slot& slot) {
+    return slot.kind() == SlotKind::Series ? slot.exp() : slot;
+  });
+}
+
 Registry Registry::isnull() const {
   return map([](const Slot& s) { return s.isnull(); });
 }
@@ -692,7 +717,7 @@ Registry Registry::freq(pluss::kindle::FreqOptions options) const {
 }
 
 Registry Registry::ndistinct(pluss::kindle::DistinctOptions options) const {
-  return map([&](const Slot& s) { return s.ndistinct(options); });
+  return map([&](const Slot& s) { return Slot(s.ndistinct(options).payload()); });
 }
 
 Registry Registry::set_slot(std::string_view key, const Slot& value) const {

@@ -94,6 +94,9 @@ struct Relationship {
   double confidence{1.0};
   RelationshipValidationStatus status{RelationshipValidationStatus::Declared};
   std::optional<std::string> note{};
+  // When enabled, the workspace rejects changes that would break this link.
+  // Analytical links remain advisory by default.
+  bool enforced{false};
 };
 
 struct JoinSpec {

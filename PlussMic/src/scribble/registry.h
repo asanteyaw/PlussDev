@@ -139,6 +139,11 @@ public:
   Registry prune() const;
   Registry& prune_();
 
+  Registry abs() const;
+  Registry clip(double min_value, double max_value) const;
+  Registry log() const;
+  Registry exp() const;
+
   Registry isnull() const;
   Registry notnull() const;
   Registry invalid() const;

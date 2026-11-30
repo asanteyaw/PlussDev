@@ -1,10 +1,12 @@
 # PlussMic parity audit: table vs kindle vs scribble
 
-Status: 1D public-name inventory closed with five documented Slot structural
-differences (2026-11-29). The reference-page comparison finds names; focused
-differential tests compare representative same-name behavior against Shelf.
-The method-by-method signature and semantic audit remains open. Items marked
-"decision" need the maintainer.
+Status: 1D method-name inventory closed with five documented Slot structural
+differences (2026-11-29). `Shelf::framerize` is named `Stream::catify` and
+`Slot::regify` because the outputs are Catalog and Registry. The reference-page
+comparison finds names; focused differential tests compare representative
+same-name behavior against Shelf. Signature and behavior parity are separate
+checks. The method-by-method signature and semantic audit remains open. Items
+marked "decision" need the maintainer.
 
 The source headers have gained methods faster than their handwritten reference
 pages. The old page counts below are historical inventory measurements, not a
@@ -17,13 +19,14 @@ The adopted storage, domain, and policy direction is recorded in
 ## Implementation progress
 
 - The final 11 Stream name gaps from the Shelf comparison are implemented:
-  `describe`, `extract`, `framerize`, `group`, `info`, `info_string`, `name`,
+  `describe`, `extract`, `group`, `info`, `info_string`, `name`,
   `named`, `put`, `sort`, and `unname`. Compatible work delegates to Shelf;
-  `group` exposes a Stream-aware result wrapper, and `framerize` creates a
-  one-key Catalog.
+  `group` exposes a Stream-aware result wrapper, and `catify` creates a
+  one-key Catalog. The latter replaces `framerize` with Kindle language.
 - Of the final 17 Slot name gaps, 12 have 1D meaning and are implemented:
-  `describe`, `dtype`, `extract`, `framerize`, `group`, `info`, `info_string`,
-  `plot`, `put`, `select`, `sort`, and `ts`. Homogeneous operations delegate to
+  `describe`, `dtype`, `extract`, `group`, `info`, `info_string`,
+  `plot`, `put`, `select`, `sort`, and `ts`. `regify` replaces `framerize` with
+  Scribble language. Homogeneous operations delegate to
   Shelf or Stream's grouped/time-series wrapper and return Slot where the
   result is one-dimensional. Mixed `put` and `select` preserve each cell's kind
   and null state. Mixed ordering, grouping, plotting, and time-series analysis
@@ -39,9 +42,22 @@ The adopted storage, domain, and policy direction is recorded in
   and `SlotValue` through `Slot::value(i)`. They provide typed Pluss payload
   access and scalar host extraction; an explicit Slot null stays distinct from
   an undefined value. Stream extraction also rejects a masked null.
-- Existing `Stream` reduction return types and `Slot::Value`/`at()` remain in
-  place while callers migrate. Changing those public return types and the raw
-  variant alias is a separate compatibility step, not yet complete.
+- Scalar reducers now return `StreamValue` and `SlotValue`; `Slot::Value` and
+  `at()` remain the public per-cell compatibility interface. The new reduction
+  return types require a release compatibility note and a source-to-doc audit.
+- One-dimensional expansions (`extract`, Note splitting and matching, and
+  time-series block/calendar methods) return `Catalog` from Stream and
+  `Registry` from Slot. Grouped aggregations also return their matching 2D
+  family. `catify` and `regify` lift a 1D object into its matching 2D family.
+- `Stream::var`/`std` and `Slot::var`/`std` accept `StatisticOptions`;
+  fractional sampling and separate `between` endpoint flags match Shelf.
+  Scalar `map` skips null observations in all three 1D families. The
+  method-by-method signature and semantic audit still needs the remaining
+  intentional differences classified before 1D behavior parity is claimed.
+- The 2D method expansion has begun with `abs`, `clip`, `log`, and `exp` on
+  Catalog and Registry. They delegate through Stream and Slot respectively,
+  preserving ragged key/field lengths and nonnumeric columns. This is an
+  initial slice of 2D parity, not a completed 2D contract.
 - Named `add` and `cumsum` now delegate through Shelf and wrap their results as
   Stream or Slot. A nullable homogeneous Slot builds a masked Shelf directly,
   retaining its null cells. A mixed numeric/text Slot rejects these numeric
@@ -118,7 +134,7 @@ The adopted storage, domain, and policy direction is recorded in
 - Paired `corr`, `corr_with`, `covar`, and `matmul`, plus weighted and bounded
   numeric windows, now delegate directly to Shelf. The paired methods retain
   Shelf's label alignment and null rules for Stream; Slot requires numeric
-  homogeneous cells and returns its own family for scalar payloads.
+  homogeneous cells and returns `SlotValue` for scalar payloads.
 - The *name inventory* is resolved, including the five documented Slot
   structural differences above. The differential matrix in
   `test/scribble_model_tests.cpp` checks kind, length, null mask, values,
@@ -200,11 +216,11 @@ keys/entries in Catalog, and fields/states in Registry.
   shape contract while returning
   the caller's 1D family. `align` exists with Stream labels and needs semantic
   comparison to Shelf alignment.
-- Value box: `StreamValue` and `Stream::value()` exist. Scalar reductions still
-  return a Stream; decide the compatibility path before changing public return
+- Value box: `StreamValue` and `Stream::value()` exist. Scalar reductions now
+  return a StreamValue; finish the source-to-doc audit of the public return
   types.
-- Bridges: `kindelize`, `tabelize`, `to_shelf`, `from_shelf`, and `framerize` are
-  present; check `framerize` conversion details as Catalog parity grows.
+- Bridges: `kindelize`, `tabelize`, `to_shelf`, `from_shelf`, and `catify` are
+  present; `catify` creates a one-key Catalog.
 
 ### Possible nature drift in Stream (decisions)
 - `corr`, `covar`, `matmul`: two 1D operands may have different lengths.
@@ -272,6 +288,23 @@ Gaps to carry over (grouped; nothing in raggedness blocks them unless noted):
   case_study`.
 - Higher-order: `flow fold`, `aggregate`.
 - Bridges: `kindelize`.
+
+Catalog parity checkpoint: scalar `add`, `radd`, `sub`, `rsub`, `mul`, `rmul`,
+`div`, `rdiv`, `pow`, `rpow`, `round`, scalar/text `eq`, `ne`, `lt`, `gt`, and the four cumulative operations now
+delegate directly to their numeric Streams. They keep each key's length,
+label, validity, and kind; nonnumeric Streams pass through. `tabelize` now
+gathers typed payloads for reordered and padded entries, with an identity
+handle path when no gathering is needed. The remaining arithmetic, comparison,
+axis-wide cumulative, and shape operations above are still open; this is not
+a claim of full Catalog parity.
+
+Catalog also has nature-specific `is_null()`, `is_absent()`, `is_valid()`, and
+`fill_absent(double)`. The predicates produce dense Bool keys over the outer
+entry domain, matched by label when all keys are labeled and by position
+otherwise. `fill_absent` extends numeric keys to that domain,
+filling only positions without a source cell; an existing null stays null.
+This differs from `fillnull`, which acts on existing null cells only. Registry
+needs the same three-state contract after Catalog's implementation is settled.
 
 Registry additionally lacks (relative to DataFrame, and Catalog has them):
 `astype bfill ffill count_kinds filter group info join max mean min plot plot3d

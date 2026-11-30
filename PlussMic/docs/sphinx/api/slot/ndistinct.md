@@ -8,12 +8,12 @@
 ## Signature
 
 ```cpp
-Slot Slot::ndistinct(pluss::kindle::DistinctOptions options = {}) const
+SlotValue Slot::ndistinct(pluss::kindle::DistinctOptions options = {}) const
 ```
 
 ## What It Does
 
-Returns a new, single-value slot holding the count of distinct values in
+Returns a `SlotValue` holding the count of distinct values in
 the source slot.
 
 ## Parameters
@@ -25,8 +25,7 @@ counting distinct values. Defaults to dropping them.
 
 ## Returns
 
-`Slot`
-    A new `Series[int64]` slot with exactly one value: the distinct count.
+`SlotValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `payload()` for the Pluss value.
 
 ## Examples
 
@@ -35,7 +34,7 @@ Example 1. A repeated value among three leaves two distinct values.
 ```cpp
 auto slot = pluss::scribble::Slot({pluss::make_series(1), pluss::make_series(1), pluss::make_series(2)});
 auto out = slot.ndistinct();
-std::cout << std::get<pluss::Series>(out.at(0)).host<std::int64_t>()[0];
+std::cout << out.to_int();
 ```
 
 ### Output

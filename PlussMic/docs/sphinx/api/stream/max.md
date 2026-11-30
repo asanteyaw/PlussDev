@@ -8,13 +8,13 @@
 ## Signature
 
 ```cpp
-Stream Stream::max() const
+StreamValue Stream::max() const
 ```
 
 ## What It Does
 
-Returns the maximum of a `Series`-kind stream's non-`NULL` values, as a one-element
-`Stream`. Delegates to `Shelf::max()`, so it's `Series`-only, same as
+Returns the maximum of a `Series`-kind stream's non-`NULL` values as a
+`StreamValue`. Delegates to `Shelf::max()`, so it's `Series`-only, same as
 [`sum()`](sum.md)/[`mean()`](mean.md)/[`min()`](min.md)/[`var()`](var.md)/
 [`std()`](std.md).
 
@@ -24,8 +24,7 @@ Returns the maximum of a `Series`-kind stream's non-`NULL` values, as a one-elem
 
 ## Returns
 
-`Stream`
-    A one-element `Series` stream holding the maximum value.
+`StreamValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `stream()` to access its one-element Stream.
 
 ## Examples
 
@@ -36,14 +35,13 @@ from consideration.
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.max();
+std::cout << stream.max().to_dbl();
 ```
 
 ### Output
 
 ```text
-0  5
-ptype: Series
+5
 ```
 
 ## Notes
@@ -51,8 +49,7 @@ ptype: Series
 - `Series`-only; throws `"Shelf::max is only valid for Series payload"` on
   `Note`/`Timeline`/`TimeIndex` streams.
 - `NULL` rows are excluded from consideration.
-- Returns a one-element `Stream`, not a raw scalar, same as every other reduction in this
-  family.
+- Returns a `StreamValue`; use `.to_dbl()` for the scalar or `.stream()` for its one-element Stream.
 
 ## See Also
 

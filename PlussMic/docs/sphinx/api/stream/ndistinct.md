@@ -8,19 +8,17 @@
 ## Signature
 
 ```cpp
-Stream Stream::ndistinct(DistinctOptions options = {}) const
+StreamValue Stream::ndistinct(DistinctOptions options = {}) const
 ```
 
 ## What It Does
 
-Returns the **count** of distinct values as a one-element `Series[int64]` stream — the
+Returns the **count** of distinct values as a `StreamValue` backed by a one-element `Series[int64]` stream — the
 same `options` and same `dropnull` semantics as [`distinct()`](distinct.md), but returning
 just the count instead of the distinct values themselves.
 
-```{important} Returns a Stream, not a plain integer
-`ndistinct()` returns `Stream`, not `std::int64_t` — a one-row, one-column stream wrapping
-the count. Use `.as_series()` (further unwrapped as needed) or compare it via its own
-values if you need the raw integer, rather than assuming it converts implicitly.
+```{important} Read the scalar count
+`ndistinct()` returns `StreamValue`; call `.to_int()` for the count or `.stream()` for the backing one-element Stream.
 ```
 
 ## Parameters
@@ -32,8 +30,7 @@ distinct values being counted — identical semantics to [`distinct()`](distinct
 
 ## Returns
 
-`Stream`
-    A one-element `Series[int64]` stream holding the distinct-value count.
+`StreamValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `stream()` to access its one-element Stream.
 
 ## Examples
 
@@ -43,14 +40,13 @@ Example 1. Count distinct values, `NULL` excluded by default.
 auto mask = pluss::make_series(std::vector<bool>{true, true, true, true, false});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 2.0, 3.0, 1.0}), mask);
 
-std::cout << stream.ndistinct();
+std::cout << stream.ndistinct().to_int();
 ```
 
 ### Output
 
 ```text
-0  3
-ptype: Series
+3
 ```
 
 Example 2. Including `NULL` as its own distinct value adds one to the count.
@@ -59,20 +55,18 @@ Example 2. Including `NULL` as its own distinct value adds one to the count.
 auto mask = pluss::make_series(std::vector<bool>{true, true, true, true, false});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 2.0, 3.0, 1.0}), mask);
 
-std::cout << stream.ndistinct(pluss::kindle::DistinctOptions{.dropnull = false});
+std::cout << stream.ndistinct(pluss::kindle::DistinctOptions{.dropnull = false}).to_int();
 ```
 
 ### Output
 
 ```text
-0  4
-ptype: Series
+4
 ```
 
 ## Notes
 
-- Returns a `Stream`, not a raw `std::int64_t` — see the important callout above.
-- Always exactly one row, regardless of the receiver's own size.
+- Returns a `StreamValue` backed by one value, regardless of the receiver's size.
 - Same `dropnull` semantics as [`distinct()`](distinct.md): a `NULL` source value, when
   counted, always contributes exactly `1` to the total, not one per occurrence.
 

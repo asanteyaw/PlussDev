@@ -8,13 +8,13 @@
 ## Signature
 
 ```cpp
-Stream Stream::std(bool unbiased = true) const
+StreamValue Stream::std(bool unbiased = true) const
 ```
 
 ## What It Does
 
 Returns the standard deviation of a `Series`-kind stream's non-`NULL` values, as a
-one-element `Stream` — the square root of [`var()`](var.md), with the identical
+`StreamValue` — the square root of [`var()`](var.md), with the identical
 `unbiased` flag. Delegates to `Shelf::std()`, so it's `Series`-only, same as
 [`sum()`](sum.md)/[`mean()`](mean.md)/[`min()`](min.md)/[`max()`](max.md)/[`var()`](var.md).
 
@@ -27,8 +27,7 @@ square root; `false` uses the population variance (dividing by `n`).
 
 ## Returns
 
-`Stream`
-    A one-element `Series` stream holding the standard deviation.
+`StreamValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `stream()` to access its one-element Stream.
 
 ## Examples
 
@@ -38,14 +37,13 @@ Example 1. Default (`unbiased=true`).
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.std();
+std::cout << stream.std().to_dbl();
 ```
 
 ### Output
 
 ```text
-0  1.70782512766
-ptype: Series
+1.70782512766
 ```
 
 `1.70782512766` is `sqrt(2.91666666667)` — the square root of [`var()`](var.md)'s default
@@ -57,14 +55,13 @@ Example 2. `unbiased=false` matches `sqrt(var(false))`.
 auto mask = pluss::make_series(std::vector<bool>{true, false, true, true, true});
 auto stream = pluss::kindle::Stream(pluss::make_series({1.0, 2.0, 3.0, 4.0, 5.0}), mask);
 
-std::cout << stream.std(false);
+std::cout << stream.std(false).to_dbl();
 ```
 
 ### Output
 
 ```text
-0  1.47901994577
-ptype: Series
+1.47901994577
 ```
 
 ## Notes

@@ -311,6 +311,16 @@ bool Nexus::validate_relationship(std::string_view name) const {
       .valid;
 }
 
+void Nexus::require_enforced_(std::string_view changed, std::string_view where) const {
+  const auto& src = impl_ref_();
+  for (const auto& rel : src.relationships_) {
+    if (!rel.enforced || (!changed.empty() && rel.left_table != changed && rel.right_table != changed)) continue;
+    const auto& audit = cached_relationship_audit_profile(
+        src, frame_ref(src, rel.left_table, where), frame_ref(src, rel.right_table, where), rel, where);
+    PLUSS_CHECK(audit.valid, std::string(where) + ": enforced relationship '" + rel.name + "' would be violated");
+  }
+}
+
 pluss::table::DataFrame Nexus::detect_orphans(std::string_view relationship_name,
                                 RelationshipSide side) const {
   const auto& src = impl_ref_();

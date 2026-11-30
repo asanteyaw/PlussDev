@@ -96,8 +96,8 @@ enum class CollisionPolicy : std::uint8_t {
   Overwrite = 2,
 };
 
-enum class ReduceAxis : std::uint8_t {
-  Record = 0,
+enum class Axis : std::uint8_t {
+  Entry = 0,
   Key = 1,
 };
 
@@ -112,7 +112,7 @@ enum class PairAlignBy : std::uint8_t {
   Pos = 2,
 };
 
-// Reductions across keys (ReduceAxis::Key) on ragged streams. Defaults, which
+// Reductions across keys (Axis::Key) on ragged streams. Defaults, which
 // run without padding: position i is reduced over the streams that have a
 // value there (a finished stream contributes nothing), the result is as long
 // as the longest stream, streams line up from their start, and in-range nulls
@@ -138,7 +138,7 @@ enum class RaggedAnchor : std::uint8_t {
 };
 
 struct CatalogReduceOptions {
-  ReduceAxis axis{ReduceAxis::Record};
+  Axis axis{Axis::Entry};
   Align align{Align::Outer};
   AlignBy align_by{AlignBy::Pos};
   bool skipnull{true};
@@ -401,10 +401,47 @@ public:
   }
   Catalog fillnull(const pluss::Timeline& value) const;
   Catalog fillnull(const pluss::Duration& value) const;
+  Catalog fill_null(double value) const { return fillnull(value); }
+  Catalog abs() const;
+  Catalog clip(double min_value, double max_value) const;
+  Catalog log() const;
+  Catalog exp() const;
+  Catalog round(std::int64_t decimals = 0) const;
+  Catalog add(double other) const;
+  Catalog radd(double other) const;
+  Catalog sub(double other) const;
+  Catalog rsub(double other) const;
+  Catalog mul(double other) const;
+  Catalog rmul(double other) const;
+  Catalog div(double other) const;
+  Catalog rdiv(double other) const;
+  Catalog pow(double other) const;
+  Catalog rpow(double other) const;
+  Catalog eq(double other) const;
+  Catalog eq(std::string_view other) const;
+  Catalog ne(double other) const;
+  Catalog ne(std::string_view other) const;
+  Catalog lt(double other, bool strict = true) const;
+  Catalog lt(std::string_view other, bool strict = true) const;
+  Catalog gt(double other, bool strict = true) const;
+  Catalog gt(std::string_view other, bool strict = true) const;
+  Catalog cumsum(bool skip_nulls = true) const;
+  Catalog cumprod(bool skip_nulls = true) const;
+  Catalog cummin(bool skip_nulls = true) const;
+  Catalog cummax(bool skip_nulls = true) const;
   Catalog dropnull() const;
   Catalog ffill() const;
   Catalog bfill() const;
   Catalog isnull() const;
+  // State predicates use the selected outer entry domain (labels when every
+  // key has labels, positions otherwise). Each result key is a dense Bool
+  // Stream: absent means no source cell, null means an existing invalid cell.
+  Catalog is_null(const TabelizePolicy& policy = {}) const;
+  Catalog is_absent(const TabelizePolicy& policy = {}) const;
+  Catalog is_valid(const TabelizePolicy& policy = {}) const;
+  // Extend numeric keys to that domain and replace only absent cells.
+  // Existing nulls remain null; nonnumeric keys are unchanged.
+  Catalog fill_absent(double value, const TabelizePolicy& policy = {}) const;
   // One row per stream counting NULL / NaN / +inf / -inf / finite cells (see DataFrame::count_kinds); streams may differ in length.
   pluss::table::DataFrame count_kinds() const;
   Catalog notnull() const;
@@ -455,24 +492,24 @@ public:
   // "<lhs><op><rhs>"); ragged operands follow the policy, nothing is dropped by default.
   Catalog combine(std::string_view lhs, std::string_view rhs, std::string_view op, std::string_view out_key = {},
                   const RaggedPolicy& policy = RaggedPolicy::defaults(OpClass::Elementwise)) const;
-  Catalog sum() const;
-  Catalog sum(ReduceAxis axis) const;
-  Catalog sum(const CatalogReduceOptions& options) const;
-  Catalog mean() const;
-  Catalog mean(ReduceAxis axis) const;
-  Catalog mean(const CatalogReduceOptions& options) const;
-  Catalog min() const;
-  Catalog min(ReduceAxis axis) const;
-  Catalog min(const CatalogReduceOptions& options) const;
-  Catalog max() const;
-  Catalog max(ReduceAxis axis) const;
-  Catalog max(const CatalogReduceOptions& options) const;
-  Catalog var() const;
-  Catalog var(ReduceAxis axis) const;
-  Catalog var(const CatalogReduceOptions& options) const;
-  Catalog std() const;
-  Catalog std(ReduceAxis axis) const;
-  Catalog std(const CatalogReduceOptions& options) const;
+  Stream sum() const;
+  Stream sum(Axis axis) const;
+  Stream sum(const CatalogReduceOptions& options) const;
+  Stream mean() const;
+  Stream mean(Axis axis) const;
+  Stream mean(const CatalogReduceOptions& options) const;
+  Stream min() const;
+  Stream min(Axis axis) const;
+  Stream min(const CatalogReduceOptions& options) const;
+  Stream max() const;
+  Stream max(Axis axis) const;
+  Stream max(const CatalogReduceOptions& options) const;
+  Stream var() const;
+  Stream var(Axis axis) const;
+  Stream var(const CatalogReduceOptions& options) const;
+  Stream std() const;
+  Stream std(Axis axis) const;
+  Stream std(const CatalogReduceOptions& options) const;
   // merge keeps every record the policy keeps; how = inner | left | right | outer.
   Catalog merge(const Catalog& other, std::string_view on, std::string_view how = "inner") const;
   // Relational join of two catalogs: match on the key streams alone, then rebuild

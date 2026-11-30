@@ -10,41 +10,6 @@
 
 namespace pluss::kindle {
 
-RaggedPolicy RaggedPolicy::defaults(OpClass op) {
-  RaggedPolicy p;  // Longest, Head, Skip, nulls Skip, Preserve, Report, min_support 1
-  switch (op) {
-    case OpClass::Reduce:
-      break;
-    case OpClass::Elementwise:
-      p.absent = RaggedAbsent::Null;
-      break;
-    case OpClass::Relational:
-      p.absent = RaggedAbsent::Null;  // a row with no partner is an explicit null
-      break;
-    case OpClass::Pairwise:
-      p.domain = RaggedDomain::Shortest;  // complete pairs only
-      break;
-    case OpClass::Plot:
-      break;
-    case OpClass::Rectangular:
-      p.absent = RaggedAbsent::Null;
-      p.materialize = RaggedMaterialize::Pad;
-      break;
-    case OpClass::Persist:
-      p.loss = RaggedLoss::Error;  // storage must not lose anything
-      break;
-  }
-  return p;
-}
-
-void RaggedPolicy::validate(std::string_view where) const {
-  PLUSS_CHECK(min_support >= 1, pluss::tils::OutputEngine::format("{}: min_support must be >= 1", where));
-  PLUSS_CHECK((absent == RaggedAbsent::Fill) == fill.has_value(),
-              pluss::tils::OutputEngine::format("{}: a fill value is required exactly when absent == Fill", where));
-  PLUSS_CHECK((domain == RaggedDomain::Anchor) == anchor_stream.has_value(),
-              pluss::tils::OutputEngine::format("{}: an anchor stream is required exactly when domain == Anchor", where));
-}
-
 std::vector<std::int64_t> RaggedLayout::presence() const {
   std::vector<std::int64_t> diff(static_cast<std::size_t>(longest) + 1, 0);
   for (std::size_t s = 0; s < extent.size(); ++s) {

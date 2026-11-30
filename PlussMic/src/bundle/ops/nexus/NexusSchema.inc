@@ -55,6 +55,16 @@ Nexus Nexus::add_relationship(const Relationship& rel) const {
 }
 
 Nexus& Nexus::add_relationship_(const Relationship& rel) {
+  if (rel.enforced) {
+    Nexus staged(clone_impl(impl_ref_()));
+    auto advisory = rel;
+    advisory.enforced = false;
+    staged.add_relationship_(advisory);
+    staged.mut_impl_().relationships_.back().enforced = true;
+    staged.require_enforced_("", "Nexus::add_relationship");
+    impl_ = std::move(staged.impl_);
+    return *this;
+  }
   auto& dst = mut_impl_();
   validate_relationship_payload(dst, rel, "Nexus::add_relationship");
   PLUSS_CHECK(dst.rel_name_to_pos_.find(rel.name) == dst.rel_name_to_pos_.end(),
@@ -72,6 +82,12 @@ Nexus Nexus::add_relationships(std::initializer_list<Relationship> rels) const {
 }
 
 Nexus& Nexus::add_relationships_(std::initializer_list<Relationship> rels) {
+  if (std::any_of(rels.begin(), rels.end(), [](const Relationship& rel) { return rel.enforced; })) {
+    Nexus staged(clone_impl(impl_ref_()));
+    for (const auto& rel : rels) staged.add_relationship_(rel);
+    impl_ = std::move(staged.impl_);
+    return *this;
+  }
   auto& dst = mut_impl_();
   dst.relationships_.reserve(dst.relationships_.size() + rels.size());
   dst.rel_name_to_pos_.reserve((dst.relationships_.size() + rels.size()) * 2 + 1);

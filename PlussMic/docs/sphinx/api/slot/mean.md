@@ -8,12 +8,12 @@
 ## Signature
 
 ```cpp
-Slot Slot::mean() const
+SlotValue Slot::mean() const
 ```
 
 ## What It Does
 
-Returns a new, single-value slot holding the arithmetic mean of the
+Returns a `SlotValue` holding the arithmetic mean of the
 slot's values.
 
 ## Parameters
@@ -22,8 +22,7 @@ slot's values.
 
 ## Returns
 
-`Slot`
-    A new `Series[float64]` slot with exactly one value: the mean.
+`SlotValue` holding the scalar result. Use `to_dbl()` or `to_int()` to read it, or `payload()` for the Pluss value.
 
 ## Examples
 
@@ -32,7 +31,7 @@ Example 1. Average three values.
 ```cpp
 auto slot = pluss::scribble::Slot({pluss::make_series(1), pluss::make_series(2), pluss::make_series(3)});
 auto out = slot.mean();
-std::cout << std::get<pluss::Series>(out.at(0)).host<double>()[0];
+std::cout << out.to_dbl();
 ```
 
 ### Output
@@ -45,8 +44,7 @@ std::cout << std::get<pluss::Series>(out.at(0)).host<double>()[0];
 
 - Always collapses to exactly one value, and the result is always
   `float64` regardless of the source values' dtype.
-- Bridges through [`kindelize()`](kindelize.md) internally — requires the
-  slot to be stream-compatible (a single, homogeneous numeric kind).
+- Delegates through the compatible typed Shelf operation; numeric reductions require a homogeneous numeric Slot.
 - Requires the slot to be defined — an undefined `Slot` throws
   `"Slot: undefined handle"`.
 

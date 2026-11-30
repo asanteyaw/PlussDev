@@ -8,15 +8,15 @@
 ## Signatures
 
 ```cpp
-Catalog Catalog::min() const
-Catalog Catalog::min(pluss::kindle::ReduceAxis axis) const
-Catalog Catalog::min(const pluss::kindle::CatalogReduceOptions& options) const
+Stream Catalog::min() const
+Stream Catalog::min(pluss::kindle::Axis axis) const
+Stream Catalog::min(const pluss::kindle::CatalogReduceOptions& options) const
 ```
 
 ## What It Does
 
-Returns minima either per stream (`ReduceAxis::Record`) or across the selected numeric
-keys row-by-row (`ReduceAxis::Key`).
+Returns a Stream of minima, either one result per key (`Axis::Entry`) or one result
+per aligned entry across the selected numeric keys (`Axis::Key`).
 
 ## Notes
 

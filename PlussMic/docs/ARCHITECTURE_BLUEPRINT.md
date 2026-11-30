@@ -12,12 +12,46 @@ specifies the common model; it does not claim that every operation already follo
 | Two-dimensional | DataFrame | Catalog | Registry |
 | Three-dimensional | Atlas | Archive | Axel |
 
+Use each family's own language in contracts and documentation: **Catalog keys
+are columns and entries are rows**; **Registry fields are columns and states
+are rows**. Table uses features and cases. The target public axis types are
+`kindle::Axis::{Key,Entry}` and `scribble::Axis::{Field,State}`; Table already
+has `table::Axis::{Feature,Case}`. An axis is a reusable direction for
+selection, ordering, reduction, and other operations, rather than a
+reduction-specific type. Kindle now uses `Axis::Entry/Key` for its first
+Catalog reduction methods; apply the same axis vocabulary as 2D parity grows.
+
 One-dimensional values have one cell at every position from zero to `size()-1`.
 Uneven field lengths and structural absence belong to Catalog and Registry, not
 Stream or Slot. A Slot cell contains exactly one scalar Pluss value or null; its
 kind can differ from the next cell's kind. Public operations retain common names
-such as `add` and `cumsum`, return their own family, and report invalid input
-with `pluss::Error`.
+such as `add` and `cumsum`, retain their family when dimensionality is
+preserved, and report invalid input with `pluss::Error`.
+
+### Dimensional return contract
+
+An **axis reduction** removes exactly one dimension; a **dimension-raising
+expansion** adds exactly one. The result remains in the same Table, Kindle, or
+Scribble family. This rule concerns dimensionality, not merely a change in
+element count. A window, grouped aggregate, or resample that retains its axis
+is a dimension-preserving operation with its own result contract.
+
+| Family | 1D reduction → scalar | 2D reduction → 1D | 3D reduction → 2D |
+| --- | --- | --- | --- |
+| Table | Shelf → ShelfValue | DataFrame → Shelf | Atlas → DataFrame |
+| Kindle | Stream → StreamValue | Catalog → Stream | Archive → Catalog |
+| Scribble | Slot → SlotValue | Registry → Slot | Axel → Registry |
+
+Dimension-raising expansion follows each row in reverse. Axis names describe
+what is consumed: `Catalog::sum(Axis::Key)` consumes keys and returns a Stream
+indexed by entries; `Catalog::sum(Axis::Entry)` consumes entries and returns a
+Stream indexed by keys. The equivalent Registry axes are Field and State.
+Preserve the surviving axis's identities and null/absent semantics.
+
+The current implementation only partly follows this rule. Shelf, Stream, and
+Slot scalar reductions and the first Catalog axis reductions follow it; other
+2D and 3D reductions still need a coordinated source, tests, examples, and docs
+migration and an explicit release compatibility note.
 
 ## Four independent questions
 
@@ -46,9 +80,11 @@ dense domain. A mixed Slot additionally has per-cell kind information.
 - Keep the column-level variant in Shelf and Stream. It selects one typed Pluss
   payload for the whole column and is not the per-cell variant cost described in
   the design discussion.
-- Stream delegates compatible operations directly to Shelf and wraps the result
-  as Stream, preserving the documented label and metadata rules.
-- A homogeneous Slot delegates directly to Shelf and wraps the result as Slot.
+- Stream delegates compatible operations directly to Shelf and wraps
+  dimension-preserving results as Stream, preserving the documented label and
+  metadata rules. Axis reductions wrap ShelfValue as StreamValue.
+- A homogeneous Slot delegates directly to Shelf and wraps
+  dimension-preserving results as Slot; axis reductions produce SlotValue.
   A mixed Slot validates the operation's kind rule, groups compatible values as
   needed, delegates directly to Shelf, and scatters results back to cell order.
   There is no Slot-through-Stream detour.
@@ -58,11 +94,32 @@ dense domain. A mixed Slot additionally has per-cell kind information.
   its typed 1D execution engine; Catalog owns the 2D plan and reassembles the
   result. Reuse vectorized Stream and Shelf kernels rather than making a
   per-cell 2D implementation.
+  An axis reduction unwraps the one-dimensional result as Stream.
 - Registry first performs mixed-kind and structural bookkeeping. It delegates
   compatible ragged operations to Catalog; for work Catalog cannot represent,
   Registry uses the same shared policies to coordinate batches of Slot
   operations. Slot is its mixed 1D execution engine. Registry reassembles the
   fields and observation domains without copying Catalog or Slot kernels.
+  An axis reduction returns Slot.
+- At 3D, Archive should delegate strict, aligned, same-schema work to Atlas
+  and coordinate Catalog operations when cross-sections vary in shape or schema.
+  Axel should perform mixed-kind bookkeeping first, then delegate representable
+  work to Archive (and therefore Atlas where appropriate); otherwise it
+  coordinates Registry operations. Share depth alignment and observation
+  policies instead of making a separate ragged-panel engine for each family.
+
+Delegation does not require a public `tabelize()`/`kindelize()` round trip.
+Use the shared domain plan and existing typed payload handles directly when
+the receiving engine can represent them. Materialize padding, reorder values,
+or change kind only when the requested operation actually requires it. A
+rectangular identity mapping must preserve typed storage and validity without
+text conversion or per-cell reconstruction. Keep public interop methods as
+explicit conversions; they may reuse the same fast plan, but an operation
+should not convert to another family and back merely to reuse a kernel.
+Benchmark identity, aligned-label, ragged-padded, and mixed-kind paths for
+allocations, retained memory, and elapsed time before calling delegation fast.
+The current Catalog `tabelize` identity path shares typed payloads; other
+conversion and 3D delegation routes still need this audit and measurement.
 - Keep `Slot::Value` as the public value boundary. The current hybrid keeps
   direct values for small or materialized Slots and compact kind-tag/offset
   references with typed child buffers for larger ones. The measured
@@ -120,8 +177,36 @@ reshaping, index/reindex, sampling, calendar/time, conversion, callbacks, and
 mutation in addition to alignment, observation state, and kind. A proposed
 family does not imply that PlussMic already exposes every named operation.
 
+### Implementation checkpoint before 2D parity
+
+The discussion's operation families and physical-storage proposals are in the
+linked audit. Coverage here means **recorded for a PlussMic decision**, not
+implemented or adopted as a public default. The current implementation is:
+
+| Contract | Current state | Remaining work |
+| --- | --- | --- |
+| Value, null, and absent | `ObservationState` distinguishes them; NaN and infinity remain values. | Apply participation and error rules per operation. |
+| Physical row domain | `ObservationDomain` supports dense, range, and sparse positions. | Integrate sparse/interior gaps through Catalog and Registry methods. |
+| Input mapping | `AlignmentMap` supports implicit positional and explicit gather maps; Catalog conversion uses it. | Centralize multi-input output-domain planning, label matching, anchored domains, and duplicate-label rejection. |
+| Ragged options | `pluss::mic::Policy::Ragged` owns existing operation defaults and validation; Kindle adapters exist. | Reconcile every older option and dispatch path, including unsupported combinations. |
+| Kind and result type | Existing Shelf, Stream, Slot, and Catalog kernels make local decisions. | Central kind compatibility and promotion plan; no silent mixed text conversion. |
+| Family decisions | The audit records selection, masks, ordered work, missing edits, grouping, joins, statistics, reshape, indexing, sampling, time, conversion, callbacks, mutation, and persistence. | Implement focused planners as those method families enter 2D parity; share domain/state/kind primitives instead of duplicating rules. |
+| Dimensional returns | 1D scalar reductions and six Catalog reductions follow the rank rule. | Migrate remaining 2D and 3D reducers and their callers. |
+
+The new Catalog and Registry unary `abs`, `clip`, `log`, and `exp` methods are
+an initial method slice, not proof of a completed policy layer. No method
+family is complete until its domain, observation, kind, shape, and error
+contracts are implemented and tested. The audit's open decisions must be
+settled for each family before claiming its parity.
+
 Before 2D methods grow, centralize the decisions in focused common policy
 files, with declarations in `*.h` and non-template implementations in `*.cpp`:
+
+Shared decisions belong in `pluss::mic::Policy`; rules specific to one family
+belong in that family's `Policy` namespace and call shared planners rather
+than copying them. Table, Kindle, Scribble, and Bundle should see the same
+shared domain and observation contracts. Build the shared primitives first,
+then add focused family policies with the methods and tests that need them.
 
 - `AlignmentPolicy`: choose the output domain, resolve positional or label
   matching, and produce reusable input mappings. Identity alignment must stay
@@ -179,6 +264,48 @@ method-specific choices, including Kleene logic, paired statistics, group-key
 nulls, join cardinality, heterogeneous transpose, index identity, calendar
 matching, conversion loss, and domain growth.
 
+### Agreed Catalog reduction baseline
+
+For a cross-key reduction (target API `ct.sum(Axis::Key)`), align entries by
+position from the head, use the outer/longest entry domain, and reduce only
+keys with an existing, valid numeric observation at each entry. An absent key
+entry contributes nothing. An existing null is skipped by the current default;
+a NaN remains a numeric value and follows the operation's nonfinite rule.
+The same participation rule applies to `mean`, `min`, `max`, `var`, `std`, and
+`count`, subject to each statistic's support and `ddof` requirements. For
+example, keys A=`[1,3]`, B=`[1]`, C=`[4,7,2]` produce cross-key sum
+`[6,10,2]`, count `[3,2,1]`, and mean `[2,5,2]`. A sample variance at the
+third entry is null because only one key contributes.
+
+`ct.sum(Axis::Key)` returns the reduced **Stream**, with entry identities.
+`ct.sum(Axis::Entry)` reduces down each key independently and returns a Stream
+with key identities, analogous to Table's case-axis reduction. The no-argument
+call defaults to **Entry**. These first Catalog reducers have completed their
+return-shape migration; the same rule still needs applying to other 2D methods.
+
+The existing `CatalogReduceOptions` allows inner/outer/strict domain choice,
+positional or label matching, null propagation, minimum contributing keys,
+head/tail positional alignment, a single scalar fill where supported, and a
+sample/population variance switch. A **per-key statistic fill** (for example,
+each key's own mean before the reduction) is a desired opt-in, not an
+implemented option. Design it as a focused preparation rule with clear null,
+NaN, and empty-key behavior; keep it out of the default path and avoid
+mandatory rectangular padding. New overrides should compose through the
+shared planner and retain the no-padding typed fast path whenever possible.
+
+Central policy vocabulary should use separate scoped enums for separate
+questions: `Alignment` (`Outer`, `Inner`, `Left`, `Right`, `Strict`), matching
+(`Position`, `Label`), positional anchor (`Head`, `Tail`), null handling,
+absence handling, nonfinite participation, kind compatibility, output domain,
+and operation scope. `Left`/`Right` apply to two-operand alignment; a reduction
+across many keys needs an explicit anchor key instead. Every operation accepts
+only meaningful enum values and raises `pluss::Error` for unsupported
+combinations. The shared internal vocabulary should adapt existing
+`Align`, `AlignBy`, and `RaggedPolicy`, with narrow public options for each
+operation family, rather than duplicating them or constructing one universal
+options object. Per-key fill, nonfinite handling, and additional type rules
+remain implementation proposals, not existing user options.
+
 These are design contracts, not blanket changes to established defaults. Before
 changing a public default, compare current Table, Kindle, Scribble behavior and
 write migration notes. The source discussion gives conflicting defaults in a
@@ -196,8 +323,9 @@ Policies must never force an implicit text-to-number conversion in mixed Slot.
    absent observation and from a valid NaN. Keep public names and exceptions.
 2. **One-dimensional delegation.** Finish direct Shelf delegation for Stream
    and Slot. Verify kind validation, null masks, labels, return family, and
-   `pluss::Error` for unsupported operations. Update the parity audit from
-   name gaps to semantic contracts.
+   `pluss::Error` for unsupported operations. Migrate axis reductions to
+   StreamValue/SlotValue with all callers, examples, and docs. Update the
+   parity audit from name gaps to semantic contracts.
 3. **Domains and alignment.** Introduce dense/range/sparse domains in Catalog
    first, then let Registry reuse the same raggedness rules after its mixed-kind
    bookkeeping. Catalog owns the policy and operation parity for ragged Streams;
@@ -210,15 +338,37 @@ Policies must never force an implicit text-to-number conversion in mixed Slot.
    domains. Registry performs its mixed-kind bookkeeping before dispatching
    through the same plans and compatible Catalog operations, or batch Slot
    operations where Catalog cannot represent the cell kinds. Test interior
-   gaps, labels, row relationships, and identity fast paths. Do not impose
-   sparse overhead on rectangular DataFrame.
+   gaps, labels, row relationships, and identity fast paths. Migrate Catalog
+   axis reductions to Stream, implement Registry reductions as Slot, and
+   introduce the reusable family-specific Axis spellings. Do not impose sparse
+   overhead on rectangular DataFrame.
 4. **Mixed Slot storage.** Retain the present hybrid while benchmarking
    direct, Shelf-backed, and compact tagged paths for construction, scans,
    arithmetic, access, slicing, and mutation on each platform. Tune only from
    measured workloads; preserve the public value interface and copy-on-write
    behavior.
 5. **Three-dimensional parity.** Extend the same domains and policies through
-   Atlas, Archive, and Axel, including depth alignment and lossless persistence.
+   Atlas, Archive, and Axel, including axis reductions to DataFrame, Catalog,
+   and Registry, depth alignment, and lossless persistence.
+
+### Three-dimensional panel contract
+
+An options panel can have a rectangular cross-section at each date while the
+number of contracts or available fields changes *between* dates. Archive must
+preserve those per-slice shapes and identities; it must not require ragged
+columns inside a Catalog to represent a ragged panel. Axel adds mixed cell
+kinds where needed. Atlas remains the strict, same-shape, same-schema cube for
+already aligned slices, such as simulation paths, fixed grids, image stacks,
+and repeated measurements on a stable cohort.
+
+Atlas's narrower contract should buy a measurable advantage on equivalent
+dense, aligned workloads, including work delegated from Archive or Axel. Its
+current vector of DataFrames and per-slice validation establish semantics but
+do not yet guarantee a faster physical layout. Before 3D parity is accepted,
+benchmark construction, retained memory, axis reduction, slicing, and repeated
+scans on equivalent dense inputs. Optimize Atlas's storage and dispatch where
+those measurements show overhead. Archive and Axel may be more efficient on
+sparse or varying-shape inputs because no cube padding is required.
 
 Each stage needs behavioral tests, a representative performance baseline, and
 reader-facing docs before the next stage depends on it. Property checks should

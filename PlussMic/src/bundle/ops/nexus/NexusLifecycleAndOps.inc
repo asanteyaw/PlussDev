@@ -261,6 +261,17 @@ Nexus& Nexus::apply_(std::string_view key, const std::function<pluss::table::Dat
   PLUSS_CHECK(it != dst.name_to_pos_.end(), "Nexus::apply: unknown key '" + std::string(key) + "'", std::string(key), pluss::exception::map_keys(dst.name_to_pos_));
   const auto updated = fn(dst.frames_[static_cast<std::size_t>(it->second)]);
   PLUSS_CHECK(updated.defined(), "Nexus::apply: callback returned undefined DataFrame");
+  if (std::any_of(dst.relationships_.begin(), dst.relationships_.end(), [&](const Relationship& rel) {
+        return rel.enforced && (rel.left_table == key || rel.right_table == key);
+      })) {
+    Nexus staged(clone_impl(dst));
+    auto& candidate = staged.mut_impl_();
+    candidate.frames_[static_cast<std::size_t>(it->second)] = updated;
+    invalidate_nexus_runtime(candidate);
+    staged.require_enforced_(key, "Nexus::apply");
+    impl_ = std::move(staged.impl_);
+    return *this;
+  }
   dst.frames_[static_cast<std::size_t>(it->second)] = updated;
   invalidate_nexus_runtime(dst);
   return *this;
@@ -278,7 +289,9 @@ Nexus Nexus::apply_all(const std::function<pluss::table::DataFrame(const pluss::
   }
   auto next = pluss::msharp::make_intrusive<detail::NexusImpl>(std::move(out));
   carry_schema_subset(src, *next);
-  return Nexus(std::move(next));
+  Nexus result(std::move(next));
+  result.require_enforced_("", "Nexus::apply_all");
+  return result;
 }
 
 Nexus Nexus::isnull() const {
@@ -389,7 +402,9 @@ Nexus Nexus::map_frames(const std::function<pluss::table::DataFrame(const pluss:
   }
   auto next = pluss::msharp::make_intrusive<detail::NexusImpl>(std::move(out));
   carry_schema_subset(src, *next);
-  return Nexus(std::move(next));
+  Nexus result(std::move(next));
+  result.require_enforced_("", "Nexus::map_frames");
+  return result;
 }
 
 Nexus Nexus::flow(const std::function<Nexus(const Nexus&)>& fn) const {

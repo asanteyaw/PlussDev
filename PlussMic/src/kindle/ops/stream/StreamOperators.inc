@@ -49,9 +49,29 @@ Stream Stream::between(double lo, double hi, bool inclusive) const {
   return wrap_flag_with_label(*this, to_shelf().between(lo, hi, inclusive));
 }
 
+Stream Stream::between(double lo, double hi, bool include_left, bool include_right) const {
+  PLUSS_CHECK(defined(), "Stream::between: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().between(lo, hi, include_left, include_right));
+}
+
 Stream Stream::between(std::string_view lo, std::string_view hi, bool inclusive) const {
   PLUSS_CHECK(defined(), "Stream::between: undefined operand");
   return wrap_flag_with_label(*this, to_shelf().between(lo, hi, inclusive));
+}
+
+Stream Stream::between(std::string_view lo, std::string_view hi, bool include_left, bool include_right) const {
+  PLUSS_CHECK(defined(), "Stream::between: undefined operand");
+  return wrap_flag_with_label(*this, to_shelf().between(lo, hi, include_left, include_right));
+}
+
+Stream Stream::between(const Stream& lo, const Stream& hi, bool inclusive) const {
+  return between(lo, hi, inclusive, inclusive);
+}
+
+Stream Stream::between(const Stream& lo, const Stream& hi, bool include_left, bool include_right) const {
+  PLUSS_CHECK(defined() && lo.defined() && hi.defined(), "Stream::between: undefined operand");
+  return wrap_flag_with_label(*this,
+      to_shelf().between(lo.to_shelf(), hi.to_shelf(), include_left, include_right));
 }
 
 #define PLUSS_STREAM_NAMED_BINARY(method)                                      \

@@ -558,6 +558,136 @@ pluss::table::DataFrame Catalog::count_kinds() const {
   return pluss::table::detail::kind_counts_frame(keys(), columns);
 }
 
+Catalog Catalog::abs() const {
+  return transform([](const Stream& stream) {
+    return stream.kind() == StreamKind::Series ? stream.abs() : stream;
+  });
+}
+
+Catalog Catalog::clip(double min_value, double max_value) const {
+  return transform([&](const Stream& stream) {
+    return stream.kind() == StreamKind::Series
+               ? stream.clip(min_value, max_value) : stream;
+  });
+}
+
+Catalog Catalog::log() const {
+  return transform([](const Stream& stream) {
+    return stream.kind() == StreamKind::Series ? stream.log() : stream;
+  });
+}
+
+Catalog Catalog::exp() const {
+  return transform([](const Stream& stream) {
+    return stream.kind() == StreamKind::Series ? stream.exp() : stream;
+  });
+}
+
+namespace {
+template <class Fn>
+auto numeric_stream_operation(Fn fn) {
+  return [fn = std::move(fn)](const Stream& stream) {
+    return stream.kind() == StreamKind::Series ? fn(stream) : stream;
+  };
+}
+} // namespace
+
+Catalog Catalog::round(std::int64_t decimals) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.round(decimals); }));
+}
+
+Catalog Catalog::add(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.add(other); }));
+}
+
+Catalog Catalog::radd(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.radd(other); }));
+}
+
+Catalog Catalog::sub(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.sub(other); }));
+}
+
+Catalog Catalog::rsub(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rsub(other); }));
+}
+
+Catalog Catalog::mul(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.mul(other); }));
+}
+
+Catalog Catalog::rmul(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rmul(other); }));
+}
+
+Catalog Catalog::div(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.div(other); }));
+}
+
+Catalog Catalog::rdiv(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rdiv(other); }));
+}
+
+Catalog Catalog::pow(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.pow(other); }));
+}
+
+Catalog Catalog::rpow(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rpow(other); }));
+}
+
+Catalog Catalog::eq(double other) const {
+  return transform([=](const Stream& s) { return s.eq(other); });
+}
+
+Catalog Catalog::eq(std::string_view other) const {
+  const std::string text(other);
+  return transform([=](const Stream& s) { return s.eq(text); });
+}
+
+Catalog Catalog::ne(double other) const {
+  return transform([=](const Stream& s) { return s.ne(other); });
+}
+
+Catalog Catalog::ne(std::string_view other) const {
+  const std::string text(other);
+  return transform([=](const Stream& s) { return s.ne(text); });
+}
+
+Catalog Catalog::lt(double other, bool strict) const {
+  return transform([=](const Stream& s) { return strict ? s.lt(other) : s.le(other); });
+}
+
+Catalog Catalog::lt(std::string_view other, bool strict) const {
+  const std::string text(other);
+  return transform([=](const Stream& s) { return strict ? s.lt(text) : s.le(text); });
+}
+
+Catalog Catalog::gt(double other, bool strict) const {
+  return transform([=](const Stream& s) { return strict ? s.gt(other) : s.ge(other); });
+}
+
+Catalog Catalog::gt(std::string_view other, bool strict) const {
+  const std::string text(other);
+  return transform([=](const Stream& s) { return strict ? s.gt(text) : s.ge(text); });
+}
+
+Catalog Catalog::cumsum(bool skip_nulls) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.cumsum(skip_nulls); }));
+}
+
+Catalog Catalog::cumprod(bool skip_nulls) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.cumprod(skip_nulls); }));
+}
+
+Catalog Catalog::cummin(bool skip_nulls) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.cummin(skip_nulls); }));
+}
+
+Catalog Catalog::cummax(bool skip_nulls) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.cummax(skip_nulls); }));
+}
+
 Catalog Catalog::isnull() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
@@ -565,6 +695,82 @@ Catalog Catalog::isnull() const {
   out.reserve(static_cast<std::size_t>(nstreams()));
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].isnull());
+  }
+  return Catalog(std::move(out));
+}
+
+namespace {
+Catalog catalog_observation_state(const Catalog& catalog, pluss::mic::ObservationState requested,
+                                  const TabelizePolicy& policy) {
+  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
+  const auto plan = build_alignment_plan(catalog.keys(), [&] {
+    std::vector<Stream> streams;
+    streams.reserve(catalog.keys().size());
+    for (const auto& key : catalog.keys()) streams.push_back(catalog.keys(key));
+    return streams;
+  }(), policy);
+  const auto length = plan.target_len;
+  std::vector<std::pair<std::string, Stream>> out;
+  out.reserve(catalog.keys().size());
+  for (std::size_t key_i = 0; key_i < catalog.keys().size(); ++key_i) {
+    const auto& key = catalog.keys()[key_i];
+    const auto stream = catalog.keys(key);
+    const auto source_valid = validity_or_all_true(stream);
+    auto mask = pluss::series::zeros({length}, pluss::codem::ScalarType::Bool);
+    auto* data = reinterpret_cast<bool*>(mask.raw_data());
+    for (std::int64_t entry = 0; entry < length; ++entry) {
+      auto location = plan.source_index_by_stream[key_i].locate(entry);
+      if (location.physical_position) {
+        location = location.with_validity(source_valid[static_cast<std::size_t>(*location.physical_position)]);
+      }
+      data[entry] = location.state == requested;
+    }
+    out.emplace_back(key, Stream(std::move(mask), std::nullopt, plan.label_axis));
+  }
+  return Catalog(std::move(out));
+}
+} // namespace
+
+Catalog Catalog::is_null(const TabelizePolicy& policy) const {
+  return catalog_observation_state(*this, pluss::mic::ObservationState::Null, policy);
+}
+
+Catalog Catalog::is_absent(const TabelizePolicy& policy) const {
+  return catalog_observation_state(*this, pluss::mic::ObservationState::Absent, policy);
+}
+
+Catalog Catalog::is_valid(const TabelizePolicy& policy) const {
+  return catalog_observation_state(*this, pluss::mic::ObservationState::Value, policy);
+}
+
+Catalog Catalog::fill_absent(double value, const TabelizePolicy& requested) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  TabelizePolicy policy = requested;
+  PLUSS_CHECK(policy.align == Align::Outer,
+              "Catalog::fill_absent: outer alignment is required to retain all entries");
+  policy.fill = FillPolicy::Null;
+  policy.fill_scalar.reset();
+  const auto plan = build_alignment_plan(impl_ref_().keys_, impl_ref_().streams_, policy);
+  std::vector<std::pair<std::string, Stream>> out;
+  out.reserve(impl_ref_().streams_.size());
+  for (std::size_t i = 0; i < impl_ref_().streams_.size(); ++i) {
+    const auto& stream = impl_ref_().streams_[i];
+    if (stream.kind() != StreamKind::Series ||
+        plan.source_index_by_stream[i].identity_for(stream.size())) {
+      out.emplace_back(impl_ref_().keys_[i], stream);
+      continue;
+    }
+    const auto& positions = plan.source_index_by_stream[i];
+    auto absent = pluss::series::zeros({plan.target_len}, pluss::codem::ScalarType::Bool);
+    auto* bits = reinterpret_cast<bool*>(absent.raw_data());
+    for (std::int64_t entry = 0; entry < plan.target_len; ++entry) {
+      bits[entry] = positions.locate(entry).state == pluss::mic::ObservationState::Absent;
+    }
+    // The gathered Shelf still carries its source labels. Selection here is
+    // positional; the aligned label axis is attached to the resulting Stream.
+    auto padded = build_aligned_shelf(stream, positions, policy).label().reset();
+    padded = padded.put(pluss::table::Shelf(absent), value);
+    out.emplace_back(impl_ref_().keys_[i], Stream::from_shelf(padded, plan.label_axis));
   }
   return Catalog(std::move(out));
 }
@@ -632,7 +838,7 @@ Catalog Catalog::ndistinct(DistinctOptions options) const {
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(static_cast<std::size_t>(nstreams()));
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].ndistinct(options));
+    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].ndistinct(options).stream());
   }
   return Catalog(std::move(out));
 }

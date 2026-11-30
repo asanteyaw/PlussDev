@@ -298,63 +298,64 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
                                           const pluss::mic::AlignmentMap& source_index,
                                           const TabelizePolicy& policy) {
   const auto target_len = source_index.size();
+  // Rectangular and exactly aligned inputs already have the desired typed
+  // payload and validity mask. Keep them on the shared-handle path.
+  if (source_index.identity_for(stream.size())) {
+    return apply_fill_policy(stream.to_shelf(), stream.kind(), policy);
+  }
   const auto source = stream.to_shelf();
-  const auto source_note = source.cast().note().as_note();
-  const auto source_valid = validity_or_all_true(stream);
-
-  std::vector<std::string> values(static_cast<std::size_t>(target_len));
-  std::vector<bool> valid(static_cast<std::size_t>(target_len), false);
-  for (std::int64_t out_i = 0; out_i < target_len; ++out_i) {
-    const auto location = source_index.locate(out_i);
-    if (location.state == pluss::mic::ObservationState::Absent) continue;
-    const auto src_i = *location.physical_position;
-    PLUSS_CHECK(src_i < stream.size(), "Catalog::tabelize: source index out of bounds");
-    values[static_cast<std::size_t>(out_i)] = std::string(source_note.at(src_i));
-    valid[static_cast<std::size_t>(out_i)] = source_valid[static_cast<std::size_t>(src_i)];
-  }
-
-  const std::array<std::int64_t, 1> shape{target_len};
-  auto note = pluss::make_note(values, shape);
-  pluss::table::Shelf out_note(note, optional_mask_from_valid(valid));
-
-  pluss::table::Shelf out{};
-  try {
-    switch (stream.kind()) {
-      case StreamKind::Series:
-        out = out_note.cast({.series_dtype = stream.as_series().scalar_type()}).series();
-        break;
-      case StreamKind::Note:
-        out = out_note;
-        break;
-      case StreamKind::Timeline:
-        out = out_note.cast().timeline();
-        break;
-      case StreamKind::Duration: {
-        const auto source_values = stream.as_duration().host();
-        std::vector<std::int64_t> duration_values(
-            static_cast<std::size_t>(target_len), 0);
-        for (std::int64_t out_i = 0; out_i < target_len; ++out_i) {
-          const auto location = source_index.locate(out_i);
-          if (location.state != pluss::mic::ObservationState::Absent) {
-            const auto src_i = *location.physical_position;
-            duration_values[static_cast<std::size_t>(out_i)] =
-                source_values[static_cast<std::size_t>(src_i)];
-          }
-        }
-        out = pluss::table::Shelf(
-            pluss::duration::nanos(std::move(duration_values), {target_len}),
-            optional_mask_from_valid(valid));
-        break;
+  // Gather the original typed payload directly. Text conversion loses exact
+  // integer values and makes aligned rectangular delegation needlessly slow.
+  // An absent position gathers a safe placeholder and is masked afterward.
+  // A wholly empty source cannot supply that placeholder; handle it below.
+  if (stream.size() > 0 || target_len == 0) {
+    std::vector<std::int64_t> indices;
+    std::vector<std::int64_t> absent_positions;
+    indices.reserve(static_cast<std::size_t>(target_len));
+    for (std::int64_t out_i = 0; out_i < target_len; ++out_i) {
+      const auto location = source_index.locate(out_i);
+      if (location.state == pluss::mic::ObservationState::Absent) {
+        indices.push_back(0);
+        absent_positions.push_back(out_i);
+        continue;
       }
+      const auto src_i = *location.physical_position;
+      PLUSS_CHECK(src_i < stream.size(), "Catalog::tabelize: source index out of bounds");
+      indices.push_back(src_i);
     }
-  } catch (const std::exception&) {
-    if (policy.dtype == DTypePolicy::BestEffort && stream.kind() == StreamKind::Series) {
-      out = out_note.cast({.series_dtype = pluss::codem::ScalarType::Float64}).series();
-    } else {
-      throw;
+    auto out = source.take(indices);
+    if (!absent_positions.empty()) {
+      // Shelf::take already gathered the source validity. Extend that mask
+      // only where this Catalog has no source observation at all.
+      std::vector<bool> valid(static_cast<std::size_t>(target_len), true);
+      if (const auto& gathered = pluss::table::detail::validity_mask(out); gathered) {
+        valid = gathered->host<bool>();
+      }
+      for (const auto entry : absent_positions) valid[static_cast<std::size_t>(entry)] = false;
+      if (auto mask = optional_mask_from_valid(valid)) out = pluss::table::detail::with_mask(out, *mask);
     }
+    return apply_fill_policy(std::move(out), stream.kind(), policy);
   }
 
+  const auto null_mask = pluss::series::zeros({target_len}, pluss::codem::ScalarType::Bool);
+  pluss::table::Shelf out;
+  switch (stream.kind()) {
+    case StreamKind::Series:
+      out = pluss::table::Shelf(
+          pluss::series::zeros({target_len}, stream.as_series().scalar_type()), null_mask);
+      break;
+    case StreamKind::Note:
+      out = pluss::table::Shelf(pluss::make_note(std::vector<std::string>(
+          static_cast<std::size_t>(target_len)), {target_len}), null_mask);
+      break;
+    case StreamKind::Timeline:
+      out = pluss::table::Shelf(pluss::timeline::epoch({target_len}), null_mask);
+      break;
+    case StreamKind::Duration:
+      out = pluss::table::Shelf(pluss::duration::nanos(
+          std::vector<std::int64_t>(static_cast<std::size_t>(target_len), 0), {target_len}), null_mask);
+      break;
+  }
   return apply_fill_policy(std::move(out), stream.kind(), policy);
 }
 
@@ -448,7 +449,13 @@ AlignmentPlan build_alignment_plan(const std::vector<std::string>& keys,
   }
 
   plan.target_len = static_cast<std::int64_t>(target_labels.size());
-  for (const auto& lut : label_to_idx) {
+  for (std::size_t stream_i = 0; stream_i < label_to_idx.size(); ++stream_i) {
+    if (labels[stream_i] == target_labels) {
+      plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::positional(
+          pluss::mic::ObservationDomain::dense(plan.target_len), plan.target_len));
+      continue;
+    }
+    const auto& lut = label_to_idx[stream_i];
     std::vector<std::int64_t> map(static_cast<std::size_t>(plan.target_len), -1);
     for (std::int64_t i = 0; i < plan.target_len; ++i) {
       const auto it = lut.find(target_labels[static_cast<std::size_t>(i)]);

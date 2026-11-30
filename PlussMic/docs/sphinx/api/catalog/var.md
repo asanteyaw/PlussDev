@@ -8,15 +8,15 @@
 ## Signatures
 
 ```cpp
-Catalog Catalog::var() const
-Catalog Catalog::var(pluss::kindle::ReduceAxis axis) const
-Catalog Catalog::var(const pluss::kindle::CatalogReduceOptions& options) const
+Stream Catalog::var() const
+Stream Catalog::var(pluss::kindle::Axis axis) const
+Stream Catalog::var(const pluss::kindle::CatalogReduceOptions& options) const
 ```
 
 ## What It Does
 
-Computes variance either per stream (`ReduceAxis::Record`) or across the selected numeric
-keys row-by-row (`ReduceAxis::Key`).
+Returns a Stream of variance estimates, either one result per key (`Axis::Entry`)
+or one result per aligned entry across the selected numeric keys (`Axis::Key`).
 
 ## Options
 

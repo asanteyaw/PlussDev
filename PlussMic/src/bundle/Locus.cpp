@@ -269,6 +269,15 @@ Locus& Locus::with_(std::string_view name, const pluss::kindle::Catalog& value) 
   const std::string key(name);
   const auto it = impl.name_to_pos_.find(key);
   if (it != impl.name_to_pos_.end()) {
+    if (std::any_of(impl.relationships_.begin(), impl.relationships_.end(), [&](const Relationship& rel) {
+          return rel.enforced && (rel.left_table == key || rel.right_table == key);
+        })) {
+      auto staged = clone_();
+      staged.impl_mut_().catalogs_[it->second] = value;
+      staged.require_enforced_(key, "Locus::with");
+      impl_ = std::move(staged.impl_);
+      return *this;
+    }
     impl.catalogs_[it->second] = value;
   } else {
     impl.name_to_pos_.emplace(key, impl.keys_.size());
@@ -314,6 +323,16 @@ std::optional<locus::Relationship> Locus::relationship(std::string_view name) co
 }
 
 Locus& Locus::link_(const locus::Relationship& rel) {
+  if (rel.enforced) {
+    auto staged = clone_();
+    auto advisory = rel;
+    advisory.enforced = false;
+    staged.link_(advisory);
+    staged.impl_mut_().relationships_.back().enforced = true;
+    staged.require_enforced_("", "Locus::link");
+    impl_ = std::move(staged.impl_);
+    return *this;
+  }
   auto& impl = impl_mut_();
   PLUSS_CHECK(impl.name_to_pos_.count(rel.left_table) != 0,
               "Locus::link: unknown catalog '" + rel.left_table + "'");
@@ -500,6 +519,15 @@ std::vector<locus::LinkAudit> Locus::audit(const locus::JoinOptions& options) co
   out.reserve(src.relationships_.size());
   for (const auto& rel : src.relationships_) out.push_back(audit_link(src, rel, options));
   return out;
+}
+void Locus::require_enforced_(std::string_view changed, std::string_view where) const {
+  const auto& src = impl_ref_();
+  for (const auto& rel : src.relationships_) {
+    if (!rel.enforced || (!changed.empty() && rel.left_table != changed && rel.right_table != changed)) continue;
+    const auto result = audit_link(src, rel, {});
+    PLUSS_CHECK(result.status == RelationshipValidationStatus::Validated,
+                std::string(where) + ": enforced relationship '" + rel.name + "' would be violated: " + result.message);
+  }
 }
 locus::LinkAudit Locus::audit(std::string_view name, const locus::JoinOptions& options) const {
   const auto& src = impl_ref_();
@@ -808,6 +836,15 @@ Locus& Locus::apply_(std::string_view name, const CatalogFn& fn) {
   PLUSS_CHECK(it != impl.name_to_pos_.end(), "Locus::apply: unknown catalog '" + std::string(name) + "'");
   auto updated = fn(impl.catalogs_[it->second]);
   PLUSS_CHECK(updated.defined(), "Locus::apply: callback returned an undefined Catalog");
+  if (std::any_of(impl.relationships_.begin(), impl.relationships_.end(), [&](const Relationship& rel) {
+        return rel.enforced && (rel.left_table == name || rel.right_table == name);
+      })) {
+    auto staged = clone_();
+    staged.impl_mut_().catalogs_[it->second] = std::move(updated);
+    staged.require_enforced_(name, "Locus::apply");
+    impl_ = std::move(staged.impl_);
+    return *this;
+  }
   impl.catalogs_[it->second] = std::move(updated);
   return *this;
 }
@@ -915,8 +952,15 @@ Locus Locus::fillneginf(double value) const {
 }
 
 Locus Locus::apply_all(const CatalogFn& fn) const {
+  PLUSS_CHECK(static_cast<bool>(fn), "Locus::apply_all: callback is empty");
   auto out = clone_();
-  for (const auto& name : keys()) out.apply_(name, fn);
+  auto& candidate = out.impl_mut_();
+  for (auto& catalog : candidate.catalogs_) {
+    auto updated = fn(catalog);
+    PLUSS_CHECK(updated.defined(), "Locus::apply_all: callback returned an undefined Catalog");
+    catalog = std::move(updated);
+  }
+  out.require_enforced_("", "Locus::apply_all");
   return out;
 }
 
@@ -970,6 +1014,12 @@ Locus Locus::add_relationships(std::initializer_list<locus::Relationship> rels) 
 }
 
 Locus& Locus::add_relationships_(std::initializer_list<locus::Relationship> rels) {
+  if (std::any_of(rels.begin(), rels.end(), [](const Relationship& rel) { return rel.enforced; })) {
+    auto staged = clone_();
+    for (const auto& rel : rels) staged.link_(rel);
+    impl_ = std::move(staged.impl_);
+    return *this;
+  }
   for (const auto& rel : rels) link_(rel);
   return *this;
 }

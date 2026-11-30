@@ -4,8 +4,10 @@ Status: design inventory, not a change of public defaults. Source: the local
 `data_manip_design_QA.md` discussion, including its earlier 22-family inventory,
 later consolidated families, storage chapters, and final matrix. The discussion
 supplies useful *questions*; PlussMic's own
-Table, Kindle, and Scribble contracts determine the answers. The 1D parity gate
-comes before any new 2D implementation.
+Table, Kindle, and Scribble contracts determine the answers. The 1D
+method-name gate is closed, while the shared-signature and behavior audit
+remains open. A first, narrow slice of 2D work exists; it does not establish
+2D policy or method parity.
 
 ## Existing contracts to preserve while deciding
 
@@ -22,6 +24,16 @@ comes before any new 2D implementation.
   the families remain shared, and invalid inputs raise `pluss::Error`.
 - Table's rectangular case must retain an identity/contiguous fast path. A
   general domain planner cannot allocate a row mapping for that case.
+- Use Kindle vocabulary: Catalog **keys** are columns and **entries** are rows.
+  Use Scribble vocabulary: Registry **fields** are columns and **states** are
+  rows. Target reusable axis names are Kindle `Axis::Key/Entry` and Scribble
+  `Axis::Field/State`; Kindle's first Catalog reductions now use `Axis::Entry/Key`.
+- Axis reductions lower rank by one (Shelf/Stream/Slot to value wrappers;
+  DataFrame/Catalog/Registry to Shelf/Stream/Slot;
+  Atlas/Archive/Axel to DataFrame/Catalog/Registry). Dimension-raising
+  expansion reverses this map. Window/group/resample operations retaining
+  their axes are separate contracts. The first 1D and Catalog methods have
+  migrated; other 2D and 3D methods still need the same coordinated migration.
 
 ## Shared questions
 
@@ -163,6 +175,46 @@ test; a suggestion in the source discussion is not a default by itself.
 | Sampling and calendar | Row sampling versus independent fields; short fields/weights; calendar domain, as-of direction, timezone and DST policy. |
 | Export and callbacks | Strict/outer/inner/pad conversion; presence/validity retention; callback output domain, lifetime, exceptions, and execution order. |
 | Storage and execution | Packed-domain threshold, copy-on-write, chunking, SIMD/parallel reproducibility; benchmark before changing the identity path. |
+
+The cross-key reduction default is **settled**: outer positional alignment
+from the head; each entry reduces only keys with an existing valid value.
+Absent entries and, by current default, existing nulls contribute nothing.
+`[1,3]`, `[1]`, and `[4,7,2]` therefore yield sum `[6,10,2]`. Keep this
+default and offer explicit domain, alignment, null, and fill overrides. The
+cross-key result is a Stream indexed by entries; the entry-axis result is a
+Stream indexed by keys. Catalog `sum`, `mean`, `min`, `max`, `var`, and `std`
+have completed this return migration. Keep the no-argument Entry axis default.
+Per-key mean padding is a desired opt-in and is not yet implemented; only one
+scalar fill exists today. The reduction/scans row above remains open for
+statistic-specific support and scan null behavior.
+
+An `Alignment` enum can express `Outer`, `Inner`, `Left`, `Right`, and `Strict`
+for operations where they apply. Keep matching (`Position`/`Label`),
+head/tail anchor, null rule, absence rule, nonfinite rule, kind compatibility,
+and scope in separate scoped enums. `Left`/`Right` refer to two operands;
+multi-key reduction uses an explicit anchor key. The public options for a
+method expose only valid choices and reject unsupported combinations with
+`pluss::Error`. Adapt existing `Align`, `AlignBy`, and `RaggedPolicy` through
+the central planner; do not maintain competing policy systems.
+
+### Cross-key reduction opt-ins
+
+| Choice | Existing public path | Extension to design |
+| --- | --- | --- |
+| Consumed axis | `kindle::Axis::Key/Entry` on first Catalog reducers | Apply the reusable axis to remaining methods; keep Entry the no-argument default. |
+| Entry domain | `Align::Outer/Inner/Strict` | Anchor one named key for a multi-key reduction; `Left/Right` only for two-operand plans. |
+| Correspondence | `AlignBy::Pos/Label` | Central matching plan for interior gaps and duplicate labels. |
+| Positional placement | `RaggedAnchor::Head/Tail` | Explicit label/time-distance rules where needed. |
+| Absent key entry | `RaggedEnd::Skip/Null`; optional one `fill_scalar` on the padded path | Per-key fill source (own mean, median, or named value), with defined empty-key behavior. |
+| Existing null | `skipnull` true/false | Focused fill/error policies if a method needs them. |
+| Minimum support | `min_streams` on the native cross-key path | Specify per-statistic support and result null for insufficient contributors. |
+| Variance denominator | `unbiased` true/false | A named `ddof` when the API is migrated. |
+| Kind and nonfinite | Cross-key reduction requires Series keys; NaN remains a value | Explicit compatibility/promotion and nonfinite policy only after the numeric contracts and tests exist. |
+
+The option rows are independent decisions. A method accepts the meaningful
+subset and rejects impossible combinations; it never silently ignores a
+setting. The default outer/head/skip path must remain a direct typed reduction
+without padding or a per-entry boxed value loop.
 
 ## Centralization without a giant policy object
 

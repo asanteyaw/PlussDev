@@ -34,8 +34,13 @@ takes the left and right key column names separately; the four-argument form use
 shared key name on both sides. `add_relationship`/`add_relationships` are the same
 declaration, spelled to take a `Relationship` value (or several) directly -- useful
 when you already have one built, for example restored from a saved workspace.
-`cardinality` is enforced at join time ([`join`](join.md)), not at link time: `link()`
-only checks that both tables and both key columns exist.
+For advisory links, `cardinality` is checked at join time ([`join`](join.md)); `link()`
+checks that both tables and both key columns exist.
+
+For a relationship that must stay valid as catalogs change, set its `enforced` field
+to `true` before calling `link(rel)`. The current data must pass the relationship
+audit, and later `with`, `apply`, and mapped workspace updates are checked before
+the result is accepted. The default remains an advisory link.
 
 An unnamed relationship is auto-named `"left->right"`; linking the same pair again
 gets a distinct auto-name (`"...#2"`, and so on) rather than colliding. An *explicit*

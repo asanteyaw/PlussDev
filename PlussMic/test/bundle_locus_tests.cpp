@@ -23,6 +23,7 @@
 namespace {
 
 using pluss::bundle::Locus;
+using pluss::bundle::Nexus;
 using pluss::bundle::locus::JoinHow;
 using pluss::bundle::locus::JoinPath;
 using pluss::bundle::locus::JoinSpec;
@@ -1272,6 +1273,53 @@ void test_in_place_and_sharing() {
   expect(live.nexus(inner).ntables() == 4 && live.nexus().ntables() == 4, "a per-call policy gets its own cache entry");
 }
 
+void test_enforced_relationships() {
+  Catalog customers(Streams{{"id", nums({1.0, 2.0})}});
+  Catalog orders(Streams{{"cust_id", nums({1.0, 2.0})}});
+  Relationship rel;
+  rel.name = "orders_to_customers";
+  rel.left_table = "orders";
+  rel.right_table = "customers";
+  rel.keys = {{"cust_id", "id"}};
+  rel.enforced = true;
+
+  auto locus = Locus({{"orders", orders}, {"customers", customers}}).link(rel);
+  expect(locus.relationship(rel.name)->enforced, "Locus retains the enforcement flag");
+  const auto broken_orders = Catalog(Streams{{"cust_id", nums({1.0, 9.0})}});
+  expect_throw([&] { (void)locus.with("orders", broken_orders); },
+               "Locus rejects an update with a foreign-key orphan");
+  expect_throw([&] { locus.with_("orders", broken_orders); },
+               "Locus rejects an in-place update with a foreign-key orphan");
+  expect(locus.audit(rel.name).status == RelationshipValidationStatus::Validated,
+         "a rejected Locus update leaves its original data valid");
+  expect_throw([&] { locus.apply_("orders", [&](const Catalog&) { return broken_orders; }); },
+               "Locus checks callback updates");
+  expect_throw([&] { (void)Locus({{"orders", broken_orders}, {"customers", customers}}).link(rel); },
+               "Locus refuses an enforced link over invalid existing data");
+
+  auto nexus = locus.nexus();
+  expect(nexus.relationship(rel.name)->enforced, "Nexus bridge retains enforcement");
+  const auto broken_frame = broken_orders.tabelize();
+  expect_throw([&] { nexus.apply_("orders", [&](const pluss::table::DataFrame&) { return broken_frame; }); },
+               "Nexus checks in-place frame updates");
+  expect(nexus.validate_relationship(rel.name), "a rejected Nexus update leaves its original data valid");
+  expect_throw([&] { (void)nexus.map_frames([&](const pluss::table::DataFrame& frame) {
+    return frame.get("cust_id").has_value() ? broken_frame : frame;
+  }); }, "Nexus checks mapped workspaces");
+
+  namespace fs = std::filesystem;
+  const auto dir = fs::temp_directory_path() / ("enforced_link_test_" + std::to_string(::getpid()));
+  fs::remove_all(dir);
+  pluss::bundle::locus::StoreOptions options;
+  options.kind = pluss::bundle::nexus::StoreKind::Csv;
+  locus.save(dir.string(), options);
+  const auto restored = Locus::read(dir.string(), options);
+  expect(restored.relationship(rel.name)->enforced, "Locus persistence retains the enforcement flag");
+  expect_throw([&] { (void)restored.with("orders", broken_orders); },
+               "a restored constraint rejects a broken update");
+  fs::remove_all(dir);
+}
+
 } // namespace
 
 int main() {
@@ -1296,6 +1344,7 @@ int main() {
     test_alignment_cache();
     test_hardening_edges();
     test_in_place_and_sharing();
+    test_enforced_relationships();
   } catch (const std::exception& e) {
     std::cerr << "[bundle_locus_tests] failure: " << e.what() << "\n";
     return 1;

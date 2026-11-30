@@ -345,6 +345,7 @@ private:
   Locus clone_() const;
   const detail::LocusImpl& impl_ref_() const;
   detail::LocusImpl& impl_mut_();
+  void require_enforced_(std::string_view changed, std::string_view where) const;
 
   pluss::msharp::intrusive_ptr<detail::LocusImpl> impl_{nullptr};
 };

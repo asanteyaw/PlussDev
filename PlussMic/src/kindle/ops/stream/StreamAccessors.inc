@@ -152,29 +152,29 @@ Stream StreamNoteAccessor::fullmatch(std::string_view pattern) const {
   return shelf_accessor_stream_result(base_, [&](const pluss::table::Shelf& t) { return t.nt().fullmatch(pattern); });
 }
 
-pluss::table::DataFrame StreamNoteAccessor::findall(std::string_view pattern) const {
-  return base_.to_shelf().nt().findall(pattern);
+Catalog StreamNoteAccessor::findall(std::string_view pattern) const {
+  return base_.to_shelf().nt().findall(pattern).kindelize();
 }
 
-pluss::table::DataFrame StreamNoteAccessor::findall(std::string_view pattern,
+Catalog StreamNoteAccessor::findall(std::string_view pattern,
                                                     const pluss::table::TextOptions& options) const {
-  return base_.to_shelf().nt().findall(pattern, options);
+  return base_.to_shelf().nt().findall(pattern, options).kindelize();
 }
 
-pluss::table::DataFrame StreamNoteAccessor::split(std::string_view delimiter,
+Catalog StreamNoteAccessor::split(std::string_view delimiter,
                                                   std::int64_t limit,
                                                   std::string prefix) const {
-  return base_.to_shelf().nt().split(delimiter, limit, std::move(prefix));
+  return base_.to_shelf().nt().split(delimiter, limit, std::move(prefix)).kindelize();
 }
 
-pluss::table::DataFrame StreamNoteAccessor::split(std::string_view pattern,
+Catalog StreamNoteAccessor::split(std::string_view pattern,
                                                   const pluss::table::TextOptions& options) const {
-  return base_.to_shelf().nt().split(pattern, options);
+  return base_.to_shelf().nt().split(pattern, options).kindelize();
 }
 
-pluss::table::DataFrame StreamNoteAccessor::partition(std::string_view separator,
+Catalog StreamNoteAccessor::partition(std::string_view separator,
                                                       std::string prefix) const {
-  return base_.to_shelf().nt().partition(separator, std::move(prefix));
+  return base_.to_shelf().nt().partition(separator, std::move(prefix)).kindelize();
 }
 
 Stream StreamNoteAccessor::pad(std::int64_t width,
@@ -197,9 +197,9 @@ Stream StreamNoteAccessor::encode(std::string_view encoding) const {
   return shelf_accessor_stream_result(base_, [&](const pluss::table::Shelf& t) { return t.nt().encode(encoding); });
 }
 
-pluss::table::DataFrame StreamNoteAccessor::indicate(std::string_view delimiter,
+Catalog StreamNoteAccessor::indicate(std::string_view delimiter,
                                                      std::string prefix) const {
-  return base_.to_shelf().nt().indicate(delimiter, std::move(prefix));
+  return base_.to_shelf().nt().indicate(delimiter, std::move(prefix)).kindelize();
 }
 
 Stream StreamNoteAccessor::replace(std::string_view from, std::string_view to) const {
@@ -403,18 +403,18 @@ Stream StreamTimeSeriesAccessor::align_to(const Stream& source_axis,
   });
 }
 
-pluss::table::DataFrame StreamTimeSeriesAccessor::lag_block(pluss::msharp::RangeView::Int lags) const {
-  return base_.to_shelf().ts().lag_block(lags);
+Catalog StreamTimeSeriesAccessor::lag_block(pluss::msharp::RangeView::Int lags) const {
+  return base_.to_shelf().ts().lag_block(lags).kindelize();
 }
 
-pluss::table::DataFrame StreamTimeSeriesAccessor::rolling_block(
+Catalog StreamTimeSeriesAccessor::rolling_block(
     pluss::msharp::RangeView::Int windows,
     const pluss::table::TsRollingBlockOptions& options) const {
-  return base_.to_shelf().ts().rolling_block(windows, options);
+  return base_.to_shelf().ts().rolling_block(windows, options).kindelize();
 }
 
-pluss::table::DataFrame StreamTimeSeriesAccessor::calendar(const Stream& axis) const {
-  return base_.to_shelf().ts().calendar(axis.to_shelf());
+Catalog StreamTimeSeriesAccessor::calendar(const Stream& axis) const {
+  return base_.to_shelf().ts().calendar(axis.to_shelf()).kindelize();
 }
 
 Stream StreamTimeSeriesAccessor::sort(const Stream& axis,

@@ -8,17 +8,17 @@
 ## Signatures
 
 ```cpp
-Catalog Catalog::mean() const
-Catalog Catalog::mean(pluss::kindle::ReduceAxis axis) const
-Catalog Catalog::mean(const pluss::kindle::CatalogReduceOptions& options) const
+Stream Catalog::mean() const
+Stream Catalog::mean(pluss::kindle::Axis axis) const
+Stream Catalog::mean(const pluss::kindle::CatalogReduceOptions& options) const
 ```
 
 ## What It Does
 
-Computes arithmetic means either per stream (`ReduceAxis::Record`) or across the selected
-keys row-by-row (`ReduceAxis::Key`).
+Computes arithmetic means either per key (`Axis::Entry`) or across the selected
+keys at each aligned entry (`Axis::Key`). Both modes return a Stream.
 
-The default is `ReduceAxis::Record`, which yields one scalar stream per key.
+The default is `Axis::Entry`, which yields one result per key.
 
 ## Notes
 
