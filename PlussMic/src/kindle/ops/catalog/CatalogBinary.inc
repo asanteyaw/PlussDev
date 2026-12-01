@@ -19,11 +19,6 @@ RaggedPolicy catalog_binary_default() {
   return policy;
 }
 
-// A result keeps the ragged policy its source carries.
-Catalog carry_policy(Catalog out, const Catalog& from) {
-  if (auto policy = from.ragged()) return out.ragged(*policy);
-  return out;
-}
 
 struct AlignedPair {
   pluss::table::Shelf left;
@@ -251,7 +246,7 @@ Catalog Catalog::update(const Catalog& other, bool overwrite) const {
     if (mine.has_label()) updated = updated.with_label(*mine.label());
     out.emplace_back(key, std::move(updated));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 namespace {
@@ -294,5 +289,5 @@ Catalog Catalog::conform(const Catalog& other) const {
     if (stream.has_label() && target.has_label()) stream = stream.lbl().align(*target.label());
     out.emplace_back(key, std::move(stream));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }

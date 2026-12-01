@@ -55,50 +55,9 @@ Catalog Catalog::keywords(std::string_view field, int top_n) const {
   out_cols.emplace_back("keyword", Stream(pluss::make_note(words)));
   out_cols.emplace_back("count",
                         Stream(pluss::make_series(freqs, {static_cast<std::int64_t>(freqs.size())})));
-  return Catalog(std::move(out_cols));
+  return carry_policy(Catalog(std::move(out_cols)), *this);
 }
 
-Catalog Catalog::similarity(std::string_view field1,
-                            std::string_view field2,
-                            std::string_view method) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  const auto left_name = trim_copy(field1);
-  const auto right_name = trim_copy(field2);
-  PLUSS_CHECK(!left_name.empty() && !right_name.empty(),
-              "Catalog::similarity: field names cannot be empty");
-  PLUSS_CHECK(has(left_name), "Catalog::similarity: unknown field '" + left_name + "'");
-  PLUSS_CHECK(has(right_name), "Catalog::similarity: unknown field '" + right_name + "'");
-  PLUSS_CHECK(lowercase_copy(trim_copy(method)) == "cosine",
-              "Catalog::similarity currently supports only method='cosine'");
-
-  const auto lhs = at(left_name).to_shelf().cast().note().as_note();
-  const auto rhs = at(right_name).to_shelf().cast().note().as_note();
-  PLUSS_CHECK(lhs.numel() == rhs.numel(), "Catalog::similarity: fields must have same length");
-
-  std::vector<double> sim;
-  sim.reserve(static_cast<std::size_t>(lhs.numel()));
-  for (std::int64_t i = 0; i < lhs.numel(); ++i) {
-    std::unordered_map<std::string, double> lv;
-    std::unordered_map<std::string, double> rv;
-    for (const auto& tok : tokenize_ascii_words(lhs.at(i))) lv[tok] += 1.0;
-    for (const auto& tok : tokenize_ascii_words(rhs.at(i))) rv[tok] += 1.0;
-
-    double dot = 0.0;
-    double ln = 0.0;
-    double rn = 0.0;
-    for (const auto& [w, v] : lv) {
-      ln += v * v;
-      auto it = rv.find(w);
-      if (it != rv.end()) dot += v * it->second;
-    }
-    for (const auto& [_, v] : rv) rn += v * v;
-    const double denom = std::sqrt(ln) * std::sqrt(rn);
-    sim.push_back(denom > 0.0 ? dot / denom : 0.0);
-  }
-
-  const auto sim_name = left_name + "__" + right_name + "_similarity";
-  return set(sim_name, Stream(pluss::make_series(sim, {static_cast<std::int64_t>(sim.size())})));
-}
 
 Catalog Catalog::grep(std::string_view field, std::string_view pattern) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
@@ -179,7 +138,7 @@ Catalog Catalog::stats(std::string_view field, std::string_view stat_type) const
   out_cols.reserve(2);
   out_cols.emplace_back("stat", Stream(pluss::make_note(std::vector<std::string>{stat})));
   out_cols.emplace_back("value", Stream(pluss::make_series(std::vector<double>{value}, {1})));
-  return Catalog(std::move(out_cols));
+  return carry_policy(Catalog(std::move(out_cols)), *this);
 }
 
 Catalog Catalog::tfidf(std::string_view field) const {

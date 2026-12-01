@@ -408,6 +408,7 @@ public:
   // and results carry it on. Without one, each method uses the defaults of
   // its kind of operation, with labels aligned when every key has them.
   Catalog ragged(const RaggedPolicy& policy) const;
+  Catalog ragged(std::nullopt_t) const;  // back to no policy (each method's defaults)
   std::optional<RaggedPolicy> ragged() const;
   // Grouping (F8) with DataFrame's options; the blueprint's ragged policy
   // decides which rows take part and what an absent entry is (see

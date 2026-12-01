@@ -4015,6 +4015,39 @@ void test_catalog_padding_values() {
          "grouping with Interpolate sums 10 + 20 + 30 + 40");
 }
 
+void test_catalog_policy_lifetime() {
+  using pluss::kindle::Catalog;
+  using pluss::kindle::RaggedPolicy;
+  using pluss::kindle::Stream;
+  namespace pol = pluss::mic::Policy;
+  const auto ct = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, -2, 3, 4}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20}))}});
+  auto p = RaggedPolicy::defaults(pol::Operation::Rows);
+  p.domain = pol::Domain::Shortest;
+  const auto carried = ct.ragged(p);
+  // The policy lives with the Catalog through every kind of result until changed.
+  const auto chained = carried.add(1.0).abs().fillnull(0.0).rename("a", "x").keys({"x", "b"}).sort("b").head(10);
+  expect(chained.ragged().has_value() && chained.ragged()->domain == pol::Domain::Shortest,
+         "a chain of ordinary methods keeps the carried policy");
+  expect(carried.group().by("b").sum().ragged().has_value() && carried.labels().reset().ragged().has_value(),
+         "grouping and label edits keep it too");
+  expect(!ct.ragged().has_value(), "the original Catalog is untouched");
+  const auto texts = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"q", Stream(text_note({"red apple", "blue sky", "green"}))}, {"d", Stream(text_note({"red apple", "grey sky"}))}});
+  const auto sim = texts.similarity("q", "d").keys("q__d_similarity").as_series().items<double>();
+  expect(sim.size() == 2 && std::abs(sim[0] - 1.0) < 1e-12 && std::abs(sim[1] - 0.5) < 1e-12,
+         "similarity compares the rows both keys have (pairwise default): 1 and 1/2");
+  auto pad_rows = RaggedPolicy::defaults(pol::Operation::Pairwise);
+  pad_rows.domain = pol::Domain::Longest;
+  pad_rows.absent = pol::Absent::Null;
+  expect(texts.ragged(pad_rows).similarity("q", "d").keys("q__d_similarity").size() == 3,
+         "a carried policy that pads compares every row");
+  const auto cleared = chained.ragged(std::nullopt);
+  expect(!cleared.ragged().has_value() && cleared.head(10).keys("x").size() == 2,
+         "ragged(std::nullopt) returns to no policy (the chain's data is what Shortest left)");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4066,6 +4099,7 @@ int main(int argc, char** argv) {
     test_catalog_row_selection_audit();
     test_catalog_policy_system();
     test_catalog_padding_values();
+    test_catalog_policy_lifetime();
     test_catalog_stream_math_parity();
     test_catalog_observation_states();
     test_catalog_sort_group_missing();

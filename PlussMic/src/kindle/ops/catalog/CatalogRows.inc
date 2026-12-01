@@ -418,7 +418,7 @@ Catalog Catalog::reshuffle(Axis axis, std::optional<std::uint64_t> random_state)
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(order.size());
   for (const auto i : order) out.emplace_back(keys()[static_cast<std::size_t>(i)], this->keys(keys()[static_cast<std::size_t>(i)]));
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::view(std::int64_t start, std::int64_t stop) const {
@@ -494,7 +494,7 @@ Catalog Catalog::shownull(Axis axis, bool all) const {
       const auto nulls = s.nnull();
       if (all ? (s.size() > 0 && nulls == s.size()) : nulls > 0) out.emplace_back(key, s);
     }
-    return Catalog(std::move(out));
+    return carry_policy(Catalog(std::move(out)), *this);
   }
   const auto rf = catalog_row_frame(*this);
   const auto rows = rf.frame.ncases();
@@ -610,6 +610,13 @@ Catalog Catalog::ragged(const RaggedPolicy& policy) const {
   return out;
 }
 
+Catalog Catalog::ragged(std::nullopt_t) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  auto out = *this;
+  out.mut_impl_().policy_.reset();
+  return out;
+}
+
 std::optional<RaggedPolicy> Catalog::ragged() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   return impl_ref_().policy_;
@@ -623,3 +630,60 @@ pluss::table::DataFrame catalog_frame(const Catalog& catalog) {
 }
 
 } // namespace
+
+Catalog Catalog::similarity(std::string_view field1,
+                            std::string_view field2,
+                            std::string_view method) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  const auto left_name = trim_copy(field1);
+  const auto right_name = trim_copy(field2);
+  PLUSS_CHECK(!left_name.empty() && !right_name.empty(),
+              "Catalog::similarity: field names cannot be empty");
+  PLUSS_CHECK(has(left_name), "Catalog::similarity: unknown field '" + left_name + "'");
+  PLUSS_CHECK(has(right_name), "Catalog::similarity: unknown field '" + right_name + "'");
+  PLUSS_CHECK(lowercase_copy(trim_copy(method)) == "cosine",
+              "Catalog::similarity currently supports only method='cosine'");
+
+  // A pairwise comparison: the rows both keys have (the Pairwise defaults), or
+  // as the policy passed or carried says.
+  const std::vector<std::string_view> pair{left_name, right_name};
+  const auto sub = keys(pair);
+  const auto resolved = resolve_policy(*this, pluss::mic::Policy::Operation::Pairwise);
+  auto rf = catalog_row_frame(sub, resolved.given ? std::optional<pluss::mic::Policy::Matching>(resolved.policy.alignment) : std::nullopt);
+  apply_row_policy(rf, sub, resolved.policy, "Catalog::similarity");
+  const auto lhs = rf.frame.features(left_name).cast().note().as_note();
+  const auto rhs = rf.frame.features(right_name).cast().note().as_note();
+  std::vector<std::int64_t> rows;
+  for (std::int64_t r = 0; r < rf.frame.ncases(); ++r) {
+    const auto absent = [&](std::size_t k) { return !rf.absent[k].empty() && rf.absent[k][static_cast<std::size_t>(r)]; };
+    if (!absent(0) && !absent(1)) rows.push_back(r);
+  }
+
+  std::vector<double> sim;
+  sim.reserve(rows.size());
+  for (const auto i : rows) {
+    std::unordered_map<std::string, double> lv;
+    std::unordered_map<std::string, double> rv;
+    for (const auto& tok : tokenize_ascii_words(lhs.at(i))) lv[tok] += 1.0;
+    for (const auto& tok : tokenize_ascii_words(rhs.at(i))) rv[tok] += 1.0;
+
+    double dot = 0.0;
+    double ln = 0.0;
+    double rn = 0.0;
+    for (const auto& [w, v] : lv) {
+      ln += v * v;
+      auto it = rv.find(w);
+      if (it != rv.end()) dot += v * it->second;
+    }
+    for (const auto& [_, v] : rv) rn += v * v;
+    const double denom = std::sqrt(ln) * std::sqrt(rn);
+    sim.push_back(denom > 0.0 ? dot / denom : 0.0);
+  }
+
+  const auto sim_name = left_name + "__" + right_name + "_similarity";
+  auto result = Stream(pluss::make_series(sim, {static_cast<std::int64_t>(sim.size())}));
+  // Labelled by row whenever it does not cover every row, so it lines up with the keys.
+  if (static_cast<std::int64_t>(rows.size()) != rf.frame.ncases() || rf.labelled)
+    result = result.with_label(pluss::table::detail::clear_labels(rf.frame.labels().values()).take(rows));
+  return set(sim_name, result);
+}

@@ -1861,7 +1861,7 @@ Catalog CatalogKeyAccessor::dropnull() const {
   for (const auto& key : base_.keys()) {
     out.emplace_back(key, base_.keys(key).filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), base_);
 }
 
 Catalog CatalogKeyAccessor::ffill() const {

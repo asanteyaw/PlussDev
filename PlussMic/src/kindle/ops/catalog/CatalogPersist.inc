@@ -96,5 +96,5 @@ Catalog Catalog::load_streams(std::string_view directory) {
     if (labeled) label = frame.features(kStreamLabel);
     streams.emplace_back(key, Stream::from_shelf(frame.features(kStreamValue), std::move(label)));
   }
-  return Catalog(std::move(streams));
+  return Catalog(std::move(streams));  // loaded from disk: no policy yet
 }

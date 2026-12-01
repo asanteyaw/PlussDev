@@ -370,7 +370,7 @@ Catalog Catalog::transpose() const {
     for (std::size_t i = 0; i < take.size(); ++i) at[i] = take[i] * rows + r;
     keyed.emplace_back(std::string(names.at(r)), Stream::from_shelf(cells.take(at)).with_label(key_labels.take(take)));
   }
-  return Catalog(std::move(keyed));
+  return carry_policy(Catalog(std::move(keyed)), *this);
 }
 
 namespace {

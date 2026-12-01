@@ -158,34 +158,6 @@ pluss::Series bool_series_from_mask(const std::vector<bool>& keep) {
   return mask;
 }
 
-std::vector<std::int64_t> sort_indices_for_keys(const std::vector<Stream>& key_streams,
-                                                const std::vector<bool>& ascending) {
-  PLUSS_CHECK(!key_streams.empty(), "Catalog::sort: no key streams provided");
-  const auto n = key_streams.front().size();
-  for (const auto& s : key_streams) {
-    PLUSS_CHECK(s.size() == n, "Catalog::sort: all key streams must have same length");
-  }
-
-  std::vector<pluss::table::Shelf> key_shelves;
-  key_shelves.reserve(key_streams.size());
-  for (const auto& s : key_streams) key_shelves.push_back(s.to_shelf());
-
-  std::vector<std::int64_t> idx(static_cast<std::size_t>(n));
-  for (std::int64_t i = 0; i < n; ++i) idx[static_cast<std::size_t>(i)] = i;
-
-  std::stable_sort(idx.begin(), idx.end(), [&](std::int64_t a, std::int64_t b) {
-    for (std::size_t k = 0; k < key_shelves.size(); ++k) {
-      const int cmp = pluss::table::detail::compare_rows(key_shelves[k], a, b, true);
-      if (cmp == 0) continue;
-      const bool asc = k < ascending.size() ? ascending[k] : true;
-      return asc ? (cmp < 0) : (cmp > 0);
-    }
-    return a < b;
-  });
-
-  return idx;
-}
-
 std::int64_t find_anchor_idx(const std::vector<std::string>& keys,
                              std::string_view anchor,
                              const char* where) {
@@ -864,6 +836,14 @@ public:
 };
 } // namespace detail
 
+
+namespace {
+// A result keeps the ragged policy its source carries.
+Catalog carry_policy(Catalog out, const Catalog& from) {
+  if (auto policy = from.ragged()) return out.ragged(*policy);
+  return out;
+}
+} // namespace
 
 #include "kindle/ops/catalog/CatalogLifecycleAndIO.inc"
 #include "kindle/ops/catalog/CatalogCoreOps.inc"

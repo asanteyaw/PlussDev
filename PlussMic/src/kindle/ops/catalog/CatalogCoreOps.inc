@@ -131,7 +131,7 @@ Catalog Catalog::select(pluss::msharp::RangeView::Of<pluss::table::Shelf> condit
             pluss::msharp::RangeView::Of<Stream>(stream_choices),
             default_value.keys(key)));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), default_value);
 }
 
 Catalog Catalog::drop(std::string_view field_name) const {
@@ -155,7 +155,7 @@ Catalog Catalog::drop(const std::vector<std::string>& field_names) const {
     const auto& k = impl_ref_().keys_[i];
     if (drop_set.find(k) == drop_set.end()) kept.emplace_back(k, impl_ref_().streams_[i]);
   }
-  return Catalog(std::move(kept));
+  return carry_policy(Catalog(std::move(kept)), *this);
 }
 
 Catalog Catalog::rename(std::initializer_list<std::pair<std::string_view, std::string_view>> mapping) const {
@@ -197,7 +197,7 @@ Catalog Catalog::rename(const std::unordered_map<std::string, std::string>& mapp
   for (const auto& [old_key, _] : mapping) {
     PLUSS_CHECK(has(old_key), "Catalog::rename: unknown key '" + old_key + "'");
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::sort(std::string_view by_field, bool ascending) const {
@@ -222,6 +222,8 @@ Catalog Catalog::sort(std::initializer_list<std::string_view> fields,
   return sort(std::span<const std::string_view>(fields.begin(), fields.size()), ascending);
 }
 
+// By keys, each ascending or descending: the sort builder's rows (D2), so a
+// ragged Catalog sorts too and the policy applies.
 Catalog Catalog::sort(const std::vector<std::string>& fields,
                       const std::vector<bool>& ascending) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
@@ -229,24 +231,12 @@ Catalog Catalog::sort(const std::vector<std::string>& fields,
   PLUSS_CHECK(!names.empty(), "Catalog::sort: at least one field is required");
   PLUSS_CHECK(ascending.empty() || ascending.size() == names.size(),
               "Catalog::sort: ascending size must be 0 or equal to fields size");
-
-  std::vector<Stream> key_streams;
-  key_streams.reserve(names.size());
-  for (const auto& n : names) {
-    PLUSS_CHECK(has(n), "Catalog::sort: unknown key '" + n + "'");
-    key_streams.push_back(at(n));
+  std::vector<pluss::table::DataFrame::ArrangeSpec> specs;
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    PLUSS_CHECK(has(names[i]), "Catalog::sort: unknown key '" + names[i] + "'");
+    specs.push_back({names[i], ascending.empty() ? true : static_cast<bool>(ascending[i]), true});
   }
-  const auto idx = sort_indices_for_keys(key_streams, ascending);
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto& s = impl_ref_().streams_[i];
-    PLUSS_CHECK(s.size() == static_cast<std::int64_t>(idx.size()),
-                "Catalog::sort: sort fields require aligned stream lengths");
-    out.emplace_back(impl_ref_().keys_[i], s.take(idx));
-  }
-  return Catalog(std::move(out));
+  return CatalogSortBuilder(*this).by(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec>(specs)).yield();
 }
 
 Catalog Catalog::fillnull(double value) const {
@@ -260,7 +250,7 @@ Catalog Catalog::fillnull(double value) const {
     const bool selected = stream.kind() == StreamKind::Series;
     out.emplace_back(key, selected ? stream.fillnull(value) : stream);
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillnull(std::string_view value) const {
@@ -274,7 +264,7 @@ Catalog Catalog::fillnull(std::string_view value) const {
     const bool selected = stream.kind() == StreamKind::Note;
     out.emplace_back(key, selected ? stream.fillnull(value) : stream);
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillnull(const pluss::Timeline& value) const {
@@ -288,7 +278,7 @@ Catalog Catalog::fillnull(const pluss::Timeline& value) const {
     const bool selected = stream.kind() == StreamKind::Timeline;
     out.emplace_back(key, selected ? stream.fillnull(value) : stream);
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillnull(const pluss::Duration& value) const {
@@ -302,7 +292,7 @@ Catalog Catalog::fillnull(const pluss::Duration& value) const {
     const bool selected = stream.kind() == StreamKind::Duration;
     out.emplace_back(key, selected ? stream.fillnull(value) : stream);
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::dropnull() const {
@@ -322,7 +312,7 @@ Catalog Catalog::dropnull() const {
     const auto& stream = impl_ref_().streams_[i];
     out.emplace_back(key, stream.filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::isnan() const {
@@ -333,7 +323,7 @@ Catalog Catalog::isnan() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].isnan());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::notnan() const {
@@ -344,7 +334,7 @@ Catalog Catalog::notnan() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].notnan());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::isinf() const {
@@ -355,7 +345,7 @@ Catalog Catalog::isinf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].isinf());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::isposinf() const {
@@ -366,7 +356,7 @@ Catalog Catalog::isposinf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].isposinf());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::isneginf() const {
@@ -377,7 +367,7 @@ Catalog Catalog::isneginf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].isneginf());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::notinf() const {
@@ -388,7 +378,7 @@ Catalog Catalog::notinf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].notinf());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::dropnan() const {
@@ -406,7 +396,7 @@ Catalog Catalog::dropnan() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::dropinvalid() const {
@@ -424,7 +414,7 @@ Catalog Catalog::dropinvalid() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::dropinf() const {
@@ -442,7 +432,7 @@ Catalog Catalog::dropinf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::dropposinf() const {
@@ -460,7 +450,7 @@ Catalog Catalog::dropposinf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::dropneginf() const {
@@ -478,7 +468,7 @@ Catalog Catalog::dropneginf() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillnan(const pluss::mic::FillValue& fill_value) const {
@@ -490,7 +480,7 @@ Catalog Catalog::fillnan(const pluss::mic::FillValue& fill_value) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].fillnan(value));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillinvalid(const pluss::mic::FillValue& fill_value) const {
@@ -502,7 +492,7 @@ Catalog Catalog::fillinvalid(const pluss::mic::FillValue& fill_value) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].fillinvalid(value));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillinf(const pluss::mic::FillValue& fill_value) const {
@@ -514,7 +504,7 @@ Catalog Catalog::fillinf(const pluss::mic::FillValue& fill_value) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].fillinf(value));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillposinf(const pluss::mic::FillValue& fill_value) const {
@@ -526,7 +516,7 @@ Catalog Catalog::fillposinf(const pluss::mic::FillValue& fill_value) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].fillposinf(value));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::fillneginf(const pluss::mic::FillValue& fill_value) const {
@@ -538,7 +528,7 @@ Catalog Catalog::fillneginf(const pluss::mic::FillValue& fill_value) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].fillneginf(value));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::ffill() const {
@@ -549,7 +539,7 @@ Catalog Catalog::ffill() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].ffill());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::bfill() const {
@@ -560,7 +550,7 @@ Catalog Catalog::bfill() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].bfill());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 // One entry per key (labelled by the key) and one key per count: null, nan,
@@ -713,7 +703,7 @@ Catalog Catalog::isnull() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].isnull());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 namespace {
@@ -804,7 +794,7 @@ Catalog Catalog::fillabsent(const pluss::mic::FillValue& fill_value, const Tabel
     });
     out.emplace_back(impl_ref_().keys_[i], Stream::from_shelf(padded, plan.label_axis));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::notnull() const {
@@ -815,7 +805,7 @@ Catalog Catalog::notnull() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].notnull());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::invalid() const {
@@ -826,7 +816,7 @@ Catalog Catalog::invalid() const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].invalid());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::cast(pluss::table::ShelfCastTarget target,
@@ -837,7 +827,7 @@ Catalog Catalog::cast(pluss::table::ShelfCastTarget target,
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].cast(target, options));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::astype(pluss::codem::ScalarType dtype) const {
@@ -852,7 +842,7 @@ Catalog Catalog::distinct(DistinctOptions options) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].distinct(options));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::freq(FreqOptions options) const {
@@ -862,7 +852,7 @@ Catalog Catalog::freq(FreqOptions options) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].freq(options));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::ndistinct(DistinctOptions options) const {
@@ -872,7 +862,7 @@ Catalog Catalog::ndistinct(DistinctOptions options) const {
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].ndistinct(options).stream());
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::map(const std::function<Stream(const Stream&)>& fn) const {
@@ -894,7 +884,7 @@ Catalog Catalog::transform(const std::function<Stream(const Stream&)>& fn) const
     const auto& src = impl_ref_().streams_[i];
     out.emplace_back(key, src.map(fn));
   }
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 std::string Catalog::info_string() const {

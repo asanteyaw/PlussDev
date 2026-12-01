@@ -393,7 +393,7 @@ Catalog Catalog::reduce(const std::vector<std::string>& ops, const CatalogReduce
   auto streams = jagged_reduce_many(*this, kinds, options);
   std::vector<std::pair<std::string, Stream>> out;
   for (std::size_t i = 0; i < ops.size(); ++i) out.emplace_back(ops[i], std::move(streams[i]));
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::combine(std::string_view lhs, std::string_view rhs, std::string_view op,
@@ -667,7 +667,7 @@ Catalog Catalog::mode(bool drop_nulls) const {
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(keys().size());
   for (const auto& key : keys()) out.emplace_back(key, this->keys(key).mode(drop_nulls));
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 Catalog Catalog::describe() const {
