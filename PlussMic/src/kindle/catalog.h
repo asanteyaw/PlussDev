@@ -90,11 +90,16 @@ enum class AlignBy : std::uint8_t {
   Label = 1,
 };
 
+// How tabelize pads an absent entry (a null in the data is never filled):
+// Scalar with fill_scalar (one value, any kind) and/or fills (per key),
+// ForwardFill/BackwardFill with the nearest present entry, Interpolate on a
+// straight line between the present entries on each side (numeric keys).
 enum class FillPolicy : std::uint8_t {
   Null = 0,
   Scalar = 1,
   ForwardFill = 2,
   BackwardFill = 3,
+  Interpolate = 4,
 };
 
 enum class DTypePolicy : std::uint8_t {
@@ -176,15 +181,17 @@ struct KindelizePolicy {
 // default it pads: every record of the longest stream is kept and missing
 // ones become nulls. (It used to inner-join by label, which dropped ragged
 // records silently; ask for Align::Inner explicitly if that is what you want.)
-// The default is Strict: keys that share rows convert as they are, and a
-// ragged Catalog is refused. Padding is opt-in: Align::Outer (or Inner, Left,
-// Right) pads with nulls, FillPolicy::Scalar with fill_scalar pads with a
-// value, ForwardFill/BackwardFill with a neighbour.
+// tabelize is the user asking for one table, so it is the one place that pads
+// by default: Outer, absent entries as nulls. FillPolicy::Scalar with
+// fill_scalar pads with a value, ForwardFill/BackwardFill with a neighbour,
+// Align::Strict refuses ragged keys, Inner keeps the rows every key has.
+// (No other method pads unless the user opts in.)
 struct TabelizePolicy {
-  Align align{Align::Strict};
+  Align align{Align::Outer};
   AlignBy align_by{AlignBy::Label};
   FillPolicy fill{FillPolicy::Null};
-  std::optional<double> fill_scalar{std::nullopt};
+  std::optional<pluss::mic::FillValue> fill_scalar{std::nullopt};
+  std::unordered_map<std::string, pluss::mic::FillValue> fills{};
   DTypePolicy dtype{DTypePolicy::BestEffort};
   CollisionPolicy collision{CollisionPolicy::Error};
   std::optional<std::string> anchor{std::nullopt};
@@ -884,6 +891,16 @@ public:
   Catalog drop(std::initializer_list<std::string_view> keys) const;
 
   pluss::table::DataFrame tabelize(const TabelizePolicy& policy = {}) const;
+  // Padded with a value instead of nulls: one value for every key (any kind;
+  // a key of another kind is refused), or a value per key.
+  // (A template, so that a braced {{"key", value}} always means the map.)
+  template <typename Fill>
+    requires std::constructible_from<pluss::mic::FillValue, const Fill&>
+  pluss::table::DataFrame tabelize(const Fill& fill) const {
+    return tabelize_fill_(pluss::mic::FillValue(fill));
+  }
+  pluss::table::DataFrame tabelize(const std::unordered_map<std::string, pluss::mic::FillValue>& fills) const;
+  pluss::table::DataFrame tabelize_fill_(const pluss::mic::FillValue& fill) const;
   // The same, decided by a RaggedPolicy (Rectangular defaults): enforces
   // domain = Exact and loss = Error before padding.
   pluss::table::DataFrame tabelize(const RaggedPolicy& policy) const;

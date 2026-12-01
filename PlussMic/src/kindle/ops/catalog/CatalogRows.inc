@@ -177,25 +177,20 @@ void apply_row_policy(RowFrame& rf, const Catalog& catalog, const RaggedPolicy& 
         break;
       case P::Absent::Error:
         PLUSS_FAIL(std::string(where) + ": key '" + keys[k] + "' has an absent entry (absent Error)");
-      case P::Absent::Fill: {
-        const auto column = rf.frame.features(keys[k]).put(pluss::table::Shelf(pluss::make_series(flags)), *policy.fill);
-        rf.frame = rf.frame.assign(keys[k], pluss::table::detail::clear_labels(column));
-        flags.clear();
-        break;
-      }
+      case P::Absent::Fill:
       case P::Absent::ForwardFill:
-      case P::Absent::BackwardFill: {
-        const bool forward = policy.absent == P::Absent::ForwardFill;
-        std::vector<std::int64_t> source(m);
-        std::int64_t last = -1;
-        for (std::size_t i = 0; i < m; ++i) {
-          const std::size_t r = forward ? i : m - 1 - i;
-          if (!flags[r]) last = static_cast<std::int64_t>(r);
-          source[r] = flags[r] ? (last < 0 ? static_cast<std::int64_t>(r) : last) : static_cast<std::int64_t>(r);
-        }
-        const auto column = pluss::table::detail::clear_labels(rf.frame.features(keys[k])).take(source);
-        rf.frame = rf.frame.assign(keys[k], column);
-        flags.clear();  // with no neighbour the entry stays a null
+      case P::Absent::BackwardFill:
+      case P::Absent::Interpolate: {
+        const auto column = pluss::table::detail::clear_labels(rf.frame.features(keys[k]));
+        const auto axis = pluss::table::detail::clear_labels(rf.frame.labels().values());
+        const auto mode = policy.absent == P::Absent::Fill          ? PadMode::Value
+                          : policy.absent == P::Absent::ForwardFill ? PadMode::Forward
+                          : policy.absent == P::Absent::BackwardFill ? PadMode::Backward
+                                                                     : PadMode::Interpolate;
+        const pluss::mic::FillValue* value =
+            mode == PadMode::Value ? &fill_for(policy.fills, policy.fill, keys[k], column.kind(), where) : nullptr;
+        rf.frame = rf.frame.assign(keys[k], fill_absent(column, flags, mode, value, &axis, keys[k], where));
+        flags.clear();  // padded (a position with nothing to follow stays a null)
         break;
       }
     }

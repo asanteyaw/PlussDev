@@ -49,7 +49,7 @@ Stream lay_operand(const Stream& s, std::int64_t width, std::int64_t offset, con
     std::vector<double> x = s.as_series().to(pluss::codem::ScalarType::Float64).host<double>();
     std::vector<bool> ok(x.size(), true);
     if (detail::has_mask(s)) ok = detail::validity_mask(s)->host<bool>();
-    std::vector<double> vals(static_cast<std::size_t>(width), *p.fill);
+    std::vector<double> vals(static_cast<std::size_t>(width), p.fill->number("ragged_binary"));
     std::vector<double> valid(static_cast<std::size_t>(width), 1.0);
     bool any_null = false;
     for (std::int64_t j = 0; j < width; ++j) {
@@ -91,6 +91,8 @@ Stream ragged_binary(const Stream& lhs, const Stream& rhs, std::string_view op, 
   PLUSS_CHECK(policy.alignment != RaggedAlignment::Label,
               "ragged_binary: label alignment is not supported here; align the streams by label first (Stream::align)");
   PLUSS_CHECK(policy.domain != RaggedDomain::Anchor, "ragged_binary: there is no named stream to anchor on");
+  PLUSS_CHECK(policy.absent != RaggedAbsent::Interpolate && policy.fills.empty(),
+              "ragged_binary: Interpolate and per-key fills read along a key; a pair of streams takes one fill number");
   // absent Skip (the default): a position with an absent operand has no result,
   // so the result holds the positions both operands have; nothing is padded.
   const bool skip = policy.absent == RaggedAbsent::Skip;

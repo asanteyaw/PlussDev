@@ -625,8 +625,13 @@ pluss::kindle::Catalog Locus::join(const locus::JoinPath& path,
 namespace {
 
 std::string policy_key(const TabelizePolicy& p) {
+  std::string fills;
+  std::vector<std::string> keys;
+  for (const auto& [key, value] : p.fills) keys.push_back(key + "=" + value.describe());
+  std::sort(keys.begin(), keys.end());
+  for (const auto& k : keys) fills += k + ";";
   return pluss::tils::OutputEngine::format("{}|{}|{}|{}|{}|{}|{}|{}|{}", static_cast<int>(p.align), static_cast<int>(p.align_by),
-                     static_cast<int>(p.fill), p.fill_scalar.value_or(0.0), p.fill_scalar.has_value(),
+                     static_cast<int>(p.fill), p.fill_scalar ? p.fill_scalar->describe() : std::string("none"), fills,
                      static_cast<int>(p.dtype), static_cast<int>(p.collision), p.anchor.value_or(""),
                      p.include_label_feature ? p.label_feature : std::string());
 }

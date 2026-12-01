@@ -19,7 +19,10 @@ Ragged Ragged::defaults(Operation op) {
       p.domain = Domain::Shortest;
       break;
     case Operation::Rectangular:
-      break;  // a ragged input is refused unless the user opts into padding
+      // The user asked for one table (tabelize): the one kind that pads by default.
+      p.absent = Absent::Null;
+      p.materialize = Materialize::Pad;
+      break;
     case Operation::Persist:
       p.loss = Loss::Error;
       break;
@@ -30,8 +33,8 @@ Ragged Ragged::defaults(Operation op) {
 void Ragged::validate(std::string_view where) const {
   PLUSS_CHECK(min_support >= 1,
               pluss::tils::OutputEngine::format("{}: min_support must be >= 1", where));
-  PLUSS_CHECK((absent == Absent::Fill) == fill.has_value(),
-              pluss::tils::OutputEngine::format("{}: a fill value is required exactly when absent == Fill", where));
+  PLUSS_CHECK((absent == Absent::Fill) == (fill.has_value() || !fills.empty()),
+              pluss::tils::OutputEngine::format("{}: a fill value (fill, or fills per key) is required exactly when absent == Fill", where));
   PLUSS_CHECK((domain == Domain::Anchor) == anchor_stream.has_value(),
               pluss::tils::OutputEngine::format("{}: an anchor stream is required exactly when domain == Anchor", where));
 }

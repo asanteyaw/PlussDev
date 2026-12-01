@@ -1084,12 +1084,15 @@ void test_ragged_policy_and_layout() {
 
   // The documented default for every operation class.
   expect(d(OpClass::Reduce) == RaggedPolicy{}, "Reduce: longest, head, skip absent, skip nulls, preserve");
-  // No default pads: absence stays absence until the user opts in.
+  // No method pads silently: absence stays absence until the user opts in...
   for (const auto c : {OpClass::Reduce, OpClass::Elementwise, OpClass::Relational, OpClass::Pairwise, OpClass::Plot,
-                       OpClass::Rectangular, OpClass::Persist, OpClass::Rows}) {
+                       OpClass::Persist, OpClass::Rows}) {
     expect(d(c).absent == RaggedAbsent::Skip && d(c).materialize == RaggedMaterialize::Preserve,
            "no kind of operation pads by default");
   }
+  // ...except a table the user asks for (tabelize): it pads with nulls.
+  expect(d(OpClass::Rectangular).absent == RaggedAbsent::Null && d(OpClass::Rectangular).materialize == RaggedMaterialize::Pad,
+         "Rectangular: pad with nulls, never trim");
   expect(d(OpClass::Elementwise).domain == RaggedDomain::Longest && d(OpClass::Relational).domain == RaggedDomain::Longest,
          "Elementwise, Relational: every record considered");
   expect(d(OpClass::Pairwise).domain == RaggedDomain::Shortest, "Pairwise: complete pairs only");
@@ -1192,8 +1195,8 @@ void test_ragged_policy_and_layout() {
   expect(converted.domain == RaggedDomain::Shortest && converted.absent == RaggedAbsent::Null &&
              converted.alignment == RaggedAlignment::Tail && converted.min_support == 2 && converted.nulls == RaggedNulls::Propagate,
          "CatalogReduceOptions convert field by field");
-  expect(TabelizePolicy{}.align == Align::Strict, "tabelize does not pad by default: padding is opt-in");
-  expect(to_ragged(TabelizePolicy{}).domain == RaggedDomain::Exact, "the default TabelizePolicy refuses ragged keys");
+  expect(TabelizePolicy{}.align == Align::Outer, "tabelize pads by default: the user asked for one table");
+  expect(to_ragged(TabelizePolicy{}).domain == RaggedDomain::Longest, "the default TabelizePolicy keeps every record");
   expect(to_tabelize(d(OpClass::Rectangular), "t").align == Align::Outer, "Rectangular maps to Outer");
   RaggedPolicy fill = d(OpClass::Rectangular);
   fill.absent = RaggedAbsent::Fill;
@@ -1203,16 +1206,17 @@ void test_ragged_policy_and_layout() {
   tail_policy.alignment = RaggedAlignment::Tail;
   expect_throw([&] { (void)to_tabelize(tail_policy, "t"); }, "tabelize cannot honour Tail alignment and must say so");
 
-  // tabelize does not pad by default; padding and trimming are the user's choice.
-  expect_throw([&] { (void)catalog.tabelize(); }, "default tabelize refuses ragged keys");
-  expect(catalog.tabelize(TabelizePolicy{.align = Align::Outer}).ncases() == 6, "Align::Outer opts in to padding with nulls");
+  // tabelize pads by default (the user asked for a table) and refuses or trims only when asked.
+  expect(catalog.tabelize().ncases() == 6, "default tabelize keeps every record of the longest stream");
+  expect_throw([&] { (void)catalog.tabelize(TabelizePolicy{.align = Align::Strict}); }, "Align::Strict refuses ragged keys");
   TabelizePolicy inner;
   inner.align = Align::Inner;
   expect(catalog.tabelize(inner).ncases() == 3, "Align::Inner is still available explicitly");
-  expect_throw([&] { (void)catalog.tabelize(d(OpClass::Rectangular)); }, "the Rectangular defaults do not pad either");
-  RaggedPolicy padded = d(OpClass::Rectangular);
-  padded.absent = RaggedAbsent::Null;
-  expect(catalog.tabelize(padded).ncases() == 6, "absent Null opts in to padding");
+  expect(catalog.tabelize(d(OpClass::Rectangular)).ncases() == 6, "tabelize(RaggedPolicy) with the Rectangular defaults pads");
+  RaggedPolicy unpadded = d(OpClass::Rectangular);
+  unpadded.absent = RaggedAbsent::Skip;
+  unpadded.materialize = RaggedMaterialize::Preserve;
+  expect_throw([&] { (void)catalog.tabelize(unpadded); }, "a policy that does not pad refuses ragged keys");
   RaggedPolicy cut = d(OpClass::Rectangular);
   cut.domain = RaggedDomain::Shortest;
   cut.loss = RaggedLoss::Error;
@@ -3937,9 +3941,78 @@ void test_catalog_policy_system() {
          "a reduction across keys reads the carried policy (Shortest: rows 0-1)");
   expect(ct.sum(pluss::kindle::CatalogReduceOptions{.axis = pluss::kindle::Axis::Key, .ragged = red_short}).size() == 2,
          "or the policy given in the options");
-  expect_throw([&] { (void)ct.tabelize(); }, "tabelize without a policy refuses ragged keys");
+  expect(ct.tabelize().ncases() == 4, "tabelize without a policy pads (the user asked for a table)");
   expect(ct.ragged(nulls).tabelize().ncases() == 4, "tabelize reads the carried policy (absent Null pads)");
   expect(ct.ragged(nulls).sql().execute("SELECT a, b FROM df").keys("a").size() == 4, "SQL's table reads the carried policy");
+}
+
+void test_catalog_padding_values() {
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::RaggedPolicy;
+  using pluss::kindle::Stream;
+  using pluss::kindle::TabelizePolicy;
+  namespace pol = pluss::mic::Policy;
+  const auto doubles = [](const Shelf& s) { return s.as_series().to(pluss::codem::ScalarType::Float64).items<double>(); };
+  const auto valid = [](const Shelf& s) { return s.notnull().as_series().items<bool>(); };
+  // a: four rows, a null in the data at row 1; b: two rows; t: one text row.
+  const auto ct = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 0, 3, 4}), pluss::make_series(std::vector<bool>{true, false, true, true}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20}))},
+      {"t", Stream(text_note({"x"}))}});
+  // One value for every key: a text key is of another kind and is refused by name.
+  expect_pluss_error([&] { (void)ct.tabelize(0); }, "a number cannot pad the text key t");
+  const auto numbers = ct.keys({"a", "b"}).tabelize(0);
+  expect(doubles(numbers.features("b")) == std::vector<double>({10, 20, 0, 0}), "tabelize(0) pads b's rows 2-3 with 0");
+  expect(valid(numbers.features("a")) == std::vector<bool>({true, false, true, true}),
+         "a null that is in the data stays null (only absent rows are padded)");
+  // A value per key, of each key's kind.
+  const auto per_key = ct.tabelize({{"b", 0}, {"t", "n/a"}});
+  expect(doubles(per_key.features("b")) == std::vector<double>({10, 20, 0, 0}) &&
+             std::string(per_key.features("t").as_note().at(3)) == "n/a",
+         "fills per key: b with 0, t with \"n/a\"");
+  expect_pluss_error([&] { (void)ct.tabelize({{"t", 0}}); }, "a fill of the wrong kind for its key is refused");
+  // ForwardFill pads from the previous present entry, never over a data null.
+  const auto forward = ct.keys({"a", "b"}).tabelize(TabelizePolicy{.fill = pluss::kindle::FillPolicy::ForwardFill});
+  expect(doubles(forward.features("b")) == std::vector<double>({10, 20, 20, 20}) &&
+             valid(forward.features("a"))[1] == false,
+         "ForwardFill pads b and leaves a's data null alone");
+
+  // Interpolate, by position (text labels) and by the labels' values (numbers).
+  const auto by_text = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4})).with_label(Shelf(text_note({"p", "q", "r", "s"})))},
+      {"w", Stream(pluss::make_series(std::vector<double>{10, 40})).with_label(Shelf(text_note({"p", "s"})))}});
+  const auto lined = by_text.tabelize(TabelizePolicy{.fill = pluss::kindle::FillPolicy::Interpolate});
+  expect(doubles(lined.features("w")) == std::vector<double>({10, 20, 30, 40}), "Interpolate by position: q = 20, r = 30");
+  const auto by_number = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{0, 0, 0, 0})).with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{0, 1, 3, 4})))},
+      {"w", Stream(pluss::make_series(std::vector<double>{0, 40})).with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{0, 4})))}});
+  const auto by_label = by_number.tabelize(TabelizePolicy{.fill = pluss::kindle::FillPolicy::Interpolate});
+  expect(doubles(by_label.features("w")) == std::vector<double>({0, 10, 30, 40}), "Interpolate by numeric labels: at 1 -> 10, at 3 -> 30");
+  expect_pluss_error([&] { (void)ct.tabelize(TabelizePolicy{.fill = pluss::kindle::FillPolicy::Interpolate}); },
+                     "Interpolate refuses a text key that needs padding");
+
+  // The same through a carried policy: per-key fills and Interpolate.
+  auto fills = RaggedPolicy::defaults(pol::Operation::Rows);
+  fills.absent = pol::Absent::Fill;
+  fills.fills = {{"b", pluss::mic::FillValue(0)}, {"t", pluss::mic::FillValue("n/a")}};
+  const auto rows = ct.ragged(fills).head(10);
+  expect(rows.keys("b").as_series().items<double>() == std::vector<double>({10, 20, 0, 0}) &&
+             note_values(rows.keys("t").as_note()) == std::vector<std::string>({"x", "n/a", "n/a", "n/a"}),
+         "a carried Fill pads each key with its own value");
+  auto interp = RaggedPolicy::defaults(pol::Operation::Rows);
+  interp.absent = pol::Absent::Interpolate;
+  interp.alignment = pol::Matching::Label;  // a carried policy is literal: say how keys line up
+  expect(by_text.ragged(interp).loc("q").keys("w").as_series().items<double>() == std::vector<double>({20}),
+         "a carried Interpolate pads w at q with 20");
+  auto group_interp = RaggedPolicy::defaults(pol::Operation::Reduce);
+  group_interp.absent = pol::Absent::Interpolate;
+  group_interp.alignment = pol::Matching::Label;
+  const auto grouped = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"g", Stream(text_note({"x", "x", "x", "x"})).with_label(Shelf(text_note({"p", "q", "r", "s"})))},
+      {"w", Stream(pluss::make_series(std::vector<double>{10, 40})).with_label(Shelf(text_note({"p", "s"})))}});
+  expect(grouped.group({}, group_interp).by("g").sum().keys("w_sum").as_series().items<double>() == std::vector<double>({100}),
+         "grouping with Interpolate sums 10 + 20 + 30 + 40");
 }
 
 } // namespace
@@ -3992,6 +4065,7 @@ int main(int argc, char** argv) {
     test_catalog_loc();
     test_catalog_row_selection_audit();
     test_catalog_policy_system();
+    test_catalog_padding_values();
     test_catalog_stream_math_parity();
     test_catalog_observation_states();
     test_catalog_sort_group_missing();

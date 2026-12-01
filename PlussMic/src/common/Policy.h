@@ -4,6 +4,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+
+#include "common/FillValue.h"
 
 namespace pluss::mic::Policy {
 
@@ -16,8 +19,13 @@ enum class Operation : std::uint8_t {
 };
 enum class Domain : std::uint8_t { Longest, Shortest, Exact, Anchor };
 enum class Matching : std::uint8_t { Head, Tail, Label };
+// What an absent entry becomes. Skip keeps it absent; the others pad it
+// (opt-in): Null with a null, Fill with a value (fill, or fills per key),
+// ForwardFill/BackwardFill with the nearest present entry, Interpolate with
+// the straight line between the nearest present entries on each side (by
+// position, or by the labels when they are numbers or times; numeric keys).
 enum class Absent : std::uint8_t {
-  Skip, Null, Fill, ForwardFill, BackwardFill, Error,
+  Skip, Null, Fill, ForwardFill, BackwardFill, Error, Interpolate,
 };
 enum class Nulls : std::uint8_t { Skip, Propagate };
 enum class Materialize : std::uint8_t { Preserve, Pad };
@@ -31,7 +39,10 @@ struct Ragged {
   Materialize materialize{Materialize::Preserve};
   Loss loss{Loss::Report};
   std::int64_t min_support{1};
-  std::optional<double> fill{};
+  // absent Fill: one value of any kind (number, text, time, duration) for the
+  // whole Catalog, and/or values for given keys, which take precedence.
+  std::optional<FillValue> fill{};
+  std::unordered_map<std::string, FillValue> fills{};
   std::optional<std::string> anchor_stream{};
 
   static Ragged defaults(Operation op);

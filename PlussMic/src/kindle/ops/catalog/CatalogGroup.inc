@@ -172,31 +172,29 @@ pluss::table::Shelf value_column(const Catalog& base, const GroupPlan& plan, con
       for (std::size_t r = 0; r < n; ++r)
         PLUSS_CHECK(!(rows[r] && absent_at(r)), std::string(where) + ": key '" + key + "' has an absent entry in a group (absent Error)");
       break;
-    case pol::Absent::Fill: {
+    case pol::Absent::Fill:
+    case pol::Absent::ForwardFill:
+    case pol::Absent::BackwardFill:
+    case pol::Absent::Interpolate: {
+      // Pad the absent entries (shared helper); a position with nothing to
+      // follow stays out of its group's rows.
       std::vector<bool> where_absent(n);
       for (std::size_t r = 0; r < n; ++r) where_absent[r] = absent_at(r);
-      column = column.put(pluss::table::Shelf(pluss::make_series(where_absent)), *plan.policy.fill);
-      break;
-    }
-    case pol::Absent::ForwardFill:
-    case pol::Absent::BackwardFill: {
-      // Each absent row takes the nearest present entry of its key before
-      // (forward) or after (backward) it; with none it stays absent.
-      const bool forward = plan.policy.absent == pol::Absent::ForwardFill;
-      std::vector<std::int64_t> source(n);
-      std::int64_t last = -1;
-      for (std::size_t i = 0; i < n; ++i) {
-        const std::size_t r = forward ? i : n - 1 - i;
-        if (!absent_at(r)) last = static_cast<std::int64_t>(r);
-        source[r] = absent_at(r) ? last : static_cast<std::int64_t>(r);
+      const auto mode = plan.policy.absent == pol::Absent::Fill          ? PadMode::Value
+                        : plan.policy.absent == pol::Absent::ForwardFill ? PadMode::Forward
+                        : plan.policy.absent == pol::Absent::BackwardFill ? PadMode::Backward
+                                                                          : PadMode::Interpolate;
+      const auto plain = pluss::table::detail::clear_labels(column);
+      const auto axis = pluss::table::detail::clear_labels(plan.rf.frame.labels().values());
+      if (std::find(where_absent.begin(), where_absent.end(), true) == where_absent.end()) break;  // nothing to pad
+      const pluss::mic::FillValue* value =
+          mode == PadMode::Value ? &fill_for(plan.policy.fills, plan.policy.fill, key, plain.kind(), where) : nullptr;
+      column = fill_absent(plain, where_absent, mode, value, &axis, key, where);
+      if (mode != PadMode::Value) {
+        const auto valid = column.notnull().as_series().items<bool>();
+        for (std::size_t r = 0; r < n; ++r)
+          if (where_absent[r] && !valid[r]) rows[r] = false;
       }
-      for (std::size_t r = 0; r < n; ++r) {
-        if (source[r] < 0) {
-          rows[r] = false;
-          source[r] = static_cast<std::int64_t>(r);
-        }
-      }
-      column = column.take(source);
       break;
     }
   }

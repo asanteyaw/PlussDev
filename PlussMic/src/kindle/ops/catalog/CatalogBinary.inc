@@ -133,7 +133,14 @@ Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolic
       out.emplace_back(key, left);
       continue;
     }
-    const auto pair = align_pair(left, rhs.keys(key), policy, automatic, where);
+    // A fill per key: this key's own value, else the one value for every key.
+    RaggedPolicy keyed = policy;
+    if (keyed.absent == RaggedAbsent::Fill) {
+      if (const auto it = keyed.fills.find(key); it != keyed.fills.end()) keyed.fill = it->second;
+      PLUSS_CHECK(keyed.fill.has_value(), std::string(where) + ": key '" + key + "' has no fill value; give it one in fills");
+      keyed.fills.clear();
+    }
+    const auto pair = align_pair(left, rhs.keys(key), keyed, automatic, where);
     auto result = Stream::from_shelf(pluss::table::detail::has_labels(pair.left)
                                          ? pluss::table::detail::clear_labels(op(pair.left, pair.right))
                                          : op(pair.left, pair.right));

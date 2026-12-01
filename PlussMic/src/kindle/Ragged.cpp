@@ -148,15 +148,20 @@ RaggedPolicy to_ragged(const TabelizePolicy& policy) {
       p.absent = RaggedAbsent::Null;
       break;
     case FillPolicy::Scalar:
-      PLUSS_CHECK(policy.fill_scalar.has_value(), "to_ragged: FillPolicy::Scalar needs fill_scalar");
+      PLUSS_CHECK(policy.fill_scalar.has_value() || !policy.fills.empty(),
+                  "to_ragged: FillPolicy::Scalar needs fill_scalar or fills");
       p.absent = RaggedAbsent::Fill;
       p.fill = policy.fill_scalar;
+      p.fills = policy.fills;
       break;
     case FillPolicy::ForwardFill:
       p.absent = RaggedAbsent::ForwardFill;
       break;
     case FillPolicy::BackwardFill:
       p.absent = RaggedAbsent::BackwardFill;
+      break;
+    case FillPolicy::Interpolate:
+      p.absent = RaggedAbsent::Interpolate;
       break;
   }
   return p;
@@ -188,6 +193,10 @@ TabelizePolicy to_tabelize(const RaggedPolicy& policy, std::string_view where) {
     case RaggedAbsent::Fill:
       out.fill = FillPolicy::Scalar;
       out.fill_scalar = policy.fill;
+      out.fills = policy.fills;
+      break;
+    case RaggedAbsent::Interpolate:
+      out.fill = FillPolicy::Interpolate;
       break;
     case RaggedAbsent::ForwardFill:
       out.fill = FillPolicy::ForwardFill;
@@ -224,11 +233,16 @@ CatalogReduceOptions from_ragged(const RaggedPolicy& p, const CatalogReduceOptio
   switch (p.absent) {
     case RaggedAbsent::Skip: break;
     case RaggedAbsent::Null: o.ended = RaggedEnd::Null; break;
-    case RaggedAbsent::Fill: o.fill_scalar = p.fill; break;
+    case RaggedAbsent::Fill:
+      PLUSS_CHECK(p.fills.empty() && p.fill && p.fill->is_number(),
+                  std::string(where) + ": a reduction across keys fills with one number (fill), not per key");
+      o.fill_scalar = p.fill->number(where);
+      break;
     case RaggedAbsent::Error: break;  // checked against the Catalog by the caller
     case RaggedAbsent::ForwardFill:
     case RaggedAbsent::BackwardFill:
-      PLUSS_FAIL(std::string(where) + ": absent ForwardFill/BackwardFill has no meaning across keys");
+    case RaggedAbsent::Interpolate:
+      PLUSS_FAIL(std::string(where) + ": absent ForwardFill, BackwardFill and Interpolate read along a key; a reduction across keys has no such neighbours");
   }
   return o;
 }

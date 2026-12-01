@@ -5,7 +5,7 @@ pluss::table::DataFrame Catalog::tabelize(const TabelizePolicy& policy) const {
   const TabelizePolicy plain{};
   if (const auto carried = impl_ref_().policy_;
       carried && policy.align == plain.align && policy.align_by == plain.align_by && policy.fill == plain.fill &&
-      !policy.fill_scalar && !policy.anchor && policy.include_label_feature == plain.include_label_feature)
+      !policy.fill_scalar && policy.fills.empty() && !policy.anchor && policy.include_label_feature == plain.include_label_feature)
     return tabelize(*carried);
 
   const auto plan = [&] {
@@ -24,7 +24,8 @@ pluss::table::DataFrame Catalog::tabelize(const TabelizePolicy& policy) const {
   std::vector<std::pair<std::string, pluss::table::Shelf>> out_cols;
   out_cols.reserve(impl_ref_().streams_.size());
   for (std::size_t i = 0; i < impl_ref_().streams_.size(); ++i) {
-    auto t = build_aligned_shelf(impl_ref_().streams_[i], plan.source_index_by_stream[i], policy);
+    auto t = build_aligned_shelf(impl_ref_().streams_[i], plan.source_index_by_stream[i], policy, impl_ref_().keys_[i],
+                                 &case_axis);
     out_cols.emplace_back(impl_ref_().keys_[i], std::move(t));
   }
 
@@ -108,4 +109,19 @@ pluss::table::DataFrame Catalog::tabelize(const RaggedPolicy& policy) const {
   }
   (void)layout;
   return tabelize(to_tabelize(policy, "Catalog::tabelize"));
+}
+
+pluss::table::DataFrame Catalog::tabelize_fill_(const pluss::mic::FillValue& fill) const {
+  TabelizePolicy policy;
+  policy.fill = FillPolicy::Scalar;
+  policy.fill_scalar = fill;
+  return tabelize(policy);
+}
+
+pluss::table::DataFrame Catalog::tabelize(const std::unordered_map<std::string, pluss::mic::FillValue>& fills) const {
+  for (const auto& [key, value] : fills) PLUSS_CHECK(has(key), "Catalog::tabelize: fills names an unknown key '" + key + "'");
+  TabelizePolicy policy;
+  policy.fill = FillPolicy::Scalar;
+  policy.fills = fills;
+  return tabelize(policy);
 }

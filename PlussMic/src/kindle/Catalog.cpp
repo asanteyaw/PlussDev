@@ -278,22 +278,135 @@ std::int64_t positional_target_len(const std::vector<Stream>& streams,
   return min_len;
 }
 
-pluss::table::Shelf apply_fill_policy(pluss::table::Shelf shelf,
-                                       StreamKind kind,
-                                       const TabelizePolicy& policy) {
+// ---------------------------------------------------------------------------
+// Padding: what an absent position becomes. Only absent positions are written;
+// a null that is in the data stays null. One helper for tabelize, the row
+// engine and grouping.
+// ---------------------------------------------------------------------------
+
+enum class PadMode { Null, Value, Forward, Backward, Interpolate };
+
+bool fill_fits(const pluss::mic::FillValue& value, pluss::table::ShelfKind kind) {
+  using K = pluss::mic::FillValue::Kind;
+  switch (value.kind()) {
+    case K::Number: return kind == pluss::table::ShelfKind::Series;
+    case K::Text: return kind == pluss::table::ShelfKind::Note;
+    case K::Timeline: return kind == pluss::table::ShelfKind::Timeline;
+    case K::Duration: return kind == pluss::table::ShelfKind::Duration;
+  }
+  return false;
+}
+
+// The value a key pads with: its own entry in `fills`, else `fill` (when the
+// kinds match). A key with neither, or a mismatched kind, is refused by name.
+const pluss::mic::FillValue& fill_for(const std::unordered_map<std::string, pluss::mic::FillValue>& fills,
+                                      const std::optional<pluss::mic::FillValue>& fill, std::string_view key,
+                                      pluss::table::ShelfKind kind, std::string_view where) {
+  if (const auto it = fills.find(std::string(key)); it != fills.end()) {
+    PLUSS_CHECK(fill_fits(it->second, kind), std::string(where) + ": the fill given for key '" + std::string(key) +
+                                                 "' is not of its kind (" + std::string(pluss::table::shelf_kind_name(kind)) + ")");
+    return it->second;
+  }
+  PLUSS_CHECK(fill.has_value(), std::string(where) + ": key '" + std::string(key) + "' has no fill value; give it one in fills");
+  PLUSS_CHECK(fill_fits(*fill, kind), std::string(where) + ": key '" + std::string(key) + "' holds " +
+                                          std::string(pluss::table::shelf_kind_name(kind)) +
+                                          " values and the fill is of another kind; give it its own value in fills");
+  return *fill;
+}
+
+std::vector<double> axis_positions(const pluss::table::Shelf* axis, std::size_t n) {
+  std::vector<double> x(n);
+  if (axis != nullptr && axis->size() == static_cast<std::int64_t>(n)) {
+    if (axis->kind() == pluss::table::ShelfKind::Timeline) {
+      const auto& ticks = axis->as_timeline().ticks();
+      for (std::size_t r = 0; r < n; ++r) x[r] = static_cast<double>(ticks[r]);
+      return x;
+    }
+    if (axis->kind() == pluss::table::ShelfKind::Series) {
+      const auto dt = axis->as_series().dtype();
+      if (dt.scalar != pluss::codem::ScalarType::Bool && (dt.is_integral() || dt.is_floating()))
+        return axis->as_series().to(pluss::codem::ScalarType::Float64).items<double>();
+    }
+  }
+  for (std::size_t r = 0; r < n; ++r) x[r] = static_cast<double>(r);
+  return x;
+}
+
+pluss::table::Shelf fill_absent(pluss::table::Shelf column, const std::vector<bool>& absent, PadMode mode,
+                                const pluss::mic::FillValue* value, const pluss::table::Shelf* axis,
+                                std::string_view key, std::string_view where) {
+  const auto n = absent.size();
+  if (mode == PadMode::Null || std::find(absent.begin(), absent.end(), true) == absent.end()) return column;
+  switch (mode) {
+    case PadMode::Null:
+      return column;
+    case PadMode::Value: {
+      PLUSS_CHECK(value != nullptr && fill_fits(*value, column.kind()),
+                  std::string(where) + ": the fill for key '" + std::string(key) + "' is not of its kind");
+      const auto filled = column.fillnull(*value);  // every null, then only absent positions are taken from it
+      std::vector<std::int64_t> at(n);
+      for (std::size_t r = 0; r < n; ++r) at[r] = absent[r] ? static_cast<std::int64_t>(n + r) : static_cast<std::int64_t>(r);
+      return column.append(filled).take(at);
+    }
+    case PadMode::Forward:
+    case PadMode::Backward: {
+      const bool forward = mode == PadMode::Forward;
+      std::vector<std::int64_t> at(n);
+      std::int64_t last = -1;
+      for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t r = forward ? i : n - 1 - i;
+        if (!absent[r]) last = static_cast<std::int64_t>(r);
+        at[r] = absent[r] && last >= 0 ? last : static_cast<std::int64_t>(r);  // no neighbour: stays a null
+      }
+      return column.take(at);
+    }
+    case PadMode::Interpolate: {
+      PLUSS_CHECK(column.kind() == pluss::table::ShelfKind::Series && column.as_series().dtype().scalar != pluss::codem::ScalarType::Bool,
+                  std::string(where) + ": Interpolate needs a numeric key; '" + std::string(key) + "' is not");
+      const auto v = column.as_series().to(pluss::codem::ScalarType::Float64).items<double>();
+      auto valid = column.notnull().as_series().items<bool>();
+      const auto x = axis_positions(axis, n);
+      std::vector<double> out = v;
+      std::vector<bool> out_valid = valid;
+      const auto known = [&](std::size_t r) { return !absent[r] && valid[r]; };
+      for (std::size_t r = 0; r < n; ++r) {
+        if (!absent[r]) continue;
+        std::int64_t lo = static_cast<std::int64_t>(r) - 1, hi = static_cast<std::int64_t>(r) + 1;
+        while (lo >= 0 && !known(static_cast<std::size_t>(lo))) --lo;
+        while (hi < static_cast<std::int64_t>(n) && !known(static_cast<std::size_t>(hi))) ++hi;
+        if (lo < 0 || hi >= static_cast<std::int64_t>(n)) {  // no line to follow: no extrapolation
+          out_valid[r] = false;
+          continue;
+        }
+        const auto a = static_cast<std::size_t>(lo), b = static_cast<std::size_t>(hi);
+        const double span = x[b] - x[a];
+        out[r] = span == 0.0 ? v[a] : v[a] + (v[b] - v[a]) * (x[r] - x[a]) / span;
+        out_valid[r] = true;
+      }
+      return pluss::table::Shelf(pluss::make_series(out), pluss::make_series(out_valid));
+    }
+  }
+  return column;
+}
+
+// tabelize's padding of one key's aligned column (its absent positions).
+pluss::table::Shelf apply_fill_policy(pluss::table::Shelf shelf, const std::vector<bool>& absent,
+                                      const TabelizePolicy& policy, std::string_view key, const pluss::table::Shelf* axis) {
+  constexpr std::string_view where = "Catalog::tabelize";
+  if (std::find(absent.begin(), absent.end(), true) == absent.end()) return shelf;  // nothing to pad
   switch (policy.fill) {
     case FillPolicy::Null:
       return shelf;
-    case FillPolicy::Scalar:
-      PLUSS_CHECK(kind == StreamKind::Series,
-                  "Catalog::tabelize(fill=scalar): supported only for Series streams");
-      PLUSS_CHECK(policy.fill_scalar.has_value(),
-                  "Catalog::tabelize(fill=scalar): fill_scalar must be provided");
-      return shelf.fillnull(*policy.fill_scalar);
+    case FillPolicy::Scalar: {
+      const auto& value = fill_for(policy.fills, policy.fill_scalar, key, shelf.kind(), where);
+      return fill_absent(std::move(shelf), absent, PadMode::Value, &value, axis, key, where);
+    }
     case FillPolicy::ForwardFill:
-      return shelf.ffill();
+      return fill_absent(std::move(shelf), absent, PadMode::Forward, nullptr, axis, key, where);
     case FillPolicy::BackwardFill:
-      return shelf.bfill();
+      return fill_absent(std::move(shelf), absent, PadMode::Backward, nullptr, axis, key, where);
+    case FillPolicy::Interpolate:
+      return fill_absent(std::move(shelf), absent, PadMode::Interpolate, nullptr, axis, key, where);
   }
   return shelf;
 }
@@ -318,12 +431,13 @@ pluss::table::Shelf aligned_null_shelf(const Stream& stream, std::int64_t n) {
 
 pluss::table::Shelf build_aligned_shelf(const Stream& stream,
                                           const pluss::mic::AlignmentMap& source_index,
-                                          const TabelizePolicy& policy) {
+                                          const TabelizePolicy& policy, std::string_view key = {},
+                                          const pluss::table::Shelf* axis = nullptr) {
   const auto target_len = source_index.size();
   // Rectangular and exactly aligned inputs already have the desired typed
-  // payload and validity mask. Keep them on the shared-handle path.
+  // payload and validity mask, and nothing is absent: nothing to pad.
   if (source_index.identity_for(stream.size())) {
-    return apply_fill_policy(stream.to_shelf(), stream.kind(), policy);
+    return stream.to_shelf();
   }
   const auto source = stream.to_shelf();
   // A positional run (head- or tail-aligned stream shorter than the target):
@@ -339,7 +453,10 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
       auto out = pluss::table::detail::clear_labels(source);
       if (begin > 0) out = aligned_null_shelf(stream, begin).append(out);
       if (tail > 0) out = out.append(aligned_null_shelf(stream, tail));
-      return apply_fill_policy(std::move(out), stream.kind(), policy);
+      std::vector<bool> absent(static_cast<std::size_t>(target_len), false);
+      for (std::int64_t r = 0; r < begin; ++r) absent[static_cast<std::size_t>(r)] = true;
+      for (std::int64_t r = target_len - tail; r < target_len; ++r) absent[static_cast<std::size_t>(r)] = true;
+      return apply_fill_policy(std::move(out), absent, policy, key, axis);
     }
   }
   // Gather the original typed payload directly. Text conversion loses exact
@@ -372,7 +489,9 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
       for (const auto entry : absent_positions) valid[static_cast<std::size_t>(entry)] = false;
       if (auto mask = optional_mask_from_valid(valid)) out = pluss::table::detail::with_mask(out, *mask);
     }
-    return apply_fill_policy(std::move(out), stream.kind(), policy);
+    std::vector<bool> absent(static_cast<std::size_t>(target_len), false);
+    for (const auto entry : absent_positions) absent[static_cast<std::size_t>(entry)] = true;
+    return apply_fill_policy(std::move(out), absent, policy, key, axis);
   }
 
   const auto null_mask = pluss::series::zeros({target_len}, pluss::codem::ScalarType::Bool);
@@ -394,7 +513,7 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
           std::vector<std::int64_t>(static_cast<std::size_t>(target_len), 0), {target_len}), null_mask);
       break;
   }
-  return apply_fill_policy(std::move(out), stream.kind(), policy);
+  return apply_fill_policy(std::move(out), std::vector<bool>(static_cast<std::size_t>(target_len), true), policy, key, axis);
 }
 
 struct AlignmentPlan {

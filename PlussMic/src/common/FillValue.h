@@ -37,6 +37,9 @@ public:
   FillValue(const pluss::Duration& value);    // NOLINT(google-explicit-constructor)
 
   Kind kind() const noexcept { return kind_; }
+  bool operator==(const FillValue& other) const;
+  // A stable text form (kind and value), for keys and messages.
+  std::string describe() const;
   bool is_number() const noexcept { return kind_ == Kind::Number; }
 
   // The value in the form a typed fill needs; pluss::Error names `where` when

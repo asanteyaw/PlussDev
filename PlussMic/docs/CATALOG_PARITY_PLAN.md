@@ -461,3 +461,23 @@ Agreed with the user: (b), and no default pads.
   proposed to the user; Locus's own default policy (Outer by label) and the
   plot accessors' alignment options are their own vocabularies, to review with
   the bundle and plotting work.
+
+### Padding: the tabelize exception, fill values, Interpolate (2026-12-01)
+
+- User's ruling: the no-padding rule is for methods that would pad silently;
+  `tabelize()` is the user asking for a table, so it pads with nulls by
+  default again (TabelizePolicy Outer; the Rectangular kind's defaults are
+  absent Null + Pad). SQL's one-table view keeps its Strict default (D5).
+- Fill values are any one value (number, text, time, duration:
+  `pluss::mic::FillValue`), for the whole Catalog (`fill`, `fill_scalar`)
+  and/or per key (`fills`, which wins). A key with no fill of its kind is
+  refused by name. `ct.tabelize(value)` and `ct.tabelize({{key, value}, ...})`
+  pad with values instead of nulls.
+- `absent = Interpolate` / `FillPolicy::Interpolate`: the straight line between
+  the nearest present entries on each side, by position or by the labels'
+  values when they are numbers or times; numeric keys only; no extrapolation.
+  Supported by tabelize, the row engine and grouping; refused (with the
+  reason) by pairwise operations, ragged_binary and reductions across keys.
+- Fixed: tabelize's fills (Scalar, ForwardFill, BackwardFill) also overwrote
+  nulls that were in the data; padding now writes only absent positions
+  (one helper, `fill_absent`, for tabelize, the row engine and grouping).

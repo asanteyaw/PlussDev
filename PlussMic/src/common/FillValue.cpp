@@ -1,6 +1,7 @@
 #include "common/FillValue.h"
 
 #include <string>
+#include <vector>
 
 #include "CodeM/core/Errors.h"
 
@@ -64,6 +65,31 @@ const pluss::Duration& FillValue::duration(std::string_view where) const {
   PLUSS_CHECK(kind_ == Kind::Duration,
               std::string(where) + ": this fill needs a duration, not " + kind_name(kind_));
   return *duration_;
+}
+
+bool FillValue::operator==(const FillValue& other) const {
+  if (kind_ != other.kind_) return false;
+  switch (kind_) {
+    case Kind::Number: return number_ == other.number_;
+    case Kind::Text: return text_ == other.text_;
+    case Kind::Timeline: {
+      const auto& a = timeline_->ticks();
+      const auto& b = other.timeline_->ticks();
+      return std::vector<std::int64_t>(a.begin(), a.end()) == std::vector<std::int64_t>(b.begin(), b.end());
+    }
+    case Kind::Duration: return duration_->host() == other.duration_->host();
+  }
+  return false;
+}
+
+std::string FillValue::describe() const {
+  switch (kind_) {
+    case Kind::Number: return "n:" + std::to_string(number_);
+    case Kind::Text: return "t:" + text_;
+    case Kind::Timeline: return "time:" + std::to_string(timeline_->ticks()[0]);
+    case Kind::Duration: return "duration:" + std::to_string(duration_->host()[0]);
+  }
+  return {};
 }
 
 } // namespace pluss::mic
