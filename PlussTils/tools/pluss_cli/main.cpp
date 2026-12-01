@@ -21,7 +21,9 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <functional>
 #include <optional>
+#include <regex>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -266,6 +268,8 @@ void usage() {
             << "      --release | --debug     build type (default: RelWithDebInfo)\n"
             << "      --verbose               show the build output\n"
             << "      --clean                 discard the cached build first\n"
+            << "      --report[=page.html]    also write one page of everything it printed and showed (tables, plots)\n"
+            << "  pluss check file.cpp [--json]                      build without running; list errors (- reads stdin)\n"
             << "  pluss new name                                     start a project in a new folder\n"
             << "  pluss kernel install [options]                     add the PlussII C++ kernel to Jupyter and VS Code\n"
             << "  pluss kernel install name                          another kernel beside the others, named (and shown as) name\n"
@@ -410,50 +414,69 @@ void forget_objects(const fs::path& build, const std::string& id) {
   }
 }
 
-int command_run(const std::vector<std::string>& args) {
-  const fs::path prefix = sdk_prefix();
-  if (prefix.empty()) {
-    std::cerr << "pluss: this program must stay in the bin folder of the extracted PlussII download.\n";
-    return 2;
-  }
+// What `pluss run` and `pluss check` were asked for.
+struct BuildRequest {
   std::vector<fs::path> sources;
   std::vector<std::string> program_args;
   std::string type = "RelWithDebInfo";
   bool verbose = false, clean = false;
+};
+
+// How a build went: the stage it stopped at ("configure", "build" or "done"), the program when it was made, and what
+// the tools printed (when it was captured).
+struct Built {
+  std::string stage;
+  std::optional<fs::path> binary;
+  std::string output;
+};
+
+// Reads the options both commands share. `extra` takes an option the command has of its own and says whether it did.
+// The first word that is not a source file (or everything after "--") is the program's own arguments.
+std::optional<BuildRequest> read_request(const std::string& command, const std::vector<std::string>& args,
+                                         const std::function<bool(const std::string&)>& extra) {
+  BuildRequest request;
   bool options = true;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string& arg = args[i];
     if (options && arg == "--") {
       options = false;
-      for (std::size_t j = i + 1; j < args.size(); ++j) program_args.push_back(args[j]);
+      for (std::size_t j = i + 1; j < args.size(); ++j) request.program_args.push_back(args[j]);
       break;
     }
-    if (options && arg == "--release") type = "Release";
-    else if (options && arg == "--debug") type = "Debug";
-    else if (options && arg == "--verbose") verbose = true;
-    else if (options && arg == "--clean") clean = true;
+    if (options && arg == "--release") request.type = "Release";
+    else if (options && arg == "--debug") request.type = "Debug";
+    else if (options && arg == "--verbose") request.verbose = true;
+    else if (options && arg == "--clean") request.clean = true;
+    else if (options && extra(arg)) continue;
     else if (options && arg.rfind("--", 0) == 0) {
-      std::cerr << "pluss run: unknown option '" << arg << "' (see: pluss)\n";
-      return 2;
-    } else if (is_source(arg) && program_args.empty()) {
-      sources.push_back(fs::absolute(arg));
+      std::cerr << "pluss " << command << ": unknown option '" << arg << "' (see: pluss)\n";
+      return std::nullopt;
+    } else if (is_source(arg) && request.program_args.empty()) {
+      request.sources.push_back(fs::absolute(arg));
     } else {
-      // The first word that is not a source file starts the program's own arguments.
-      for (std::size_t j = i; j < args.size(); ++j) program_args.push_back(args[j]);
+      for (std::size_t j = i; j < args.size(); ++j) request.program_args.push_back(args[j]);
       break;
     }
   }
-  if (sources.empty()) {
-    std::cerr << "pluss run: give a .cpp file to build, for example: pluss run hello.cpp\n";
-    return 2;
+  if (request.sources.empty()) {
+    std::cerr << "pluss " << command << ": give a .cpp file, for example: pluss " << command << " hello.cpp\n";
+    return std::nullopt;
   }
-  for (const auto& source : sources) {
+  for (const auto& source : request.sources) {
     if (!fs::is_regular_file(source)) {
-      std::cerr << "pluss run: '" << source.string() << "' is not a file\n";
-      return 2;
+      std::cerr << "pluss " << command << ": '" << source.string() << "' is not a file\n";
+      return std::nullopt;
     }
   }
+  return request;
+}
 
+// Builds the program from its sources against this PlussII; `capture` keeps what CMake and the compiler print (for
+// reporting it) instead of showing it.
+Built build_program(const fs::path& prefix, const BuildRequest& request, bool capture) {
+  const auto& sources = request.sources;
+  const auto& type = request.type;
+  const bool clean = request.clean;
   // One project per download and build type. Every program is a target of it, and they all reuse one
   // precompiled header of <pluss/pluss.h>, so only the first program pays for parsing the headers.
   const fs::path work = cache_root() / "run" / hash_hex(slashes(prefix) + "|" + PLUSS_VERSION_STRING + "|" + type);
@@ -531,35 +554,294 @@ int command_run(const std::vector<std::string>& args) {
   // Nothing to build when the program was made from exactly this text and nothing is newer.
   if (!changed && !clean && same_text) {
     if (const auto existing = built_program(bin, program.stem); existing && up_to_date(*existing, program)) {
-      std::vector<std::string> command{existing->string()};
-      for (auto& arg : program_args) command.push_back(std::move(arg));
-      return run_program(command, /*capture=*/false).code;
+      return {.stage = "done", .binary = existing};
     }
   }
   if (!same_text) forget_objects(build, program.id);
 
   if (changed || !fs::exists(build / "CMakeCache.txt")) {
-    const Outcome configured = run_program(configure_args(work, build, prefix, type), !verbose);
-    if (configured.code != 0) {
-      std::cerr << configured.output << "\npluss: CMake could not set up the build. Run 'pluss doctor' to see what is missing.\n";
-      return 1;
+    const Outcome configured = run_program(configure_args(work, build, prefix, type), capture);
+    if (configured.code != 0) return {.stage = "configure", .output = configured.output};
+  }
+  const Outcome built = run_program({"cmake", "--build", slashes(build), "--config", type, "--target", "p_" + program.id, "--parallel"}, capture);
+  if (built.code != 0) return {.stage = "build", .output = built.output};
+  const auto binary = built_program(bin, program.stem);
+  if (!binary) return {.stage = "build", .output = "the build finished but there is no program to run"};
+  built_hashes[program.id] = hash;
+  write_built(work, built_hashes);
+  return {.stage = "done", .binary = binary};
+}
+
+void set_variable(const char* name, const char* value) {
+#if defined(_WIN32)
+  _putenv_s(name, value);
+#else
+  setenv(name, value, 1);
+#endif
+}
+
+std::string html_escape(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char c : text) {
+    switch (c) {
+      case '&': out += "&amp;"; break;
+      case '<': out += "&lt;"; break;
+      case '>': out += "&gt;"; break;
+      case '"': out += "&quot;"; break;
+      default: out += c;
     }
   }
-  const Outcome built = run_program({"cmake", "--build", slashes(build), "--config", type, "--target", "p_" + program.id, "--parallel"}, !verbose);
-  if (built.code != 0) {
+  return out;
+}
+
+std::string json_string(std::string_view text) {
+  std::string out = "\"";
+  for (const unsigned char c : text) {
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20) {
+          char buffer[8];
+          std::snprintf(buffer, sizeof buffer, "\\u%04x", c);
+          out += buffer;
+        } else {
+          out += static_cast<char>(c);
+        }
+    }
+  }
+  return out + "\"";
+}
+
+// ---- run --report: one page of everything the program showed ---------------------------------------
+
+// What a program printed with PLUSS_NOTEBOOK set: plain text, and tables and plots handed back as HTML and SVG between
+// marker lines ("\x1e<<pluss-mime <type> <bytes>>>" and then exactly that many bytes), the way the notebook kernel
+// receives them.
+struct Shown {
+  std::string mime;  // empty for printed text
+  std::string body;
+};
+
+std::vector<Shown> split_shown(const std::string& output) {
+  std::vector<Shown> parts;
+  const std::string marker = "\x1e<<pluss-mime ";
+  std::size_t at = 0;
+  while (at < output.size()) {
+    const auto found = output.find(marker, at);
+    const auto text_end = found == std::string::npos ? output.size() : found;
+    if (text_end > at) parts.push_back({"", output.substr(at, text_end - at)});
+    if (found == std::string::npos) break;
+    const auto close = output.find(">>\n", found);
+    if (close == std::string::npos) {
+      parts.push_back({"", output.substr(found)});
+      break;
+    }
+    std::istringstream header(output.substr(found + marker.size(), close - found - marker.size()));
+    std::string mime;
+    std::size_t bytes = 0;
+    header >> mime >> bytes;
+    const auto body_start = close + 3;
+    parts.push_back({mime, output.substr(body_start, std::min(bytes, output.size() - body_start))});
+    at = body_start + bytes;
+  }
+  return parts;
+}
+
+std::string read_file(const fs::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+std::string now_text() {
+  const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+  char buffer[64];
+  std::strftime(buffer, sizeof buffer, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+  return buffer;
+}
+
+// The page: what was run and how it ended, then everything it printed and showed in order, then its source.
+std::string report_page(const BuildRequest& request, const std::vector<Shown>& parts, int code) {
+  std::string title = request.sources.front().filename().string();
+  std::string page =
+      "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">"
+      "<title>" + html_escape(title) + " &middot; PlussII run</title><style>"
+      ":root{color-scheme:light dark;--fg:#1d2330;--muted:#667085;--line:#d0d5dd;--card:#f8f9fb;--ok:#127a3e;--bad:#c4320a}"
+      "@media (prefers-color-scheme:dark){:root{--fg:#e6e8ec;--muted:#98a2b3;--line:#344054;--card:#161b26}}"
+      "body{font:15px/1.5 -apple-system,Segoe UI,sans-serif;color:var(--fg);max-width:1100px;margin:2em auto;padding:0 16px}"
+      "h1{font-size:1.4em;margin:0}.meta{color:var(--muted);margin:.3em 0 1.5em}.ok{color:var(--ok)}.bad{color:var(--bad)}"
+      "pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:.7em 1em;overflow:auto;"
+      "font:13px/1.45 ui-monospace,Menlo,monospace;margin:.6em 0}"
+      ".shown{border:1px solid var(--line);border-radius:6px;padding:.5em;margin:.8em 0;overflow:auto}"
+      "details{margin-top:2em}summary{cursor:pointer;color:var(--muted)}</style></head><body>";
+  page += "<h1>" + html_escape(title) + "</h1><div class=\"meta\">run " + html_escape(now_text()) + " &middot; " +
+          html_escape(request.type) + " &middot; PlussII " + PLUSS_VERSION_STRING + " &middot; " +
+          (code == 0 ? "<span class=\"ok\">finished (exit code 0)</span>"
+                     : "<span class=\"bad\">ended with exit code " + std::to_string(code) + "</span>") +
+          "</div>";
+  std::size_t shown = 0;
+  for (const auto& part : parts) {
+    if (part.mime.empty()) {
+      if (part.body.find_first_not_of(" \n\r\t") != std::string::npos) page += "<pre>" + html_escape(part.body) + "</pre>";
+    } else if (part.mime == "text/html" || part.mime == "image/svg+xml") {
+      page += "<div class=\"shown\">" + part.body + "</div>";
+      ++shown;
+    } else {
+      page += "<pre>(" + html_escape(part.mime) + " output, " + std::to_string(part.body.size()) + " bytes)</pre>";
+    }
+  }
+  if (parts.empty()) page += "<p class=\"meta\">The program printed nothing.</p>";
+  for (const auto& source : request.sources) {
+    page += "<details><summary>Source: " + html_escape(source.string()) + "</summary><pre>" +
+            html_escape(read_file(source)) + "</pre></details>";
+  }
+  return page + "</body></html>\n";
+}
+
+int command_run(const std::vector<std::string>& args) {
+  const fs::path prefix = sdk_prefix();
+  if (prefix.empty()) {
+    std::cerr << "pluss: this program must stay in the bin folder of the extracted PlussII download.\n";
+    return 2;
+  }
+  std::optional<fs::path> report;
+  const auto request = read_request("run", args, [&](const std::string& arg) {
+    if (arg == "--report") {
+      report = fs::path();  // named after the program, in the current folder
+      return true;
+    }
+    if (arg.rfind("--report=", 0) == 0) {
+      report = fs::absolute(arg.substr(9));
+      return true;
+    }
+    return false;
+  });
+  if (!request) return 2;
+  const Built built = build_program(prefix, *request, /*capture=*/!request->verbose);
+  if (built.stage == "configure") {
+    std::cerr << built.output << "\npluss: CMake could not set up the build. Run 'pluss doctor' to see what is missing.\n";
+    return 1;
+  }
+  if (built.stage != "done") {
     std::cerr << built.output << "\npluss: the build failed.\n";
     return 1;
   }
-  const auto binary = built_program(bin, program.stem);
-  if (!binary) {
-    std::cerr << "pluss: the build finished but there is no program to run.\n";
-    return 1;
+  std::vector<std::string> command{built.binary->string()};
+  for (const auto& arg : request->program_args) command.push_back(arg);
+  if (!report) return run_program(command, /*capture=*/false).code;
+
+  // Tables and plots come back as HTML and SVG instead of opening windows, as in a notebook.
+  set_variable("PLUSS_NOTEBOOK", "1");
+  const Outcome ran = run_program(command, /*capture=*/true);
+  const auto parts = split_shown(ran.output);
+  std::size_t shown = 0;
+  for (const auto& part : parts) {
+    if (part.mime.empty()) std::cout << part.body;
+    else ++shown;
   }
-  built_hashes[program.id] = hash;
-  write_built(work, built_hashes);
-  std::vector<std::string> command{binary->string()};
-  for (auto& arg : program_args) command.push_back(std::move(arg));
-  return run_program(command, /*capture=*/false).code;
+  std::cout.flush();
+  fs::path page = report->empty() ? fs::absolute(request->sources.front().stem().string() + "-report.html") : *report;
+  std::ofstream(page, std::ios::binary) << report_page(*request, parts, ran.code);
+  std::cerr << "pluss: wrote the report to " << page.string() << " (" << shown << (shown == 1 ? " table or plot" : " tables and plots")
+            << ", exit code " << ran.code << ")\n";
+  return ran.code;
+}
+
+// ---- check: build without running, and say what is wrong where -------------------------------------
+
+struct Diagnostic {
+  std::string file, severity, message;
+  int line = 0, column = 0;
+};
+
+// The compiler's and linker's complaints, from what the build printed: "file:line:col: error: message" (clang, GCC),
+// "file(line,col): error ...: message" (MSVC) and the linker's missing symbols.
+std::vector<Diagnostic> read_diagnostics(const std::string& output) {
+  static const std::regex unix_style(R"(^(.+?):(\d+):(\d+): (fatal error|error|warning|note): (.*)$)");
+  static const std::regex msvc_style(R"(^(.+?)\((\d+),(\d+)\): (fatal error|error|warning|note) [A-Z]*\d*: (.*)$)");
+  static const std::regex linker(R"((undefined reference to .*|Undefined symbols for architecture .*|unresolved external symbol .*|ld: .*|lld-link: error: .*))");
+  std::vector<Diagnostic> found;
+  std::istringstream lines(output);
+  std::string line;
+  while (std::getline(lines, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::smatch m;
+    if (std::regex_match(line, m, unix_style) || std::regex_match(line, m, msvc_style)) {
+      Diagnostic d;
+      d.file = m[1];
+      d.line = std::stoi(m[2]);
+      d.column = std::stoi(m[3]);
+      d.severity = m[4] == "fatal error" ? "error" : std::string(m[4]);
+      d.message = m[5];
+      found.push_back(std::move(d));
+    } else if (std::regex_search(line, m, linker)) {
+      found.push_back({.file = "", .severity = "error", .message = m[1]});
+    }
+  }
+  return found;
+}
+
+int command_check(const std::vector<std::string>& args) {
+  const fs::path prefix = sdk_prefix();
+  if (prefix.empty()) {
+    std::cerr << "pluss: this program must stay in the bin folder of the extracted PlussII download.\n";
+    return 2;
+  }
+  bool json = false, from_stdin = false;
+  std::vector<std::string> rest;
+  for (const auto& arg : args) {
+    if (arg == "-") from_stdin = true;
+    else rest.push_back(arg);
+  }
+  if (from_stdin) {
+    // The code comes on standard input: it is kept in a file of its own, so the build can point at its lines.
+    const fs::path snippet = cache_root() / "check" / "snippet.cpp";
+    fs::create_directories(snippet.parent_path());
+    std::ofstream(snippet, std::ios::binary) << std::string(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
+    rest.insert(rest.begin(), snippet.string());
+  }
+  const auto request = read_request("check", rest, [&](const std::string& arg) {
+    if (arg == "--json") return json = true;
+    return false;
+  });
+  if (!request) return 2;
+  const Built built = build_program(prefix, *request, /*capture=*/true);
+  const auto diagnostics = read_diagnostics(built.output);
+  const bool ok = built.stage == "done";
+  if (json) {
+    std::string out = "{\"ok\": " + std::string(ok ? "true" : "false") + ", \"stage\": " + json_string(built.stage) +
+                      ", \"diagnostics\": [";
+    for (std::size_t i = 0; i < diagnostics.size(); ++i) {
+      const auto& d = diagnostics[i];
+      out += std::string(i ? ", " : "") + "{\"file\": " + json_string(d.file) + ", \"line\": " + std::to_string(d.line) +
+             ", \"column\": " + std::to_string(d.column) + ", \"severity\": " + json_string(d.severity) +
+             ", \"message\": " + json_string(d.message) + "}";
+    }
+    out += "]";
+    // When nothing could be read as a diagnostic (CMake itself failed, say), the raw output says what happened.
+    if (!ok && diagnostics.empty()) out += ", \"output\": " + json_string(built.output);
+    std::cout << out << "}\n";
+    return ok ? 0 : 1;
+  }
+  if (ok) {
+    std::cout << "ok: " << request->sources.front().filename().string() << " compiles and links against PlussII "
+              << PLUSS_VERSION_STRING << "\n";
+    return 0;
+  }
+  if (diagnostics.empty()) {
+    std::cerr << built.output << "\n";
+  } else {
+    for (const auto& d : diagnostics) {
+      if (!d.file.empty()) std::cerr << d.file << ":" << d.line << ":" << d.column << ": ";
+      std::cerr << d.severity << ": " << d.message << "\n";
+    }
+  }
+  std::cerr << "pluss check: " << (built.stage == "configure" ? "CMake could not set up the build" : "the build failed") << "\n";
+  return 1;
 }
 
 [[nodiscard]] bool valid_name(std::string_view name) {
@@ -786,6 +1068,7 @@ int main(int argc, char** argv) {
   const std::string command = args[0];
   args.erase(args.begin());
   if (command == "run") return command_run(args);
+  if (command == "check") return command_check(args);
   if (command == "new") return command_new(args);
   if (command == "kernel") return command_kernel(args);
   if (command == "doctor") return command_doctor();

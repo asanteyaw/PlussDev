@@ -15,6 +15,8 @@ The command finds everything from where it sits, so it works wherever the downlo
 | Command | What it does |
 |---|---|
 | `pluss run file.cpp [more.cpp ...] [-- arguments]` | builds the files against this PlussII and runs the program |
+| `pluss run --report file.cpp` | runs the program and also writes `file-report.html`: everything it printed, and every table and plot it showed, in order, with its source (`--report=page.html` names the page) |
+| `pluss check file.cpp [--json]` | builds without running and lists the compiler's and linker's errors (`--json` as data; `-` reads the code from standard input) |
 | `pluss new name` | creates a project folder with a `CMakeLists.txt`, a `main.cpp`, a CMake preset that points at this download, a `.gitignore` and a short README |
 | `pluss doctor` | builds and runs a test program against this download, and says what is missing if it cannot |
 | `pluss kernel install [name]` | registers a notebook kernel for Jupyter and VS Code, under a name of your own if you give one (the name is also what they show) (see "Notebooks (preview)") |
@@ -106,7 +108,48 @@ arguments: --flag x
 
 The program printed the first rows of an example table and the arguments it received. Run it again unchanged and it starts immediately.
 
-## Example 3: Start a project
+## Example 3: Check a program and report a run
+
+`pluss check` builds a program the way `pluss run` does and stops before running it, so it answers one question: does this compile and link against this PlussII? With `--json` the answer is data, one entry per error, which an editor or an AI assistant can act on; `-` takes the code from standard input.
+
+```cpp
+#include <pluss/pluss.h>
+int main() {
+  auto s = pluss::make_series({1.0, 2.0});
+  auto t = s.no_such_method();
+  return undefined_name;
+}
+```
+
+```text
+$ pluss check bad.cpp --json
+{"ok": false, "stage": "build", "diagnostics": [{"file": "/home/you/bad.cpp", "line": 4, "column": 14, "severity": "error", "message": "no member named 'no_such_method' in 'pluss::codem::Series'"}, {"file": "/home/you/bad.cpp", "line": 5, "column": 10, "severity": "error", "message": "use of undeclared identifier 'undefined_name'"}]}
+
+$ pluss check good.cpp
+ok: good.cpp compiles and links against PlussII 0.0.6
+```
+
+`pluss run --report` runs a program and keeps a record of the run that can be read without the code: one page with what it printed, every table and plot it showed (`show()` hands them to the page instead of opening a window), how it ended, and its source.
+
+```cpp
+#include <pluss/pluss.h>
+#include <pluss/tils.h>
+#include <iostream>
+int main() {
+  auto df = pluss::loader::datastore("sales").frame();
+  std::cout << "rows: " << df.ncases() << "\n";
+  df.head().show();
+  df.plot().line("month", "revenue").show();
+}
+```
+
+```text
+$ pluss run --report good.cpp
+rows: 24
+pluss: wrote the report to /home/you/good-report.html (2 tables and plots, exit code 0)
+```
+
+## Example 4: Start a project
 
 ```text
 $ pluss new myproject
