@@ -80,7 +80,14 @@ class ParallelRuntime final {
 
     cv_start_.notify_all();
 
-    run_blocks_();
+    // The calling thread runs blocks too, as a worker: a parallel_for inside one of its blocks must run there, not
+    // start a second run over the state the workers are still reading.
+    {
+      const bool was_worker = g_in_parallel_worker;
+      g_in_parallel_worker = true;
+      run_blocks_();
+      g_in_parallel_worker = was_worker;
+    }
     if (remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       std::lock_guard<std::mutex> lock(mu_);
       cv_done_.notify_one();

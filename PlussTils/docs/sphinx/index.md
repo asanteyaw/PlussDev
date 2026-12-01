@@ -42,6 +42,13 @@
 <a href="manual/view.html">Read the PlussView guide</a>
 </div>
 
+<div class="pluss-card">
+<span class="card-name">Parallel</span>
+<span class="card-model">Many pieces of work at once</span>
+<p class="card-desc">parfor and parmap loops, background tasks with spawn and next, reproducible seeds per iteration, and one setting for the number of threads.</p>
+<a href="manual/tils-parallel.html">Read the parallel guide</a>
+</div>
+
 </div>
 </div>
 </div>
@@ -70,6 +77,7 @@ manual/tils-settings
 manual/tils-cache
 manual/tils-doc
 manual/tils-datastore
+manual/tils-parallel
 manual/tils-cli
 manual/tils-notebook
 manual/tils-aux-transmit

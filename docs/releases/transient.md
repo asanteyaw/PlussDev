@@ -58,6 +58,13 @@ The latest validated development build. It carries no version number and is repl
 - `Catalog::show()` opens a ragged grid instead of one card per key: the keys side by side, each column as long as its own stream and nothing padded. A cell past the end of a stream is absent, which is not NULL. Headers carry the key's name and, under it, a bar showing how much of the longest key it covers; **View → Align** puts keys by their head or tail; the View menu has Summary, Correlation, Validity, Outliers and Raggedness views computed from the streams as they are. The window opens in Ember and has the Format menu. Guide: "The catalog window" in the PlussView manual.
 - Notebook preview: `PLUSS_NOTEBOOK_LOG` writes what the kernel and the compile engine say to each other to a file, and the smoke test prints it when a check fails. The notebook is still being fixed on Linux.
 
+- New `pluss check program.cpp [--json]` builds a program without running it and lists the compiler's and linker's errors, as data with `--json` (`-` reads the code from standard input), for editors and AI assistants.
+- New `pluss run --report`: runs the program and writes one HTML page of everything it printed and every table and plot it showed, in order, with its source.
+- `pluss run a.cpp b.cpp` runs each file named as a program of its own (each with `int main()`), one after another; the `.cpp` beside each local header a program includes is found and built with it. `--parallel` runs the programs at the same time, printing each one's output whole, in order.
+- New parallel utilities in PlussTils (`<pluss/tils/kit/parallel.h>`, included by `<pluss/tils.h>`): `pluss::tils::parfor` and `parmap` run independent iterations on every core, each with its own seed so results are the same on every run and with any number of threads; `spawn` runs work in the background and returns a future (`get`, `ready`, `wait_for`, `cancel`), with `wait` and `next` to collect several; `threads()` sets how many threads they use.
+- Error messages say what to do for the failures many checks share: a value that was never set, an empty function, duplicate names, positions out of range; a misspelled Catalog key or Registry field gets "Did you mean ...".
+- Fixed: a thread that started a parallel Series operation could, when work it ran itself started another one, overwrite the state the other threads were reading.
+
 ## Names that changed
 
 Free functions now live in the lowercase namespaces, and the types hold only methods. These spellings were removed with no alias left behind:

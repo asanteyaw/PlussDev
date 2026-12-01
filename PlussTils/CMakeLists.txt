@@ -155,6 +155,16 @@ if(BUILD_TESTING)
     target_compile_features(plusstils_core_seed_tests PRIVATE cxx_std_20)
     add_test(NAME plusstils_core_seed COMMAND plusstils_core_seed_tests)
 
+    if(TARGET PlussQit)
+        # parfor and its siblings run Series work, so this one needs PlussQit.
+        add_executable(plusstils_parallel_tests
+            ${CMAKE_CURRENT_SOURCE_DIR}/test/parallel_tests.cpp
+        )
+        target_link_libraries(plusstils_parallel_tests PRIVATE PlussTilsCore PlussQit)
+        target_compile_features(plusstils_parallel_tests PRIVATE cxx_std_20)
+        add_test(NAME plusstils_parallel COMMAND plusstils_parallel_tests)
+    endif()
+
     add_executable(plusstils_core_info_tests
         ${CMAKE_CURRENT_SOURCE_DIR}/test/core_info_tests.cpp
     )

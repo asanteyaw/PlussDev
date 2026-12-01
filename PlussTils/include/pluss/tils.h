@@ -14,6 +14,7 @@
 #include "pluss/tils/cache.h"
 #include "pluss/tils/doc.h"
 #include "pluss/tils/view.h"
+#include "pluss/tils/kit/parallel.h"
 
 // Ready-made data for every container shape; it needs PlussMic.
 #if __has_include("pluss/table/table.h") && __has_include("pluss/kindle/kindle.h") && __has_include("pluss/scribble/scribble.h")
