@@ -1299,10 +1299,25 @@ int frame_rowid(sqlite3_vtab_cursor* cur, sqlite3_int64* rowid) {
   return SQLITE_OK;
 }
 
-const sqlite3_module kFrameModule = {
-    /* iVersion */ 0, frame_connect, frame_connect, frame_best_index, frame_disconnect, frame_disconnect,
-    frame_open, frame_close, frame_filter, frame_next, frame_eof, frame_column, frame_rowid,
-    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+// Each field is named and the rest stay zero: the struct has more members in newer SQLite versions (xShadowName,
+// xIntegrity), so a list by position compiles with one version and not another.
+const sqlite3_module kFrameModule = [] {
+  sqlite3_module module{};
+  module.iVersion = 0;
+  module.xCreate = frame_connect;
+  module.xConnect = frame_connect;
+  module.xBestIndex = frame_best_index;
+  module.xDisconnect = frame_disconnect;
+  module.xDestroy = frame_disconnect;
+  module.xOpen = frame_open;
+  module.xClose = frame_close;
+  module.xFilter = frame_filter;
+  module.xNext = frame_next;
+  module.xEof = frame_eof;
+  module.xColumn = frame_column;
+  module.xRowid = frame_rowid;
+  return module;
+}();
 
 // The SQLite database of a query and the tables it reads. The tables outlive
 // the database (members are destroyed in reverse order).
