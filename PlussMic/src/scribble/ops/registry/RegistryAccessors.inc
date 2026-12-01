@@ -66,14 +66,20 @@ Registry RegistryFieldAxisAccessor::suffix(std::string_view token) const {
   return base_.fields(selected);
 }
 
-Registry RegistryFieldAxisAccessor::kind(SlotKind kind_value) const {
-  PLUSS_CHECK(base_.defined(), "Registry::fieldaxis: undefined handle");
+namespace {
+Registry registry_fields_where(const Registry& base, const std::function<bool(const Slot&)>& keep) {
+  PLUSS_CHECK(base.defined(), "Registry::fieldaxis: undefined handle");
   std::vector<std::string> selected;
-  selected.reserve(static_cast<std::size_t>(base_.nfields()));
-  for (const auto& key : base_.fields()) {
-    if (base_.fields(key).kind() == kind_value) selected.push_back(key);
-  }
-  return base_.fields(selected);
+  selected.reserve(static_cast<std::size_t>(base.nfields()));
+  for (const auto& key : base.fields())
+    if (keep(base.fields(key))) selected.push_back(key);
+  return base.fields(selected);
+}
+}  // namespace
+
+// Fields by payload (Series, Note, Timeline, Duration, Mixed).
+Registry RegistryFieldAxisAccessor::kind(SlotKind kind_value) const {
+  return registry_fields_where(base_, [&](const Slot& s) { return s.kind() == kind_value; });
 }
 
 Registry RegistryFieldAxisAccessor::series() const { return kind(SlotKind::Series); }
@@ -81,8 +87,13 @@ Registry RegistryFieldAxisAccessor::note() const { return kind(SlotKind::Note); 
 Registry RegistryFieldAxisAccessor::timeline() const { return kind(SlotKind::Timeline); }
 Registry RegistryFieldAxisAccessor::duration() const { return kind(SlotKind::Duration); }
 Registry RegistryFieldAxisAccessor::mixed() const { return kind(SlotKind::Mixed); }
-Registry RegistryFieldAxisAccessor::nulls() const { return kind(SlotKind::Null); }
-Registry RegistryFieldAxisAccessor::empty() const { return kind(SlotKind::Empty); }
+// Fields whose cells are all missing, and fields with no cells (states of the cells, not payloads).
+Registry RegistryFieldAxisAccessor::nulls() const {
+  return registry_fields_where(base_, [](const Slot& s) { return s.size() > 0 && s.nnull() == s.size(); });
+}
+Registry RegistryFieldAxisAccessor::empty() const {
+  return registry_fields_where(base_, [](const Slot& s) { return s.size() == 0; });
+}
 
 RegistryCastAccessor::RegistryCastAccessor(Registry base,
                                            std::vector<std::string> keys,

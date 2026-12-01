@@ -511,25 +511,25 @@ Registry& Registry::prune_() {
 
 Registry Registry::abs() const {
   return detail::RegistryAccess::values(*this, [](const Slot& slot) {
-    return slot.kind() == SlotKind::Series ? slot.abs() : slot;
+    return slot.state() == CellKind::Series ? slot.abs() : slot;
   }, "Registry::abs");
 }
 
 Registry Registry::clip(double min_value, double max_value) const {
   return detail::RegistryAccess::values(*this, [&](const Slot& slot) {
-    return slot.kind() == SlotKind::Series ? slot.clip(min_value, max_value) : slot;
+    return slot.state() == CellKind::Series ? slot.clip(min_value, max_value) : slot;
   }, "Registry::clip");
 }
 
 Registry Registry::log() const {
   return detail::RegistryAccess::values(*this, [](const Slot& slot) {
-    return slot.kind() == SlotKind::Series ? slot.log() : slot;
+    return slot.state() == CellKind::Series ? slot.log() : slot;
   }, "Registry::log");
 }
 
 Registry Registry::exp() const {
   return detail::RegistryAccess::values(*this, [](const Slot& slot) {
-    return slot.kind() == SlotKind::Series ? slot.exp() : slot;
+    return slot.state() == CellKind::Series ? slot.exp() : slot;
   }, "Registry::exp");
 }
 
@@ -559,7 +559,7 @@ Registry Registry::fillnull(const pluss::Timeline& value) const {
 
 Registry Registry::fillnull(const pluss::Duration& value) const {
   return detail::RegistryAccess::values(*this, [&](const Slot& slot) {
-    return slot.kind() == SlotKind::Duration || slot.kind() == SlotKind::Null ? slot.fillnull(value) : slot;
+    return slot.state() == CellKind::Duration || slot.state() == CellKind::Null ? slot.fillnull(value) : slot;
   }, "Registry::fillnull");
 }
 

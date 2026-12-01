@@ -285,7 +285,7 @@ detail::SlotCell RegistryAccess::cell(const pluss::mic::FillValue& fill, const S
   PLUSS_CHECK(field.defined(), std::string(where) + ": field undefined");
   const auto one = make_slot(SlotCell{std::monostate{}});
   const auto made = slot_at(fill.dispatch([&](const auto& v) { return one.fillnull(v); }), 0);
-  if (!fill.is_number() || field.kind() != SlotKind::Series || !typed(field)) return made;
+  if (!fill.is_number() || field.state() != CellKind::Series || !typed(field)) return made;
   return SlotValue(made).as_series().to(field.tabelize().as_series().scalar_type());
 }
 

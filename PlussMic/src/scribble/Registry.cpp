@@ -26,6 +26,9 @@
 
 namespace pluss::scribble {
 
+using detail::CellKind;  // internal cell states; the public payload is SlotKind
+
+
 namespace {
 
 std::vector<std::string> normalize_names(std::initializer_list<std::string_view> keys) {

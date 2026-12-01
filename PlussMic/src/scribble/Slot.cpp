@@ -33,6 +33,9 @@
 
 namespace pluss::scribble {
 
+using detail::CellKind;  // internal cell states; the public payload is SlotKind
+
+
 namespace {
 
 template <typename T>
@@ -41,21 +44,21 @@ bool all_type(const std::vector<detail::SlotCell>& values) {
 }
 
 struct SlotProfile {
-  SlotKind kind{SlotKind::Empty};
+  CellKind kind{CellKind::Empty};
   bool has_null{false};
   bool stream_compatible{false};
 };
 
-SlotKind slot_kind_of_value(const detail::SlotCell& value) {
+CellKind slot_kind_of_value(const detail::SlotCell& value) {
   return std::visit(
-      [](const auto& v) -> SlotKind {
+      [](const auto& v) -> CellKind {
         using T = std::decay_t<decltype(v)>;
-        if constexpr (std::is_same_v<T, std::monostate>) return SlotKind::Null;
-        if constexpr (std::is_same_v<T, pluss::Series>) return SlotKind::Series;
-        if constexpr (std::is_same_v<T, pluss::Note>) return SlotKind::Note;
-        if constexpr (std::is_same_v<T, pluss::Timeline>) return SlotKind::Timeline;
-        if constexpr (std::is_same_v<T, pluss::Duration>) return SlotKind::Duration;
-        return SlotKind::Mixed;
+        if constexpr (std::is_same_v<T, std::monostate>) return CellKind::Null;
+        if constexpr (std::is_same_v<T, pluss::Series>) return CellKind::Series;
+        if constexpr (std::is_same_v<T, pluss::Note>) return CellKind::Note;
+        if constexpr (std::is_same_v<T, pluss::Timeline>) return CellKind::Timeline;
+        if constexpr (std::is_same_v<T, pluss::Duration>) return CellKind::Duration;
+        return CellKind::Mixed;
       },
       value);
 }
@@ -94,10 +97,10 @@ void validate_slot_cell(const detail::SlotCell& value, std::int64_t index) {
 
 SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
   if (values.empty()) {
-    return SlotProfile{.kind = SlotKind::Empty, .has_null = false, .stream_compatible = true};
+    return SlotProfile{.kind = CellKind::Empty, .has_null = false, .stream_compatible = true};
   }
 
-  std::optional<SlotKind> seen_kind;
+  std::optional<CellKind> seen_kind;
   std::optional<pluss::codem::ScalarType> series_dtype;
   bool has_null = false;
   bool scalar_like = true;
@@ -105,18 +108,18 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
 
   for (const auto& value : values) {
     const auto value_kind = slot_kind_of_value(value);
-    if (value_kind == SlotKind::Null) {
+    if (value_kind == CellKind::Null) {
       has_null = true;
       continue;
     }
     if (!seen_kind.has_value()) {
       seen_kind = value_kind;
     } else if (*seen_kind != value_kind) {
-      return SlotProfile{.kind = SlotKind::Mixed, .has_null = has_null, .stream_compatible = false};
+      return SlotProfile{.kind = CellKind::Mixed, .has_null = has_null, .stream_compatible = false};
     }
 
     scalar_like = scalar_like && slot_value_scalar_like(value);
-    if (value_kind == SlotKind::Series) {
+    if (value_kind == CellKind::Series) {
       const auto& s = std::get<pluss::Series>(value);
       if (!series_dtype.has_value()) {
         series_dtype = s.scalar_type();
@@ -127,7 +130,7 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
   }
 
   if (!seen_kind.has_value()) {
-    return SlotProfile{.kind = SlotKind::Null, .has_null = true, .stream_compatible = false};
+    return SlotProfile{.kind = CellKind::Null, .has_null = true, .stream_compatible = false};
   }
 
   return SlotProfile{
@@ -136,27 +139,62 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
       .stream_compatible = scalar_like && one_dtype};  // nulls are a Stream's validity mask
 }
 
-std::string slot_kind_name(SlotKind kind) {
+// The payload a cell state names; Empty and Null name none.
+std::optional<SlotKind> slot_payload(CellKind kind) {
   switch (kind) {
-    case SlotKind::Empty: return "Empty";
-    case SlotKind::Null: return "Null";
+    case CellKind::Series: return SlotKind::Series;
+    case CellKind::Note: return SlotKind::Note;
+    case CellKind::Timeline: return SlotKind::Timeline;
+    case CellKind::Duration: return SlotKind::Duration;
+    case CellKind::Mixed: return SlotKind::Mixed;
+    case CellKind::Empty:
+    case CellKind::Null: return std::nullopt;
+  }
+  return std::nullopt;
+}
+
+std::string slot_payload_name(SlotKind kind) {
+  switch (kind) {
     case SlotKind::Series: return "Series";
     case SlotKind::Note: return "Note";
     case SlotKind::Timeline: return "Timeline";
     case SlotKind::Duration: return "Duration";
     case SlotKind::Mixed: return "Mixed";
   }
+  return "Mixed";
+}
+
+std::optional<SlotKind> slot_payload_of_shelf(const pluss::table::Shelf& shelf) {
+  switch (shelf.kind()) {
+    case pluss::table::ShelfKind::Series: return SlotKind::Series;
+    case pluss::table::ShelfKind::Note: return SlotKind::Note;
+    case pluss::table::ShelfKind::Timeline: return SlotKind::Timeline;
+    case pluss::table::ShelfKind::Duration: return SlotKind::Duration;
+  }
+  return std::nullopt;
+}
+
+std::string slot_kind_name(CellKind kind) {
+  switch (kind) {
+    case CellKind::Empty: return "Empty";
+    case CellKind::Null: return "Null";
+    case CellKind::Series: return "Series";
+    case CellKind::Note: return "Note";
+    case CellKind::Timeline: return "Timeline";
+    case CellKind::Duration: return "Duration";
+    case CellKind::Mixed: return "Mixed";
+  }
   return "Unknown";
 }
 
-SlotKind slot_kind_from_stream_kind(pluss::kindle::StreamKind kind) {
+CellKind slot_kind_from_stream_kind(pluss::kindle::StreamKind kind) {
   switch (kind) {
-    case pluss::kindle::StreamKind::Series: return SlotKind::Series;
-    case pluss::kindle::StreamKind::Note: return SlotKind::Note;
-    case pluss::kindle::StreamKind::Timeline: return SlotKind::Timeline;
-    case pluss::kindle::StreamKind::Duration: return SlotKind::Duration;
+    case pluss::kindle::StreamKind::Series: return CellKind::Series;
+    case pluss::kindle::StreamKind::Note: return CellKind::Note;
+    case pluss::kindle::StreamKind::Timeline: return CellKind::Timeline;
+    case pluss::kindle::StreamKind::Duration: return CellKind::Duration;
   }
-  return SlotKind::Mixed;
+  return CellKind::Mixed;
 }
 
 std::pair<std::int64_t, std::int64_t> normalize_slice(std::int64_t start, std::int64_t stop, std::int64_t size) {
@@ -235,19 +273,19 @@ pluss::Series validity_mask_from_valid(const std::vector<bool>& valid) {
 }
 
 pluss::table::Shelf slot_family_shelf(const Slot& slot,
-                                     SlotKind required_kind,
+                                     CellKind required_kind,
                                      std::string_view where);
 
 pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
-                                         SlotKind required_kind,
+                                         CellKind required_kind,
                                          std::string_view where) {
   PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
-  PLUSS_CHECK(required_kind == SlotKind::Series ||
-                  required_kind == SlotKind::Note ||
-                  required_kind == SlotKind::Timeline ||
-                  required_kind == SlotKind::Duration,
+  PLUSS_CHECK(required_kind == CellKind::Series ||
+                  required_kind == CellKind::Note ||
+                  required_kind == CellKind::Timeline ||
+                  required_kind == CellKind::Duration,
               "Slot accessor: unsupported required family");
-  PLUSS_CHECK(slot.kind() == required_kind,
+  PLUSS_CHECK(detail::slot_state(slot) == required_kind,
               std::string(where) + ": slot kind must be " + slot_kind_name(required_kind));
 
   const auto n = slot.size();
@@ -255,7 +293,7 @@ pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
   bool has_null = false;
 
   switch (required_kind) {
-    case SlotKind::Series: {
+    case CellKind::Series: {
       const auto first_it = std::find_if(detail::slot_cells(slot).begin(), detail::slot_cells(slot).end(), [](const auto& value) {
         return std::holds_alternative<pluss::Series>(value);
       });
@@ -284,7 +322,7 @@ pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
           out,
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
-    case SlotKind::Note: {
+    case CellKind::Note: {
       std::vector<std::string> out(static_cast<std::size_t>(n));
       for (std::int64_t i = 0; i < n; ++i) {
         const auto& value = detail::slot_at(slot, i);
@@ -301,7 +339,7 @@ pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
           pluss::make_note(out),
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
-    case SlotKind::Timeline: {
+    case CellKind::Timeline: {
       std::vector<std::int64_t> ticks(static_cast<std::size_t>(n), 0);
       std::optional<std::string> tz_name;
       for (std::int64_t i = 0; i < n; ++i) {
@@ -333,7 +371,7 @@ pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
           pluss::timeline::from_epoch(ticks, {n}, tz_name.value_or("UTC")),
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
-    case SlotKind::Duration: {
+    case CellKind::Duration: {
       std::vector<std::int64_t> nanos(static_cast<std::size_t>(n), 0);
       for (std::int64_t i = 0; i < n; ++i) {
         const auto& value = detail::slot_at(slot, i);
@@ -351,9 +389,9 @@ pluss::table::Shelf slot_family_shelf_raw(const Slot& slot,
           pluss::duration::nanos(nanos, {n}),
           has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt);
     }
-    case SlotKind::Empty:
-    case SlotKind::Null:
-    case SlotKind::Mixed:
+    case CellKind::Empty:
+    case CellKind::Null:
+    case CellKind::Mixed:
       break;
   }
   PLUSS_FAIL("Slot accessor: unsupported slot family");
@@ -363,15 +401,15 @@ pluss::table::Shelf slot_numeric_shelf(const Slot& slot, std::string_view where)
   PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
   // An empty or all-null Slot has no kind conflict: it reduces and transforms like
   // an empty or all-null Float64 Shelf, so it follows Shelf's rules (and errors).
-  if (slot.kind() == SlotKind::Null || slot.kind() == SlotKind::Empty) {
+  if (detail::slot_state(slot) == CellKind::Null || detail::slot_state(slot) == CellKind::Empty) {
     const auto n = slot.size();
     return pluss::table::Shelf(pluss::series::zeros({n}, pluss::codem::ScalarType::Float64),
                                pluss::series::zeros({n}, pluss::codem::ScalarType::Bool));
   }
-  PLUSS_CHECK(slot.kind() == SlotKind::Series,
+  PLUSS_CHECK(detail::slot_state(slot) == CellKind::Series,
               std::string(where) + ": every non-null cell must be numeric Series "
               "(pass pluss::scribble::Policy::series_only to use only the number cells of a mixed Slot)");
-  return slot_family_shelf(slot, SlotKind::Series, where);
+  return slot_family_shelf(slot, CellKind::Series, where);
 }
 
 pluss::table::Shelf shelf_from_slot_value(const detail::SlotCell& value) {
@@ -738,7 +776,8 @@ public:
   explicit SlotImpl(const SlotImpl& other)
       : packed_((other.ensure_packed(), other.packed_) ? std::make_unique<PackedSlotData>(*other.packed_) : nullptr),
         values_cache_(other.values_cache_),
-        profile_cache_(other.profile_cache_) {}
+        profile_cache_(other.profile_cache_),
+        declared_(other.declared_) {}
   explicit SlotImpl(std::vector<detail::SlotCell> values) {
     for (std::size_t i = 0; i < values.size(); ++i) {
       validate_slot_cell(values[i], static_cast<std::int64_t>(i));
@@ -766,15 +805,15 @@ public:
     }
     const auto slot_kind = [&] {
       switch (shelf.kind()) {
-        case pluss::table::ShelfKind::Series: return SlotKind::Series;
-        case pluss::table::ShelfKind::Note: return SlotKind::Note;
-        case pluss::table::ShelfKind::Timeline: return SlotKind::Timeline;
-        case pluss::table::ShelfKind::Duration: return SlotKind::Duration;
+        case pluss::table::ShelfKind::Series: return CellKind::Series;
+        case pluss::table::ShelfKind::Note: return CellKind::Note;
+        case pluss::table::ShelfKind::Timeline: return CellKind::Timeline;
+        case pluss::table::ShelfKind::Duration: return CellKind::Duration;
       }
       PLUSS_FAIL("Slot: unsupported Shelf kind");
     }();
     profile_cache_ = SlotProfile{
-        .kind = all_null ? SlotKind::Null : slot_kind,
+        .kind = all_null ? CellKind::Null : slot_kind,
         .has_null = has_null,
         .stream_compatible = !all_null};
     // A plain CPU column already is the Shelf view of this Slot. Keep it and
@@ -782,7 +821,7 @@ public:
     // so a Shelf result becomes a Slot without copying it.
     // A Slot has no case labels or name, so they are dropped from the kept
     // view (the payload and validity are shared, not copied).
-    if (profile_cache_->kind != SlotKind::Null &&
+    if (profile_cache_->kind != CellKind::Null &&
         (shelf.kind() != pluss::table::ShelfKind::Series ||
          shelf.as_series().platform() == pluss::codem::Platform::CPU)) {
       auto view = pluss::table::detail::has_labels(shelf) ? pluss::table::detail::clear_labels(shelf) : shelf;
@@ -903,19 +942,19 @@ public:
     const auto added_kind = slot_kind_of_value(value);
     if (!profile_cache_.has_value()) profile_cache_ = analyze_slot(values());
     auto profile = *profile_cache_;
-    if (profile.kind == SlotKind::Empty) {
+    if (profile.kind == CellKind::Empty) {
       profile.kind = added_kind;
-      profile.has_null = added_kind == SlotKind::Null;
-      profile.stream_compatible = added_kind != SlotKind::Null;
-    } else if (added_kind == SlotKind::Null) {
+      profile.has_null = added_kind == CellKind::Null;
+      profile.stream_compatible = added_kind != CellKind::Null;
+    } else if (added_kind == CellKind::Null) {
       profile.has_null = true;  // a missing value: the slot keeps its kind and stays a Stream
-    } else if (profile.kind == SlotKind::Null) {
+    } else if (profile.kind == CellKind::Null) {
       profile.kind = added_kind;  // the first value among nulls decides the kind
       profile.stream_compatible = true;
     } else if (profile.kind != added_kind) {
-      profile.kind = SlotKind::Mixed;
+      profile.kind = CellKind::Mixed;
       profile.stream_compatible = false;
-    } else if (added_kind == SlotKind::Series && profile.stream_compatible) {
+    } else if (added_kind == CellKind::Series && profile.stream_compatible) {
       // The dtype of the slot's first value (cells before it may be null).
       const auto dtype = std::get<pluss::Series>(value).scalar_type();
       if (packed_) {
@@ -970,8 +1009,8 @@ private:
 public:
   std::optional<pluss::table::Shelf> compact_shelf() const {
     const auto one_kind = profile_cache_.has_value() &&
-        (profile_cache_->kind == SlotKind::Series || profile_cache_->kind == SlotKind::Note ||
-         profile_cache_->kind == SlotKind::Timeline || profile_cache_->kind == SlotKind::Duration);
+        (profile_cache_->kind == CellKind::Series || profile_cache_->kind == CellKind::Note ||
+         profile_cache_->kind == CellKind::Timeline || profile_cache_->kind == CellKind::Duration);
     if (!one_kind) return std::nullopt;
     if (shelf_cache_.has_value() && !values_cache_.has_value()) return shelf_cache_;
     auto built = build_compact_shelf();
@@ -983,8 +1022,8 @@ public:
     if (values_cache_.has_value() || !packed_ || !packed_->fallback.empty() ||
         !profile_cache_.has_value()) return std::nullopt;
     const auto kind = profile_cache_->kind;
-    if (kind != SlotKind::Series && kind != SlotKind::Note &&
-        kind != SlotKind::Timeline && kind != SlotKind::Duration) return std::nullopt;
+    if (kind != CellKind::Series && kind != CellKind::Note &&
+        kind != CellKind::Timeline && kind != CellKind::Duration) return std::nullopt;
     const auto n = static_cast<std::int64_t>(packed_->refs.size());
     std::vector<bool> valid(packed_->refs.size(), true);
     bool has_null = false;
@@ -995,7 +1034,7 @@ public:
       }
     }
     const auto mask = has_null ? std::optional<pluss::Series>(validity_mask_from_valid(valid)) : std::nullopt;
-    if (kind == SlotKind::Series) {
+    if (kind == CellKind::Series) {
       std::optional<std::uint8_t> dtype_tag;
       for (const auto ref : packed_->refs) {
         const auto tag = static_cast<std::uint8_t>(ref >> 56);
@@ -1015,7 +1054,7 @@ public:
       }
       return pluss::table::Shelf(out, mask);
     }
-    if (kind == SlotKind::Note) {
+    if (kind == CellKind::Note) {
       std::vector<std::string> out(packed_->refs.size());
       for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
         if (!valid[i]) continue;
@@ -1024,7 +1063,7 @@ public:
       }
       return pluss::table::Shelf(pluss::make_note(out), mask);
     }
-    if (kind == SlotKind::Timeline) {
+    if (kind == CellKind::Timeline) {
       std::vector<std::int64_t> ticks(packed_->refs.size(), 0);
       std::optional<std::string> zone;
       for (std::size_t i = 0; i < packed_->refs.size(); ++i) {
@@ -1057,22 +1096,22 @@ public:
     return !values_cache_.has_value() && packed_ != nullptr;
   }
 
-  SlotKind cell_kind(std::size_t i) const {
+  CellKind cell_kind(std::size_t i) const {
     if (!is_packed()) return slot_kind_of_value((*values_cache_)[i]);
     const auto ref = packed_->refs[i];
     const auto tag = static_cast<std::uint8_t>(ref >> 56);
-    if (tag < 17) return SlotKind::Series;
+    if (tag < 17) return CellKind::Series;
     switch (tag) {
-      case 17: return SlotKind::Note;
-      case 18: return SlotKind::Timeline;
-      case 19: return SlotKind::Duration;
-      case kNullTag: return SlotKind::Null;
+      case 17: return CellKind::Note;
+      case 18: return CellKind::Timeline;
+      case 19: return CellKind::Duration;
+      case kNullTag: return CellKind::Null;
       default: return slot_kind_of_value(packed_->fallback[static_cast<std::size_t>(ref & kOffsetMask)]);
     }
   }
 
   // Positions of the cells of `kind` and of the null cells, read from the tags.
-  std::vector<std::int64_t> kind_positions(SlotKind kind) const {
+  std::vector<std::int64_t> kind_positions(CellKind kind) const {
     ensure_packed();
     std::vector<std::int64_t> out;
     const auto n = size();
@@ -1080,16 +1119,16 @@ public:
     if (!is_packed()) {
       for (std::size_t i = 0; i < n; ++i) {
         const auto k = slot_kind_of_value((*values_cache_)[i]);
-        if (k == kind || k == SlotKind::Null) out.push_back(static_cast<std::int64_t>(i));
+        if (k == kind || k == CellKind::Null) out.push_back(static_cast<std::int64_t>(i));
       }
       return out;
     }
-    const std::uint8_t want = kind == SlotKind::Note ? 17 : kind == SlotKind::Timeline ? 18 : 19;
+    const std::uint8_t want = kind == CellKind::Note ? 17 : kind == CellKind::Timeline ? 18 : 19;
     const auto* refs = packed_->refs.data();
     for (std::size_t i = 0; i < n; ++i) {
       const auto tag = static_cast<std::uint8_t>(refs[i] >> 56);
       const bool hit = tag == kNullTag ||
-          (kind == SlotKind::Series ? tag < 17 : tag == want) ||
+          (kind == CellKind::Series ? tag < 17 : tag == want) ||
           (tag == 21 && cell_kind(i) == kind);
       if (hit) out.push_back(static_cast<std::int64_t>(i));
     }
@@ -1103,9 +1142,9 @@ public:
   };
   mutable std::array<std::shared_ptr<const KindPartCache>, 4> kind_part_cache_{};
 
-  std::vector<SlotKind> cell_kinds() const {
+  std::vector<CellKind> cell_kinds() const {
     ensure_packed();
-    std::vector<SlotKind> out(size());
+    std::vector<CellKind> out(size());
     for (std::size_t i = 0; i < out.size(); ++i) out[i] = cell_kind(i);
     return out;
   }
@@ -1143,7 +1182,7 @@ public:
   void refresh_profile() {
     const auto& refs = packed_->refs;
     if (refs.empty()) {
-      profile_cache_ = SlotProfile{.kind = SlotKind::Empty, .has_null = false, .stream_compatible = true};
+      profile_cache_ = SlotProfile{.kind = CellKind::Empty, .has_null = false, .stream_compatible = true};
       return;
     }
     // One pass over the tags: which tags occur (0-16 numeric dtypes, 17 text,
@@ -1151,26 +1190,26 @@ public:
     std::array<bool, 22> seen{};
     for (const auto ref : refs) seen[static_cast<std::uint8_t>(ref >> 56)] = true;
     const bool has_null = seen[kNullTag];
-    std::optional<SlotKind> kind;
+    std::optional<CellKind> kind;
     bool mixed = false;
     int numeric_tags = 0;
-    const auto note = [&](SlotKind k) {
+    const auto note = [&](CellKind k) {
       if (!kind) kind = k;
       else if (*kind != k) mixed = true;
     };
     for (std::uint8_t tag = 0; tag < 17; ++tag)
       if (seen[tag]) ++numeric_tags;
-    if (numeric_tags > 0) note(SlotKind::Series);
-    if (seen[17]) note(SlotKind::Note);
-    if (seen[18]) note(SlotKind::Timeline);
-    if (seen[19]) note(SlotKind::Duration);
+    if (numeric_tags > 0) note(CellKind::Series);
+    if (seen[17]) note(CellKind::Note);
+    if (seen[18]) note(CellKind::Timeline);
+    if (seen[19]) note(CellKind::Duration);
     if (seen[21])
       for (const auto ref : refs)
         if (static_cast<std::uint8_t>(ref >> 56) == 21)
           note(slot_kind_of_value(packed_->fallback[static_cast<std::size_t>(ref & kOffsetMask)]));
-    if (mixed) profile_cache_ = SlotProfile{.kind = SlotKind::Mixed, .has_null = has_null, .stream_compatible = false};
-    else if (!kind) profile_cache_ = SlotProfile{.kind = SlotKind::Null, .has_null = true, .stream_compatible = false};
-    else if (numeric_tags > 1) profile_cache_ = SlotProfile{.kind = SlotKind::Series, .has_null = has_null, .stream_compatible = false};
+    if (mixed) profile_cache_ = SlotProfile{.kind = CellKind::Mixed, .has_null = has_null, .stream_compatible = false};
+    else if (!kind) profile_cache_ = SlotProfile{.kind = CellKind::Null, .has_null = true, .stream_compatible = false};
+    else if (numeric_tags > 1) profile_cache_ = SlotProfile{.kind = CellKind::Series, .has_null = has_null, .stream_compatible = false};
     else profile_cache_ = SlotProfile{.kind = *kind, .has_null = has_null, .stream_compatible = true};
   }
 
@@ -1376,6 +1415,9 @@ private:
 
 public:
   mutable std::optional<SlotProfile> profile_cache_{};
+  // The payload a slot made from a typed column keeps when its cells show no kind (empty or all null), as a Shelf
+  // or a Stream keeps its kind; unset for slots built cell by cell (their no-evidence payload is Mixed).
+  std::optional<SlotKind> declared_{};
   // The one-kind Shelf view of a packed Slot, built once. Shelf mutations are
   // copy-on-write, so a Shelf handed out cannot change it; push() clears it.
   mutable std::optional<pluss::table::Shelf> shelf_cache_{};
@@ -1402,10 +1444,10 @@ const SlotProfile& slot_profile(const detail::SlotImpl& impl) {
 }
 
 pluss::table::Shelf slot_family_shelf(const Slot& slot,
-                                     SlotKind required_kind,
+                                     CellKind required_kind,
                                      std::string_view where) {
   PLUSS_CHECK(slot.defined(), "Slot: undefined handle");
-  PLUSS_CHECK(slot.kind() == required_kind,
+  PLUSS_CHECK(detail::slot_state(slot) == required_kind,
               std::string(where) + ": slot kind must be " + slot_kind_name(required_kind));
   return slot.tabelize();
 }
@@ -1416,7 +1458,7 @@ template <typename Operation>
 Slot slot_map_mixed_shelf(const Slot& input, std::string_view where,
                          Operation&& operation) {
   struct Batch {
-    SlotKind kind{SlotKind::Empty};
+    CellKind kind{CellKind::Empty};
     std::optional<pluss::codem::ScalarType> dtype{};
     std::vector<std::int64_t> positions{};
     std::vector<detail::SlotCell> values{};
@@ -1430,12 +1472,12 @@ Slot slot_map_mixed_shelf(const Slot& input, std::string_view where,
   for (std::int64_t i = 0; i < input.size(); ++i) {
     const auto& value = detail::slot_at(input, i);
     const auto kind = slot_kind_of_value(value);
-    if (kind == SlotKind::Null) continue;
-    if (!slot_value_scalar_like(value) || kind == SlotKind::Duration) {
+    if (kind == CellKind::Null) continue;
+    if (!slot_value_scalar_like(value) || kind == CellKind::Duration) {
       individual_positions.push_back(i);
       continue;
     }
-    const auto dtype = kind == SlotKind::Series
+    const auto dtype = kind == CellKind::Series
         ? std::optional(std::get<pluss::Series>(value).scalar_type())
         : std::nullopt;
     auto batch = std::find_if(batches.begin(), batches.end(),

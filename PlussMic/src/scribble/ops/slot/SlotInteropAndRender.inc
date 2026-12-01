@@ -26,19 +26,19 @@ namespace detail {
 
 std::string slot_held_text(const Slot& slot) {
   const auto& cells = detail::slot_cells(slot);
-  std::vector<SlotKind> kinds;  // the kinds present, in the order they first appear
+  std::vector<CellKind> kinds;  // the kinds present, in the order they first appear
   for (const auto& cell : cells) {
     const auto kind = slot_kind_of_value(cell);
-    if (kind != SlotKind::Null && std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
+    if (kind != CellKind::Null && std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
       kinds.push_back(kind);
     }
   }
-  const auto kind_name = [](const SlotKind kind) -> std::string {
+  const auto kind_name = [](const CellKind kind) -> std::string {
     switch (kind) {
-      case SlotKind::Series: return "Series";
-      case SlotKind::Note: return "Note";
-      case SlotKind::Timeline: return "Timeline";
-      case SlotKind::Duration: return "Duration";
+      case CellKind::Series: return "Series";
+      case CellKind::Note: return "Note";
+      case CellKind::Timeline: return "Timeline";
+      case CellKind::Duration: return "Duration";
       default: return "Mixed";
     }
   };
@@ -121,8 +121,11 @@ Slot Slot::name(std::string value) const {
   return out;
 }
 
+// A result that picks out some of this slot's cells keeps its name label and, when the cells it kept show no
+// payload (none left, or only nulls), this slot's payload, as a Shelf or a Stream keeps its kind.
 Slot Slot::keep_name_(Slot out) const {
   out.name_ = name_;
+  if (out.defined() && !slot_payload(out.state()) && kind() != SlotKind::Mixed) out.mut_impl_().declared_ = kind();
   return out;
 }
 

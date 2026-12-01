@@ -30,6 +30,7 @@ struct SlotKindAccess;
 struct RegistryAccess;
 // How one cell is stored when it stands alone: null or one Pluss value. Internal; the public cell is SlotValue.
 using SlotCell = std::variant<std::monostate, pluss::Series, pluss::Note, pluss::Timeline, pluss::Duration>;
+enum class CellKind : std::uint8_t;  // defined below, with SlotKind
 }
 
 class Slot;
@@ -41,6 +42,7 @@ const SlotCell& slot_at(const Slot& slot, std::int64_t i);
 Slot make_slot(std::vector<SlotCell> cells);
 Slot make_slot(std::initializer_list<SlotCell> cells);
 Slot make_slot(SlotCell cell);
+CellKind slot_state(const Slot& slot);  // what a slot's cells show (internal; Slot::kind() is the payload)
 // The cells Slot::mix makes from plain C++ values (see Slot::MixValue).
 SlotCell mix_cell(bool value);
 SlotCell mix_cell(std::int8_t value);
@@ -65,15 +67,32 @@ class SlotGroupBuilder;
 class SlotGrouped;
 class SlotTimeSeriesAccessor;
 
+// A slot's payload: one of the four Pluss payloads every column has (Series, Note, Timeline, Duration), or Mixed,
+// the scribble-only fifth payload of a slot whose cells differ in kind. Nulls are missing values inside a payload,
+// never a payload; a slot built cell by cell whose cells show no kind (only nulls, or none) is Mixed.
 enum class SlotKind : std::uint8_t {
-  Empty = 0,
-  Null,
-  Series,
+  Series = 0,
   Note,
   Timeline,
   Duration,
   Mixed
 };
+
+namespace detail {
+// Internal: what cells show while a slot's payload is worked out. Null (a null cell, or only null cells) and Empty
+// (no cells) are states, never payloads; SlotKind is the public answer.
+enum class CellKind : std::uint8_t { Empty = 0, Null, Series, Note, Timeline, Duration, Mixed };
+constexpr CellKind cell_kind(SlotKind kind) noexcept {
+  switch (kind) {
+    case SlotKind::Series: return CellKind::Series;
+    case SlotKind::Note: return CellKind::Note;
+    case SlotKind::Timeline: return CellKind::Timeline;
+    case SlotKind::Duration: return CellKind::Duration;
+    case SlotKind::Mixed: return CellKind::Mixed;
+  }
+  return CellKind::Mixed;
+}
+}  // namespace detail
 
 // Scribble-only policy: how an operation treats a Slot whose cells hold more than
 // one kind. Shared PlussMic policies live in pluss::mic::Policy; this one has no
@@ -134,6 +153,7 @@ public:
 
   bool defined() const noexcept;
   bool is_null() const;
+  // The cell's payload; a null cell has none (check is_null() first), so asking raises pluss::Error.
   SlotKind kind() const;
   pluss::Series as_series() const;
   pluss::Note as_note() const;
@@ -150,6 +170,7 @@ private:
   friend struct detail::SlotKindAccess;
   friend struct detail::RegistryAccess;
   const detail::SlotCell& cell() const;
+  detail::CellKind state() const;  // internal: the cell's kind, or Null
 
   std::optional<detail::SlotCell> value_{};
 };
@@ -228,6 +249,8 @@ public:
   std::int64_t ncases() const;
   bool empty() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
+  // The slot's payload: Series, Note, Timeline, Duration, or Mixed when its cells differ in kind (nulls are missing
+  // values inside a payload). A slot made from a typed column keeps that column's payload even when empty or all null.
   SlotKind kind() const;
   std::string ptype() const;
   Slot dtype() const;
@@ -609,11 +632,14 @@ private:
   friend struct detail::RegistryAccess;
   friend class SlotCastAccessor;
   using Value = detail::SlotCell;
+  // Internal: what the cells show (Empty and Null are states, not payloads); kind() is the public answer.
+  detail::CellKind state() const;
   friend const std::vector<detail::SlotCell>& detail::slot_cells(const Slot& slot);
   friend const detail::SlotCell& detail::slot_at(const Slot& slot, std::int64_t i);
   friend Slot detail::make_slot(std::vector<detail::SlotCell> cells);
   friend Slot detail::make_slot(std::initializer_list<detail::SlotCell> cells);
   friend Slot detail::make_slot(detail::SlotCell cell);
+  friend detail::CellKind detail::slot_state(const Slot& slot);
   explicit Slot(pluss::msharp::intrusive_ptr<detail::SlotImpl> impl);
   explicit Slot(std::vector<Value> cells);
   static Slot of(Value cell);

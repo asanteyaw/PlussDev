@@ -20,10 +20,8 @@
 namespace Policy {
 
 void Kinds::validate(std::string_view where) const {
-  const auto valid_kind = [](SlotKind k) {
-    return k == SlotKind::Series || k == SlotKind::Note ||
-           k == SlotKind::Timeline || k == SlotKind::Duration;
-  };
+  // A policy chooses one of the four payloads; Mixed is what it sorts out, never a choice.
+  const auto valid_kind = [](SlotKind k) { return k != SlotKind::Mixed; };
   if (mixed == Mixed::Only)
     PLUSS_CHECK(valid_kind(kind),
                 std::string(where) + ": Policy::Kinds kind must be Series, Note, Timeline or Duration");
@@ -81,7 +79,7 @@ void slot_reject_by_kind(const Policy::Kinds& kinds, std::string_view where) {
               "duplicated; use Policy::Mixed::Only here");
 }
 
-bool slot_single_kind(SlotKind k) { return k != SlotKind::Mixed; }
+bool slot_single_kind(CellKind k) { return k != CellKind::Mixed; }
 
 } // namespace
 
@@ -101,7 +99,7 @@ namespace {
 
 using detail::SlotKindAccess;
 
-std::vector<SlotKind> slot_cell_kinds(const Slot& base) {
+std::vector<CellKind> slot_cell_kinds(const Slot& base) {
   return SlotKindAccess::impl(base).cell_kinds();
 }
 
@@ -129,12 +127,12 @@ struct SlotKindPart {
   std::shared_ptr<const detail::SlotImpl::KindPartCache> hold{};  // keeps `positions` alive
 };
 
-std::size_t slot_kind_index(SlotKind kind) {
+std::size_t slot_kind_index(CellKind kind) {
   switch (kind) {
-    case SlotKind::Series: return 0;
-    case SlotKind::Note: return 1;
-    case SlotKind::Timeline: return 2;
-    case SlotKind::Duration: return 3;
+    case CellKind::Series: return 0;
+    case CellKind::Note: return 1;
+    case CellKind::Timeline: return 2;
+    case CellKind::Duration: return 3;
     default: PLUSS_FAIL("Slot: a mixed-kind choice must name Series, Note, Timeline or Duration");
   }
 }
@@ -142,11 +140,11 @@ std::size_t slot_kind_index(SlotKind kind) {
 // The cells of `kind` and the null cells, in order. `whole` when the Slot holds
 // nothing else (then the part is the Slot itself). The split is cached on the
 // Slot, so repeated operations on the same mixed Slot pay for it once.
-SlotKindPart slot_kind_part(const Slot& base, SlotKind kind) {
+SlotKindPart slot_kind_part(const Slot& base, CellKind kind) {
   PLUSS_CHECK(base.defined(), "Slot: undefined handle");
   SlotKindPart out;
-  const auto k = base.kind();
-  if (k == kind || k == SlotKind::Null || k == SlotKind::Empty) {
+  const auto k = detail::slot_state(base);
+  if (k == kind || k == CellKind::Null || k == CellKind::Empty) {
     out.part = base;
     out.whole = true;
     return out;
@@ -165,8 +163,8 @@ SlotKindPart slot_kind_part(const Slot& base, SlotKind kind) {
   return out;
 }
 
-bool slot_one_payload_kind(SlotKind k) {
-  return k == SlotKind::Series || k == SlotKind::Note || k == SlotKind::Timeline || k == SlotKind::Duration;
+bool slot_one_payload_kind(CellKind k) {
+  return k == CellKind::Series || k == CellKind::Note || k == CellKind::Timeline || k == CellKind::Duration;
 }
 
 // Write `result` (computed on the cells at `positions`) into the Slot's shape:
@@ -175,7 +173,7 @@ Slot slot_write(const Slot& base, std::span<const std::int64_t> positions, const
                 bool keep, std::span<const std::int64_t> blocked = {}) {
   const auto& impl = SlotKindAccess::impl(base);
   const auto n = static_cast<std::size_t>(base.size());
-  if (blocked.empty() && slot_one_payload_kind(result.kind()) && (!keep || impl.is_packed()))
+  if (blocked.empty() && slot_one_payload_kind(detail::slot_state(result)) && (!keep || impl.is_packed()))
     return SlotKindAccess::wrap(impl.merge(positions, result.tabelize(), keep, n));
   std::vector<detail::SlotCell> out = keep ? detail::slot_cells(base)
                                       : std::vector<detail::SlotCell>(n, std::monostate{});
@@ -202,16 +200,16 @@ struct SlotKindPair {
   bool whole{false};
 };
 
-SlotKindPair slot_kind_pair(const Slot& left, const Slot& right, SlotKind kind, std::string_view where) {
+SlotKindPair slot_kind_pair(const Slot& left, const Slot& right, CellKind kind, std::string_view where) {
   PLUSS_CHECK(left.defined() && right.defined(), std::string(where) + ": undefined handle");
   PLUSS_CHECK(left.size() == right.size(),
               std::string(where) + ": both Slots must have the same length (" +
               std::to_string(left.size()) + " and " + std::to_string(right.size()) + ")");
   SlotKindPair out;
-  const auto fits = [kind](SlotKind k) {
-    return k == kind || k == SlotKind::Null || k == SlotKind::Empty;
+  const auto fits = [kind](CellKind k) {
+    return k == kind || k == CellKind::Null || k == CellKind::Empty;
   };
-  if (fits(left.kind()) && fits(right.kind())) {
+  if (fits(detail::slot_state(left)) && fits(detail::slot_state(right))) {
     out.left = left;
     out.right = right;
     out.whole = true;
@@ -220,13 +218,19 @@ SlotKindPair slot_kind_pair(const Slot& left, const Slot& right, SlotKind kind, 
   const auto a = slot_cell_kinds(left);
   const auto b = slot_cell_kinds(right);
   for (std::size_t i = 0; i < a.size(); ++i) {
-    if (a[i] != kind && a[i] != SlotKind::Null) continue;
-    if (b[i] == kind || b[i] == SlotKind::Null) out.positions.push_back(static_cast<std::int64_t>(i));
+    if (a[i] != kind && a[i] != CellKind::Null) continue;
+    if (b[i] == kind || b[i] == CellKind::Null) out.positions.push_back(static_cast<std::int64_t>(i));
     else out.blocked.push_back(static_cast<std::int64_t>(i));
   }
   out.left = slot_subset(left, out.positions);
   out.right = slot_subset(right, out.positions);
   return out;
+}
+
+// The kinds policy names public payloads; the bookkeeping above reads internal cell states.
+SlotKindPart slot_kind_part(const Slot& base, SlotKind kind) { return slot_kind_part(base, detail::cell_kind(kind)); }
+SlotKindPair slot_kind_pair(const Slot& left, const Slot& right, SlotKind kind, std::string_view where) {
+  return slot_kind_pair(left, right, detail::cell_kind(kind), where);
 }
 
 Slot slot_kind_pair_scatter(const Slot& base, const SlotKindPair& pair, const Slot& result,
@@ -255,16 +259,17 @@ SlotValue slot_kind_position(const SlotKindPart& kp, const SlotValue& value) {
           .to(dtype)));
 }
 
-std::vector<SlotKind> slot_kind_order(const Policy::Kinds& kinds) {
-  std::vector<SlotKind> order = kinds.order;
-  for (const auto k : {SlotKind::Series, SlotKind::Timeline, SlotKind::Duration, SlotKind::Note})
+std::vector<CellKind> slot_kind_order(const Policy::Kinds& kinds) {
+  std::vector<CellKind> order;
+  for (const auto k : kinds.order) order.push_back(detail::cell_kind(k));
+  for (const auto k : {CellKind::Series, CellKind::Timeline, CellKind::Duration, CellKind::Note})
     if (std::find(order.begin(), order.end(), k) == order.end()) order.push_back(k);
   return order;
 }
 
 // Positions of each kind (nulls excluded), in the ByKind order, plus the nulls.
 struct SlotKindGroups {
-  std::vector<std::pair<SlotKind, std::vector<std::int64_t>>> groups;
+  std::vector<std::pair<CellKind, std::vector<std::int64_t>>> groups;
   std::vector<std::int64_t> nulls;
 };
 
@@ -273,7 +278,7 @@ SlotKindGroups slot_kind_groups(const Slot& base, const Policy::Kinds& kinds) {
   for (const auto k : slot_kind_order(kinds)) out.groups.push_back({k, {}});
   const auto cell = slot_cell_kinds(base);
   for (std::size_t i = 0; i < cell.size(); ++i) {
-    if (cell[i] == SlotKind::Null) {
+    if (cell[i] == CellKind::Null) {
       out.nulls.push_back(static_cast<std::int64_t>(i));
       continue;
     }
@@ -288,10 +293,10 @@ SlotKindGroups slot_kind_groups(const Slot& base, const Policy::Kinds& kinds) {
 bool slot_policy_strict(const Slot& base, const Policy::Kinds& kinds, std::string_view where) {
   if (kinds.mixed == Policy::Mixed::Strict) return true;
   kinds.validate(where);
-  const auto k = base.kind();
-  if (k == SlotKind::Empty || k == SlotKind::Null) return true;
+  const auto k = detail::slot_state(base);
+  if (k == CellKind::Empty || k == CellKind::Null) return true;
   if (kinds.mixed == Policy::Mixed::ByKind) return slot_single_kind(k);
-  return k == kinds.kind;
+  return k == detail::cell_kind(kinds.kind);
 }
 
 // A Bool Slot of length n holding `fill`, with `result` (Bool, possibly with
@@ -329,7 +334,7 @@ Slot slot_bool_scatter(std::size_t n, bool fill, std::span<const std::int64_t> p
 // Equality on a mixed Slot never needs a policy: a cell of another kind is
 // simply not equal. `compare_part` compares a homogeneous part.
 template <typename ComparePart>
-Slot slot_mixed_equality(const Slot& base, SlotKind kind, bool not_equal, ComparePart&& compare_part) {
+Slot slot_mixed_equality(const Slot& base, CellKind kind, bool not_equal, ComparePart&& compare_part) {
   const auto kp = slot_kind_part(base, kind);
   const auto result = kp.part.empty() ? kp.part : compare_part(kp.part);
   return slot_bool_scatter(static_cast<std::size_t>(base.size()), not_equal, kp.positions, result);
@@ -346,10 +351,10 @@ Slot slot_mixed_equality_pair(const Slot& left, const Slot& right, pluss::table:
   Slot results;
   bool first = true;
   std::vector<std::int64_t> both_null;
-  for (const auto kind : {SlotKind::Series, SlotKind::Note, SlotKind::Timeline, SlotKind::Duration}) {
+  for (const auto kind : {CellKind::Series, CellKind::Note, CellKind::Timeline, CellKind::Duration}) {
     std::vector<std::int64_t> positions;
     for (std::size_t i = 0; i < a.size(); ++i)
-      if ((a[i] == kind && (b[i] == kind || b[i] == SlotKind::Null)) || (a[i] == SlotKind::Null && b[i] == kind))
+      if ((a[i] == kind && (b[i] == kind || b[i] == CellKind::Null)) || (a[i] == CellKind::Null && b[i] == kind))
         positions.push_back(static_cast<std::int64_t>(i));
     if (positions.empty()) continue;
     const auto part = slot_subset(left, positions).compare(slot_subset(right, positions), op);
@@ -358,7 +363,7 @@ Slot slot_mixed_equality_pair(const Slot& left, const Slot& right, pluss::table:
     all_positions.insert(all_positions.end(), positions.begin(), positions.end());
   }
   for (std::size_t i = 0; i < a.size(); ++i)
-    if (a[i] == SlotKind::Null && b[i] == SlotKind::Null) both_null.push_back(static_cast<std::int64_t>(i));
+    if (a[i] == CellKind::Null && b[i] == CellKind::Null) both_null.push_back(static_cast<std::int64_t>(i));
   return slot_bool_scatter(a.size(), not_equal, all_positions, results, both_null);
 }
 
@@ -680,11 +685,11 @@ Slot Slot::duplicated(bool keep_first, bool keep_last, const Policy::Kinds& kind
 
 namespace {
 
-void slot_accessor_check(const Policy::Kinds& kinds, SlotKind kind, std::string_view where) {
+void slot_accessor_check(const Policy::Kinds& kinds, CellKind kind, std::string_view where) {
   kinds.validate(where);
   PLUSS_CHECK(kinds.mixed != Policy::Mixed::ByKind,
               std::string(where) + ": Policy::Mixed::ByKind does not apply to an accessor; use Only");
-  PLUSS_CHECK(kinds.mixed == Policy::Mixed::Strict || kinds.kind == kind,
+  PLUSS_CHECK(kinds.mixed == Policy::Mixed::Strict || detail::cell_kind(kinds.kind) == kind,
               std::string(where) + ": the choice must name " + slot_kind_name(kind) + " cells");
 }
 
@@ -709,12 +714,12 @@ SlotFamily slot_tl_family(std::string_view method) {
 }
 
 template <typename Op>
-Slot slot_kinds_accessor(const Slot& base, const Policy::Kinds& kinds, SlotKind kind,
+Slot slot_kinds_accessor(const Slot& base, const Policy::Kinds& kinds, CellKind kind,
                          SlotFamily family, std::string_view where, Op&& op) {
   const auto others = slot_others(kinds, family, where);
   const auto kp = slot_kind_part(base, kind);
-  const auto pk = kp.part.kind();
-  const auto result = (pk == SlotKind::Null || pk == SlotKind::Empty)
+  const auto pk = detail::slot_state(kp.part);
+  const auto result = (pk == CellKind::Null || pk == CellKind::Empty)
       ? slot_nulls(static_cast<std::size_t>(kp.part.size()))
       : op(kp);
   if (family == SlotFamily::Select) return result;
@@ -722,12 +727,12 @@ Slot slot_kinds_accessor(const Slot& base, const Policy::Kinds& kinds, SlotKind 
 }
 
 template <typename Op>
-Registry slot_kinds_accessor_registry(const Slot& base, const Policy::Kinds& kinds, SlotKind kind,
+Registry slot_kinds_accessor_registry(const Slot& base, const Policy::Kinds& kinds, CellKind kind,
                                       std::string_view where, Op&& op) {
   const auto others = slot_others(kinds, SlotFamily::Measure, where);
   const auto kp = slot_kind_part(base, kind);
-  const auto pk = kp.part.kind();
-  PLUSS_CHECK(pk != SlotKind::Null && pk != SlotKind::Empty,
+  const auto pk = detail::slot_state(kp.part);
+  PLUSS_CHECK(pk != CellKind::Null && pk != CellKind::Empty,
               std::string(where) + ": no " + slot_kind_name(kind) + " cells to expand");
   const auto result = op(kp);
   if (kp.whole || others == Policy::Others::Drop) return result;
@@ -740,19 +745,19 @@ Registry slot_kinds_accessor_registry(const Slot& base, const Policy::Kinds& kin
 } // namespace
 
 SlotNoteAccessor Slot::nt(const Policy::Kinds& kinds) const {
-  slot_accessor_check(kinds, SlotKind::Note, "Slot::nt");
+  slot_accessor_check(kinds, CellKind::Note, "Slot::nt");
   if (slot_policy_strict(*this, kinds, "Slot::nt")) return nt();
   return SlotNoteAccessor(*this, kinds);
 }
 
 SlotTimelineAccessor Slot::tl(const Policy::Kinds& kinds) const {
-  slot_accessor_check(kinds, SlotKind::Timeline, "Slot::tl");
+  slot_accessor_check(kinds, CellKind::Timeline, "Slot::tl");
   if (slot_policy_strict(*this, kinds, "Slot::tl")) return tl();
   return SlotTimelineAccessor(*this, kinds);
 }
 
 SlotTimeSeriesAccessor Slot::ts(const Policy::Kinds& kinds) const {
-  slot_accessor_check(kinds, SlotKind::Series, "Slot::ts");
+  slot_accessor_check(kinds, CellKind::Series, "Slot::ts");
   if (slot_policy_strict(*this, kinds, "Slot::ts")) return ts();
   return SlotTimeSeriesAccessor(*this, kinds);
 }
@@ -831,7 +836,7 @@ PLUSS_SLOT_KINDS_LOGIC(rxor)
     const auto a = slot_cell_kinds(*this);                                      \
     const auto b = slot_cell_kinds(lo);                                         \
     const auto c = slot_cell_kinds(hi);                                         \
-    const auto in = [&](SlotKind k) { return k == kinds.kind || k == SlotKind::Null; }; \
+    const auto in = [&](CellKind k) { return k == detail::cell_kind(kinds.kind) || k == CellKind::Null; }; \
     SlotKindPair pair;                                                          \
     for (std::size_t i = 0; i < a.size(); ++i) {                                \
       if (!in(a[i])) continue;                                                  \
@@ -890,7 +895,7 @@ namespace detail {
 // the chosen kind's cells in place and null elsewhere (positions never move, so rows stay lined up).
 Slot read_kind(const Slot& base, const Policy::Kinds& kinds, std::string_view where) {
   PLUSS_CHECK(base.defined(), std::string(where) + ": slot undefined");
-  if (slot_single_kind(base.kind())) return base;
+  if (slot_single_kind(detail::slot_state(base))) return base;
   PLUSS_CHECK(kinds.mixed == Policy::Mixed::Only,
               std::string(where) + ": the field holds cells of more than one kind; choose one with a kinds policy "
                                    "(for example Policy::series_only)");

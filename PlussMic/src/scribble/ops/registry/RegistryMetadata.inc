@@ -8,7 +8,7 @@ namespace {
 std::string field_ptype(const Slot& slot) { return slot.ptype(); }
 
 std::string field_dtype(const Slot& slot) {
-  const auto dtype = detail::RegistryAccess::typed(slot) && slot.kind() != SlotKind::Null && slot.kind() != SlotKind::Empty
+  const auto dtype = detail::RegistryAccess::typed(slot) && detail::slot_state(slot) != CellKind::Null && detail::slot_state(slot) != CellKind::Empty
                          ? slot.tabelize().dtype()
                          : std::string("mixed");
   return slot.ptype() + "<" + dtype + ">";

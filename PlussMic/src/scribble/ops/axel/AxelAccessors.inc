@@ -36,8 +36,12 @@ Axel AxelFieldAxisAccessor::note() const { return kind(SlotKind::Note); }
 Axel AxelFieldAxisAccessor::timeline() const { return kind(SlotKind::Timeline); }
 Axel AxelFieldAxisAccessor::duration() const { return kind(SlotKind::Duration); }
 Axel AxelFieldAxisAccessor::mixed() const { return kind(SlotKind::Mixed); }
-Axel AxelFieldAxisAccessor::nulls() const { return kind(SlotKind::Null); }
-Axel AxelFieldAxisAccessor::empty() const { return kind(SlotKind::Empty); }
+Axel AxelFieldAxisAccessor::nulls() const {
+  return base_.map([](const Registry& reg) { return reg.fieldaxis().nulls(); });
+}
+Axel AxelFieldAxisAccessor::empty() const {
+  return base_.map([](const Registry& reg) { return reg.fieldaxis().empty(); });
+}
 
 AxelCastAccessor::AxelCastAccessor(Axel base,
                                    std::vector<std::string> keys,

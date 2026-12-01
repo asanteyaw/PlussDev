@@ -885,12 +885,21 @@ void test_slot_methods() {
       pluss::series::null,
       pluss::series::null,
   });
-  expect(all_null.kind() == SlotKind::Null, "all-null Slot kind should be Null");
+  // Built cell by cell with no value showing a kind: the general payload, Mixed.
+  expect(all_null.kind() == SlotKind::Mixed && all_null.ptype() == "Mixed", "an all-null cell-built Slot is Mixed");
   expect_throw([&]() { (void)all_null.kindelize(); }, "all-null Slot should reject kindelize");
 
   const Slot empty_slot({});
-  expect(empty_slot.kind() == SlotKind::Empty, "empty Slot kind should be Empty");
+  expect(empty_slot.kind() == SlotKind::Mixed, "a cell-built Slot with no cells is Mixed");
   expect(empty_slot.kindelize().size() == 0, "empty Slot should convert to empty Stream");
+
+  // Made from a typed column, a Slot keeps that payload empty or all null, as a Shelf or a Stream does.
+  const Slot numbers = pluss::make_series(std::vector<double>{1, 2, 3});
+  expect(numbers.head(0).kind() == SlotKind::Series && numbers.head(0).ptype() == "Series",
+         "a Series slot cut to no cells is still Series");
+  const auto missing = Slot(pluss::make_series(std::vector<double>{1, 2}), pluss::make_series(std::vector<bool>{false, false}));
+  expect(missing.kind() == SlotKind::Series && missing.nnull() == 2, "an all-null Series column is a Series slot");
+  expect_pluss_error([&] { (void)all_null.slice(0, 1).value().kind(); }, "a null cell has no payload");
 }
 
 void test_registry_methods() {
