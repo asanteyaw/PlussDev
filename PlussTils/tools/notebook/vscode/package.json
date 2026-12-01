@@ -2,7 +2,7 @@
   "name": "pluss-notebook",
   "displayName": "PlussII Notebook",
   "description": "Underlines errors in the C++ cells of PlussII notebooks as you type, the way the kernel would report them when the cell runs.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "plussii",
   "license": "SEE LICENSE IN the PlussII download",
   "engines": { "vscode": "^1.80.0" },

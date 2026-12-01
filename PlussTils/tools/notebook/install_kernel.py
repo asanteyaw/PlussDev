@@ -157,16 +157,48 @@ def build_vsix(output):
     return output
 
 
-def vscode_extension_installed():
-    """True or False when VS Code can be asked, None when its command-line tool is not found."""
+VSCODE_EXTENSION_FILES = ("package.json", "extension.js")
+
+
+def vscode_extension_state():
+    """"current" when VS Code has the extension this download brings, "outdated" when it has another copy of it (an
+    earlier download's), "missing" when it has none, and None when VS Code's command-line tool is not found. The copy
+    VS Code has is compared file by file with this one, so a change is never missed for a version number left as it was."""
     code = code_command()
     if code is None:
         return None
     try:
-        listed = subprocess.run([code, "--list-extensions"], capture_output=True, text=True, timeout=120).stdout
+        listed = subprocess.run([code, "--list-extensions", "--show-versions"], capture_output=True, text=True,
+                                timeout=120).stdout
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return VSCODE_EXTENSION_ID in listed.lower().split()
+    version = next((line.split("@", 1)[1] for line in listed.lower().split()
+                    if line.startswith(VSCODE_EXTENSION_ID + "@")), None)
+    if version is None:
+        return "missing"
+    bundled = os.path.join(HERE, "vscode")
+    folders = [os.environ.get("VSCODE_EXTENSIONS", ""), os.path.join(os.path.expanduser("~"), ".vscode", "extensions")]
+    for folder in filter(None, folders):
+        installed = os.path.join(folder, "%s-%s" % (VSCODE_EXTENSION_ID, version))
+        if os.path.isdir(installed):
+            for name in VSCODE_EXTENSION_FILES:
+                try:
+                    with open(os.path.join(installed, name), "rb") as a, open(os.path.join(bundled, name), "rb") as b:
+                        if a.read() != b.read():
+                            return "outdated"
+                except OSError:
+                    return "outdated"
+            return "current"
+    # Its folder is somewhere else: the version number is all there is to compare.
+    with open(os.path.join(bundled, "package.json")) as handle:
+        return "current" if json.load(handle).get("version") == version else "outdated"
+
+
+def vscode_extension_installed():
+    """True when VS Code has this download's extension, False when it has none or an older copy, None when it cannot
+    be asked."""
+    state = vscode_extension_state()
+    return None if state is None else state == "current"
 
 
 def install_vscode_extension():
@@ -267,13 +299,15 @@ def main():
     import kernel_check
     fix = args.yes
     missing = kernel_check.editors_missing_setting()
-    without_extension = vscode_extension_installed() is False
+    extension = vscode_extension_state()
+    without_extension = extension in ("missing", "outdated")
     if (missing or without_extension) and not fix and sys.stdin.isatty():
         wanted = []
         if missing:
             wanted.append("the setting %s (completions for C++ cells)" % kernel_check.SETTING)
         if without_extension:
-            wanted.append("the PlussII Notebook extension (underlines errors in cells as you type)")
+            wanted.append("%s PlussII Notebook extension (underlines errors in cells as you type)"
+                          % ("this download's copy of the" if extension == "outdated" else "the"))
         answer = input("VS Code needs %s.\nAdd %s now? [y/N] " % (" and ".join(wanted), "them" if len(wanted) > 1 else "it"))
         fix = answer.strip().lower() in ("y", "yes")
     kernel_check.run_checks(args.prefix, fix=fix, name=args.name)
