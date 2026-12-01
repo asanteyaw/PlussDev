@@ -363,146 +363,57 @@ bool catalog_shelf_supports_hue(const pluss::table::Shelf& shelf) {
          || shelf.kind() == pluss::table::ShelfKind::Timeline;
 }
 
-enum class ResolvedPairAlignBy : std::uint8_t {
-  Label = 0,
-  Pos = 1,
+// The rows a plot pairs keys on: each key's position in every row (-1 where the key has no entry), the row labels
+// when rows are matched by label, and each key's pad under absent Fill. Built by catalog_plot_rows on the
+// policy-aware row engine (CatalogPlotRows.inc, after CatalogRows.inc).
+struct CatalogPlotRows {
+  std::vector<std::vector<std::int64_t>> positions{};
+  std::vector<std::string> labels{};
+  std::vector<double> pads{};
+  bool by_label{false};
+  bool skip{true};
 };
 
-std::vector<std::string> catalog_stream_axis_labels(const Stream& stream,
-                                                    const pluss::table::DataFramePlotOptions& options,
-                                                    std::string_view where);
-
-std::unordered_map<std::string, std::int64_t> catalog_unique_label_index(const std::vector<std::string>& labels,
-                                                                         std::string_view where,
-                                                                         std::string_view key);
-
-ResolvedPairAlignBy catalog_resolve_xy_align_by(const Stream& x_stream,
-                                                const Stream& y_stream,
-                                                pluss::table::XYAlignBy align_by) {
-  switch (align_by) {
-    case pluss::table::XYAlignBy::Label:
-      PLUSS_CHECK(x_stream.has_label() && y_stream.has_label(),
-                  "Catalog::plot x/y alignment: label alignment requires labels on both streams");
-      return ResolvedPairAlignBy::Label;
-    case pluss::table::XYAlignBy::Pos:
-      return ResolvedPairAlignBy::Pos;
-    case pluss::table::XYAlignBy::Auto:
-      return (x_stream.has_label() && y_stream.has_label()) ? ResolvedPairAlignBy::Label : ResolvedPairAlignBy::Pos;
-  }
-  PLUSS_FAIL("Catalog::plot x/y alignment: unsupported align_by");
-}
+CatalogPlotRows catalog_plot_rows(const Catalog& base, const std::vector<std::string>& keys, RaggedPolicy policy,
+                                  const pluss::table::DataFramePlotOptions& plot_options, std::string_view where);
+RaggedPolicy catalog_plot_policy(const Catalog& base, const std::vector<std::string>& keys,
+                                 const std::optional<RaggedPolicy>& passed, const pluss::table::XYAlignOptions& align);
+RaggedPolicy catalog_plot_policy(const Catalog& base, const std::vector<std::string>& keys,
+                                 const std::optional<RaggedPolicy>& passed, const CatalogPairAlignOptions& align);
+double catalog_plot_value(const CatalogPlotRows& rows, std::size_t k, std::size_t row, const std::vector<double>& values);
+bool catalog_plot_row_kept(const CatalogPlotRows& rows, std::size_t row);
 
 struct CatalogAlignedXYSeries {
   CatalogResolvedAxis axis{};
   std::vector<double> y{};
 };
 
-CatalogAlignedXYSeries catalog_align_xy_series(const Stream& x_stream,
-                                               const Stream& y_stream,
-                                               const pluss::table::XYAlignOptions& align,
-                                               const pluss::table::DataFramePlotOptions& plot_options,
-                                               std::string_view where,
+// x against y on the plot's rows: a row without an x entry is not drawn; a y without an entry shows its pad, or
+// nothing (absent Null), or the row is left out (absent Skip).
+CatalogAlignedXYSeries catalog_align_xy_series(const Catalog& base,
                                                std::string_view x_key,
-                                               std::string_view y_key) {
-  const auto x_shelf = x_stream.to_shelf();
-  const auto full_axis = catalog_resolve_axis_from_shelf(x_shelf, x_key, where, plot_options);
-  const auto y_values = catalog_stream_to_plot_numeric_values(y_stream);
-
-  auto trim_axis_to = [&](std::int64_t n) {
-    CatalogResolvedAxis axis;
-    axis.label = full_axis.label;
-    axis.uses_labels = full_axis.uses_labels;
-    axis.values.reserve(static_cast<std::size_t>(n));
-    axis.labels.reserve(static_cast<std::size_t>(std::min<std::int64_t>(
-        n, static_cast<std::int64_t>(full_axis.labels.size()))));
-    for (std::int64_t i = 0; i < n; ++i) {
-      axis.values.push_back(full_axis.values[static_cast<std::size_t>(i)]);
-      if (i < static_cast<std::int64_t>(full_axis.labels.size())) {
-        axis.labels.push_back(full_axis.labels[static_cast<std::size_t>(i)]);
-      }
-    }
-    return axis;
-  };
-
+                                               std::string_view y_key,
+                                               const pluss::table::XYAlignOptions& align,
+                                               const std::optional<RaggedPolicy>& ragged,
+                                               const pluss::table::DataFramePlotOptions& plot_options,
+                                               std::string_view where) {
+  const std::vector<std::string> names{std::string(x_key), std::string(y_key)};
+  const auto rows = catalog_plot_rows(base, names, catalog_plot_policy(base, names, ragged, align), plot_options, where);
+  const auto full_axis = catalog_resolve_axis_from_shelf(base.keys(x_key).to_shelf(), x_key, where, plot_options);
+  const auto y_values = catalog_stream_to_plot_numeric_values(base.keys(y_key));
   CatalogAlignedXYSeries out;
-  const auto resolved_align_by = catalog_resolve_xy_align_by(x_stream, y_stream, align.align_by);
-  switch (resolved_align_by) {
-    case ResolvedPairAlignBy::Pos: {
-      switch (align.mode) {
-        case pluss::table::XYAlignMode::Strict: {
-          PLUSS_CHECK(static_cast<std::int64_t>(full_axis.values.size()) == y_stream.size(),
-                      std::string(where) + ": x/y length mismatch between '" + std::string(x_key)
-                          + "' and '" + std::string(y_key) + "'");
-          out.axis = full_axis;
-          out.y = y_values;
-          return out;
-        }
-        case pluss::table::XYAlignMode::Inner: {
-          const auto n = std::min<std::int64_t>(static_cast<std::int64_t>(full_axis.values.size()), y_stream.size());
-          out.axis = trim_axis_to(n);
-          out.y.assign(y_values.begin(), y_values.begin() + n);
-          return out;
-        }
-        case pluss::table::XYAlignMode::PadScalar: {
-          const auto n = static_cast<std::int64_t>(full_axis.values.size());
-          out.axis = full_axis;
-          out.y.resize(static_cast<std::size_t>(n), align.pad_scalar);
-          const auto overlap = std::min<std::int64_t>(n, y_stream.size());
-          std::copy_n(y_values.begin(), overlap, out.y.begin());
-          return out;
-        }
-      }
-      break;
-    }
-    case ResolvedPairAlignBy::Label: {
-      const auto x_case_labels = catalog_stream_axis_labels(x_stream, plot_options, where);
-      const auto y_case_labels = catalog_stream_axis_labels(y_stream, plot_options, where);
-      const auto y_index = catalog_unique_label_index(y_case_labels, where, y_key);
-
-      if (align.mode == pluss::table::XYAlignMode::Strict) {
-        PLUSS_CHECK(x_case_labels.size() == y_case_labels.size(),
-                    std::string(where) + ": label-aligned x/y length mismatch between '" + std::string(x_key)
-                        + "' and '" + std::string(y_key) + "'");
-        for (std::size_t i = 0; i < x_case_labels.size(); ++i) {
-          PLUSS_CHECK(x_case_labels[i] == y_case_labels[i],
-                      std::string(where) + ": label-aligned x/y labels differ between '" + std::string(x_key)
-                          + "' and '" + std::string(y_key) + "'");
-        }
-      }
-
-      out.axis.label = full_axis.label;
-      out.axis.uses_labels = full_axis.uses_labels;
-      out.axis.values.reserve(full_axis.values.size());
-      out.axis.labels.reserve(full_axis.labels.size());
-      out.y.reserve(full_axis.values.size());
-
-      for (std::size_t i = 0; i < x_case_labels.size(); ++i) {
-        const auto hit = y_index.find(x_case_labels[i]);
-        if (hit == y_index.end()) {
-          PLUSS_CHECK(align.mode != pluss::table::XYAlignMode::Strict,
-                      std::string(where) + ": missing label '" + x_case_labels[i] + "' from y key '"
-                          + std::string(y_key) + "'");
-          if (align.mode == pluss::table::XYAlignMode::Inner) {
-            continue;
-          }
-          out.axis.values.push_back(full_axis.values[i]);
-          if (i < full_axis.labels.size()) {
-            out.axis.labels.push_back(full_axis.labels[i]);
-          }
-          out.y.push_back(align.pad_scalar);
-          continue;
-        }
-
-        out.axis.values.push_back(full_axis.values[i]);
-        if (i < full_axis.labels.size()) {
-          out.axis.labels.push_back(full_axis.labels[i]);
-        }
-        out.y.push_back(y_values[static_cast<std::size_t>(hit->second)]);
-      }
-      return out;
-    }
+  out.axis.label = full_axis.label;
+  out.axis.uses_labels = full_axis.uses_labels;
+  const auto n = rows.positions.front().size();
+  for (std::size_t r = 0; r < n; ++r) {
+    const auto x = rows.positions[0][r];
+    if (x < 0 || !catalog_plot_row_kept(rows, r)) continue;
+    out.axis.values.push_back(full_axis.values[static_cast<std::size_t>(x)]);
+    if (static_cast<std::size_t>(x) < full_axis.labels.size())
+      out.axis.labels.push_back(full_axis.labels[static_cast<std::size_t>(x)]);
+    out.y.push_back(catalog_plot_value(rows, 1, r, y_values));
   }
-  PLUSS_FAIL(std::string(where) + ": unsupported x/y alignment mode");
+  return out;
 }
 
 template <class PlotOptions, class DrawFn>
@@ -528,10 +439,9 @@ Studio catalog_make_xy_figure_aligned(const Catalog& base,
   std::vector<CatalogAlignedXYSeries> aligned;
   aligned.reserve(names.size());
   if (resolved_x.has_value()) {
-    const auto x_stream = base.keys(*resolved_x);
     for (const auto& key : names) {
       aligned.push_back(catalog_align_xy_series(
-          x_stream, base.keys(key), style_options.align, plot_options, where, *resolved_x, key));
+          base, *resolved_x, key, style_options.align, style_options.ragged, plot_options, where));
     }
   }
 
@@ -565,149 +475,12 @@ Studio catalog_make_xy_figure_aligned(const Catalog& base,
   return fig;
 }
 
-ResolvedPairAlignBy catalog_resolve_pair_align_by(const Stream& left,
-                                                  const Stream& right,
-                                                  PairAlignBy align_by) {
-  switch (align_by) {
-    case PairAlignBy::Label:
-      PLUSS_CHECK(left.has_label() && right.has_label(),
-                  "Catalog::plot pairwise alignment: label alignment requires labels on both streams");
-      return ResolvedPairAlignBy::Label;
-    case PairAlignBy::Pos:
-      return ResolvedPairAlignBy::Pos;
-    case PairAlignBy::Auto:
-      return (left.has_label() && right.has_label()) ? ResolvedPairAlignBy::Label : ResolvedPairAlignBy::Pos;
-  }
-  PLUSS_FAIL("Catalog::plot pairwise alignment: unsupported align_by");
-}
-
-ResolvedPairAlignBy catalog_resolve_group_align_by(const Catalog& base,
-                                                   const std::vector<std::string>& keys,
-                                                   PairAlignBy align_by) {
-  switch (align_by) {
-    case PairAlignBy::Label: {
-      for (const auto& key : keys) {
-        PLUSS_CHECK(base.keys(key).has_label(),
-                    "Catalog::plot matrix alignment: label alignment requires labels on every selected stream");
-      }
-      return ResolvedPairAlignBy::Label;
-    }
-    case PairAlignBy::Pos:
-      return ResolvedPairAlignBy::Pos;
-    case PairAlignBy::Auto: {
-      const bool all_labeled =
-          std::all_of(keys.begin(), keys.end(), [&](const std::string& key) { return base.keys(key).has_label(); });
-      return all_labeled ? ResolvedPairAlignBy::Label : ResolvedPairAlignBy::Pos;
-    }
-  }
-  PLUSS_FAIL("Catalog::plot matrix alignment: unsupported align_by");
-}
-
-ResolvedPairAlignBy catalog_resolve_group_align_by(const Catalog& base,
-                                                   const std::vector<std::string>& keys,
-                                                   pluss::table::XYAlignBy align_by) {
-  switch (align_by) {
-    case pluss::table::XYAlignBy::Label: {
-      for (const auto& key : keys) {
-        PLUSS_CHECK(base.keys(key).has_label(),
-                    "Catalog::plot group alignment: label alignment requires labels on every selected stream");
-      }
-      return ResolvedPairAlignBy::Label;
-    }
-    case pluss::table::XYAlignBy::Pos:
-      return ResolvedPairAlignBy::Pos;
-    case pluss::table::XYAlignBy::Auto: {
-      const bool all_labeled =
-          std::all_of(keys.begin(), keys.end(), [&](const std::string& key) { return base.keys(key).has_label(); });
-      return all_labeled ? ResolvedPairAlignBy::Label : ResolvedPairAlignBy::Pos;
-    }
-  }
-  PLUSS_FAIL("Catalog::plot group alignment: unsupported align_by");
-}
-
-std::vector<std::string> catalog_stream_axis_labels(const Stream& stream,
-                                                    const pluss::table::DataFramePlotOptions& options,
-                                                    std::string_view where) {
-  PLUSS_CHECK(stream.has_label(), std::string(where) + ": stream has no labels");
-  const auto labels = catalog_shelf_to_plot_labels(*stream.label(), options);
-  PLUSS_CHECK(static_cast<std::int64_t>(labels.size()) == stream.size(),
-              std::string(where) + ": label/value length mismatch");
-  return labels;
-}
-
-std::unordered_map<std::string, std::int64_t> catalog_unique_label_index(const std::vector<std::string>& labels,
-                                                                          std::string_view where,
-                                                                          std::string_view key) {
-  std::unordered_map<std::string, std::int64_t> out;
-  out.reserve(labels.size() * 2);
-  for (std::size_t i = 0; i < labels.size(); ++i) {
-    const auto [it, inserted] = out.emplace(labels[i], static_cast<std::int64_t>(i));
-    PLUSS_CHECK(inserted,
-                std::string(where) + ": duplicate label '" + labels[i] + "' in stream '" + std::string(key) + "'");
-    (void)it;
-  }
-  return out;
-}
-
-struct CatalogPairGlobalContext {
-  std::optional<std::vector<std::string>> common_labels{};
-  std::optional<std::int64_t> common_length{};
-};
-
-CatalogPairGlobalContext catalog_build_global_pair_context(const Catalog& base,
-                                                           const std::vector<std::string>& keys,
-                                                           const CatalogPairAlignOptions& options,
-                                                           const pluss::table::DataFramePlotOptions& plot_options,
-                                                           std::string_view where) {
-  CatalogPairGlobalContext ctx;
-  if (keys.empty()) {
-    return ctx;
-  }
-  if (options.align != PairAlign::GlobalInner) {
-    return ctx;
-  }
-
-  switch (catalog_resolve_group_align_by(base, keys, options.align_by)) {
-    case ResolvedPairAlignBy::Pos: {
-      std::int64_t common = std::numeric_limits<std::int64_t>::max();
-      for (const auto& key : keys) {
-        common = std::min(common, base.keys(key).size());
-      }
-      ctx.common_length = (common == std::numeric_limits<std::int64_t>::max()) ? 0 : common;
-      return ctx;
-    }
-    case ResolvedPairAlignBy::Label: {
-      const auto first_labels = catalog_stream_axis_labels(base.keys(keys.front()), plot_options, where);
-      std::vector<std::unordered_map<std::string, std::int64_t>> label_maps;
-      label_maps.reserve(keys.size());
-      for (const auto& key : keys) {
-        const auto labels = catalog_stream_axis_labels(base.keys(key), plot_options, where);
-        label_maps.push_back(catalog_unique_label_index(labels, where, key));
-      }
-
-      std::vector<std::string> common_labels;
-      common_labels.reserve(first_labels.size());
-      for (const auto& label : first_labels) {
-        const bool present_in_all =
-            std::all_of(label_maps.begin() + 1, label_maps.end(), [&](const auto& map) { return map.contains(label); });
-        if (present_in_all) {
-          common_labels.push_back(label);
-        }
-      }
-      ctx.common_labels = std::move(common_labels);
-      return ctx;
-    }
-  }
-  PLUSS_FAIL(std::string(where) + ": unsupported global alignment mode");
-}
-
 struct CatalogAlignedNumericPair {
   std::vector<double> x{};
   std::vector<double> y{};
   std::vector<std::int64_t> x_indices{};
   std::vector<std::int64_t> y_indices{};
   std::vector<std::string> labels{};
-  ResolvedPairAlignBy align_by{ResolvedPairAlignBy::Pos};
 };
 
 CatalogAlignedNumericPair catalog_downsample_pair(CatalogAlignedNumericPair pair, std::int64_t max_points) {
@@ -717,7 +490,6 @@ CatalogAlignedNumericPair catalog_downsample_pair(CatalogAlignedNumericPair pair
 
   if (max_points == 1) {
     CatalogAlignedNumericPair out;
-    out.align_by = pair.align_by;
     out.x.push_back(pair.x.front());
     out.y.push_back(pair.y.front());
     out.x_indices.push_back(pair.x_indices.front());
@@ -758,224 +530,92 @@ CatalogAlignedNumericPair catalog_downsample_pair(CatalogAlignedNumericPair pair
       .x_indices = std::move(x_indices),
       .y_indices = std::move(y_indices),
       .labels = std::move(labels),
-      .align_by = pair.align_by,
   };
 }
 
-CatalogAlignedNumericPair catalog_align_numeric_pair(const Stream& x_stream,
-                                                     const Stream& y_stream,
-                                                     const CatalogPairAlignOptions& options,
-                                                     const CatalogPairGlobalContext* global,
-                                                     const pluss::table::DataFramePlotOptions& plot_options,
-                                                     std::string_view where,
-                                                     std::string_view x_key,
-                                                     std::string_view y_key) {
-  const auto x_values = catalog_stream_to_plot_numeric_values(x_stream);
-  const auto y_values = catalog_stream_to_plot_numeric_values(y_stream);
+// Keys kx and ky of `rows` as finite (x, y) pairs, with each pair's positions and row label.
+CatalogAlignedNumericPair catalog_pair_from_rows(const CatalogPlotRows& rows, std::size_t kx, std::size_t ky,
+                                                 const std::vector<double>& x_values,
+                                                 const std::vector<double>& y_values) {
   CatalogAlignedNumericPair out;
-
-  const auto push_if_valid = [&](double xv,
-                                 double yv,
-                                 std::int64_t xi,
-                                 std::int64_t yi,
-                                 std::optional<std::string_view> label = std::nullopt) {
-    if (std::isfinite(xv) && std::isfinite(yv)) {
-      out.x.push_back(xv);
-      out.y.push_back(yv);
-      out.x_indices.push_back(xi);
-      out.y_indices.push_back(yi);
-      if (label.has_value()) {
-        out.labels.emplace_back(*label);
-      }
-    }
-  };
-
-  auto align_by = catalog_resolve_pair_align_by(x_stream, y_stream, options.align_by);
-  out.align_by = align_by;
-  if (options.align == PairAlign::GlobalInner && global != nullptr) {
-    if (global->common_labels.has_value()) {
-      align_by = ResolvedPairAlignBy::Label;
-    } else if (global->common_length.has_value()) {
-      align_by = ResolvedPairAlignBy::Pos;
-    }
-    out.align_by = align_by;
-  }
-
-  switch (align_by) {
-    case ResolvedPairAlignBy::Pos: {
-      const auto n = (options.align == PairAlign::GlobalInner && global != nullptr && global->common_length.has_value())
-                         ? *global->common_length
-                         : std::min(x_stream.size(), y_stream.size());
-      out.x.reserve(static_cast<std::size_t>(n));
-      out.y.reserve(static_cast<std::size_t>(n));
-      out.x_indices.reserve(static_cast<std::size_t>(n));
-      out.y_indices.reserve(static_cast<std::size_t>(n));
-      for (std::int64_t i = 0; i < n; ++i) {
-        push_if_valid(x_values[static_cast<std::size_t>(i)], y_values[static_cast<std::size_t>(i)], i, i);
-      }
-      return out;
-    }
-    case ResolvedPairAlignBy::Label: {
-      const auto x_labels = catalog_stream_axis_labels(x_stream, plot_options, where);
-      const auto y_labels = catalog_stream_axis_labels(y_stream, plot_options, where);
-      const auto y_index = catalog_unique_label_index(y_labels, where, y_key);
-
-      std::vector<std::string> labels;
-      if (options.align == PairAlign::GlobalInner && global != nullptr && global->common_labels.has_value()) {
-        labels = *global->common_labels;
-      } else {
-        labels.reserve(x_labels.size());
-        for (const auto& label : x_labels) {
-          if (y_index.contains(label)) {
-            labels.push_back(label);
-          }
-        }
-      }
-
-      out.x.reserve(labels.size());
-      out.y.reserve(labels.size());
-      out.x_indices.reserve(labels.size());
-      out.y_indices.reserve(labels.size());
-      out.labels.reserve(labels.size());
-      const auto x_index = catalog_unique_label_index(x_labels, where, x_key);
-      for (const auto& label : labels) {
-        const auto xi = static_cast<std::size_t>(x_index.at(label));
-        const auto yi = static_cast<std::size_t>(y_index.at(label));
-        push_if_valid(
-            x_values[xi], y_values[yi], static_cast<std::int64_t>(xi), static_cast<std::int64_t>(yi), label);
-      }
-      return out;
-    }
-  }
-  PLUSS_FAIL(std::string(where) + ": unsupported pair alignment mode");
-}
-
-// N-way generalization of catalog_align_numeric_pair for plots that need
-// more than two streams reconciled together at once (3D scatter's x/y/z
-// plus optional size/color). A Catalog only enforces per-key type
-// homogeneity, not length homogeneity across keys, so this never assumes
-// the requested streams share a row count -- it aligns them the same way
-// the 2D pairwise/matrix paths do: positionally (truncated to the shortest
-// stream) or by shared axis labels, dropping any row where a value is
-// non-finite in *any* of the requested streams. Reuses
-// catalog_resolve_group_align_by/catalog_build_global_pair_context so the
-// resolution policy is identical to scatter_matrix()/corr_heatmap().
-struct CatalogAlignedNumericStreams {
-  std::vector<std::vector<double>> columns{};
-  ResolvedPairAlignBy align_by{ResolvedPairAlignBy::Pos};
-};
-
-CatalogAlignedNumericStreams catalog_align_numeric_streams(const Catalog& base,
-                                                           const std::vector<std::string>& keys,
-                                                           const pluss::table::XYAlignOptions& align,
-                                                           const pluss::table::DataFramePlotOptions& plot_options,
-                                                           std::string_view where) {
-  PLUSS_CHECK(!keys.empty(), std::string(where) + ": at least one key is required for alignment");
-
-  std::vector<Stream> streams;
-  streams.reserve(keys.size());
-  for (const auto& key : keys) streams.push_back(base.keys(key));
-
-  std::vector<std::vector<double>> raw(streams.size());
-  for (std::size_t k = 0; k < streams.size(); ++k) {
-    raw[k] = catalog_stream_to_plot_numeric_values(streams[k]);
-  }
-
-  CatalogAlignedNumericStreams out;
-  out.align_by = catalog_resolve_group_align_by(base, keys, align.align_by);
-  out.columns.resize(keys.size());
-
-  const auto row_is_finite = [&](const auto& value_at) {
-    for (std::size_t k = 0; k < raw.size(); ++k) {
-      if (!std::isfinite(value_at(k))) return false;
-    }
-    return true;
-  };
-
-  if (out.align_by == ResolvedPairAlignBy::Pos) {
-    const auto anchor = streams.front().size();
-    std::int64_t n = anchor;
-    switch (align.mode) {
-      case pluss::table::XYAlignMode::Strict:
-        for (const auto& s : streams) {
-          PLUSS_CHECK(s.size() == anchor,
-                      std::string(where) + ": strict positional alignment requires equal lengths");
-        }
-        break;
-      case pluss::table::XYAlignMode::Inner:
-        n = std::numeric_limits<std::int64_t>::max();
-        for (const auto& s : streams) n = std::min(n, s.size());
-        if (n == std::numeric_limits<std::int64_t>::max()) n = 0;
-        break;
-      case pluss::table::XYAlignMode::PadScalar:
-        n = anchor;
-        break;
-    }
-    for (auto& column : out.columns) column.reserve(static_cast<std::size_t>(n));
-    for (std::int64_t i = 0; i < n; ++i) {
-      const auto value_at = [&](std::size_t k) {
-        const auto idx = static_cast<std::size_t>(i);
-        if (align.mode == pluss::table::XYAlignMode::PadScalar && idx >= raw[k].size()) {
-          return align.pad_scalar;
-        }
-        return raw[k][idx];
-      };
-      if (!row_is_finite(value_at)) continue;
-      for (std::size_t k = 0; k < raw.size(); ++k) out.columns[k].push_back(value_at(k));
-    }
-    return out;
-  }
-
-  std::vector<std::unordered_map<std::string, std::int64_t>> index_per_stream;
-  index_per_stream.reserve(streams.size());
-  for (std::size_t k = 0; k < streams.size(); ++k) {
-    const auto labels = catalog_stream_axis_labels(streams[k], plot_options, where);
-    index_per_stream.push_back(catalog_unique_label_index(labels, where, keys[k]));
-  }
-
-  const auto anchor_labels = catalog_stream_axis_labels(streams.front(), plot_options, where);
-  std::vector<std::string> selected_labels;
-  selected_labels.reserve(anchor_labels.size());
-  switch (align.mode) {
-    case pluss::table::XYAlignMode::Strict:
-      for (std::size_t k = 1; k < streams.size(); ++k) {
-        const auto labels = catalog_stream_axis_labels(streams[k], plot_options, where);
-        PLUSS_CHECK(labels.size() == anchor_labels.size(),
-                    std::string(where) + ": strict label alignment requires equal label counts");
-        for (std::size_t i = 0; i < anchor_labels.size(); ++i) {
-          PLUSS_CHECK(labels[i] == anchor_labels[i],
-                      std::string(where) + ": strict label alignment requires identical label order");
-        }
-      }
-      selected_labels = anchor_labels;
-      break;
-    case pluss::table::XYAlignMode::Inner:
-      for (const auto& label : anchor_labels) {
-        const bool present_everywhere = std::all_of(index_per_stream.begin() + 1,
-                                                    index_per_stream.end(),
-                                                    [&](const auto& idx) { return idx.contains(label); });
-        if (present_everywhere) selected_labels.push_back(label);
-      }
-      break;
-    case pluss::table::XYAlignMode::PadScalar:
-      selected_labels = anchor_labels;
-      break;
-  }
-
-  for (auto& column : out.columns) column.reserve(selected_labels.size());
-  for (const auto& label : selected_labels) {
-    const auto value_at = [&](std::size_t k) {
-      const auto hit = index_per_stream[k].find(label);
-      if (align.mode == pluss::table::XYAlignMode::PadScalar && hit == index_per_stream[k].end()) {
-        return align.pad_scalar;
-      }
-      return raw[k][static_cast<std::size_t>(index_per_stream[k].at(label))];
-    };
-    if (!row_is_finite(value_at)) continue;
-    for (std::size_t k = 0; k < raw.size(); ++k) out.columns[k].push_back(value_at(k));
+  const auto n = rows.positions.front().size();
+  for (std::size_t r = 0; r < n; ++r) {
+    if (!catalog_plot_row_kept(rows, r)) continue;
+    const auto xv = catalog_plot_value(rows, kx, r, x_values);
+    const auto yv = catalog_plot_value(rows, ky, r, y_values);
+    if (!std::isfinite(xv) || !std::isfinite(yv)) continue;
+    out.x.push_back(xv);
+    out.y.push_back(yv);
+    out.x_indices.push_back(rows.positions[kx][r]);
+    out.y_indices.push_back(rows.positions[ky][r]);
+    if (rows.by_label) out.labels.push_back(rows.labels[r]);
   }
   return out;
 }
+
+// The plot's keys as columns of finite rows (3D plots): a row with a non-finite value in any key is not drawn.
+std::vector<std::vector<double>> catalog_plot_columns(const Catalog& base, const std::vector<std::string>& keys,
+                                                      const RaggedPolicy& policy,
+                                                      const pluss::table::DataFramePlotOptions& plot_options,
+                                                      std::string_view where) {
+  const auto rows = catalog_plot_rows(base, keys, policy, plot_options, where);
+  std::vector<std::vector<double>> values;
+  values.reserve(keys.size());
+  for (const auto& key : keys) values.push_back(catalog_stream_to_plot_numeric_values(base.keys(key)));
+  std::vector<std::vector<double>> out(keys.size());
+  std::vector<double> row_values(keys.size());
+  const auto n = rows.positions.front().size();
+  for (std::size_t r = 0; r < n; ++r) {
+    if (!catalog_plot_row_kept(rows, r)) continue;
+    bool finite = true;
+    for (std::size_t k = 0; k < keys.size() && finite; ++k) {
+      row_values[k] = catalog_plot_value(rows, k, r, values[k]);
+      finite = std::isfinite(row_values[k]);
+    }
+    if (!finite) continue;
+    for (std::size_t k = 0; k < keys.size(); ++k) out[k].push_back(row_values[k]);
+  }
+  return out;
+}
+
+// The policy for a 3D plot's older options (align mode, align_by, pad) or the options' ragged.
+template <class Options>
+RaggedPolicy catalog_plot3d_policy(const Catalog& base, const std::vector<std::string>& keys, const Options& options) {
+  return catalog_plot_policy(base, keys, options.ragged,
+                             pluss::table::XYAlignOptions{options.align, options.align_by, options.pad_scalar});
+}
+
+// The pairs of a matrix plot (scatter_matrix, corr_heatmap): GlobalInner reads every pair on the rows all keys share;
+// otherwise each pair is lined up on its own (pairwise), both by the resolved policy. Values are read once per key.
+class CatalogPairs {
+public:
+  CatalogPairs(const Catalog& base, const std::vector<std::string>& names, const std::optional<RaggedPolicy>& ragged,
+               const CatalogPairAlignOptions& align, const pluss::table::DataFramePlotOptions& plot_options,
+               std::string_view where)
+      : base_(base), names_(names), plot_options_(plot_options), where_(where),
+        policy_(catalog_plot_policy(base, names, ragged, align)) {
+    values_.reserve(names.size());
+    for (const auto& name : names) values_.push_back(catalog_stream_to_plot_numeric_values(base.keys(name)));
+    if (!ragged && align.align == PairAlign::GlobalInner) {
+      shared_ = catalog_plot_rows(base, names, policy_, plot_options, where);
+    }
+  }
+
+  CatalogAlignedNumericPair pair(std::size_t x, std::size_t y) const {
+    if (shared_) return catalog_pair_from_rows(*shared_, x, y, values_[x], values_[y]);
+    const auto rows = catalog_plot_rows(base_, {names_[x], names_[y]}, policy_, plot_options_, where_);
+    return catalog_pair_from_rows(rows, 0, 1, values_[x], values_[y]);
+  }
+
+private:
+  const Catalog& base_;
+  const std::vector<std::string>& names_;
+  const pluss::table::DataFramePlotOptions& plot_options_;
+  std::string_view where_;
+  RaggedPolicy policy_;
+  std::vector<std::vector<double>> values_{};
+  std::optional<CatalogPlotRows> shared_{};
+};
 
 pluss::table::ShelfCorrMethod catalog_map_corr_method(pluss::table::DataFrame::CorrMethod method) {
   switch (method) {
@@ -1146,145 +786,70 @@ pluss::pl::Studio CatalogPlotAccessor::scatter(std::string_view x_key,
                                                std::string_view y_key,
                                                std::optional<std::string_view> hue_key,
                                                const CatalogScatterPlotOptions& options) const {
-  PLUSS_CHECK(base_.has(x_key), "Catalog::plot().scatter: unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), "Catalog::plot().scatter: unknown y key '" + std::string(y_key) + "'");
-  const auto& x_stream = base_.keys(x_key);
-  const auto& y_stream = base_.keys(y_key);
-  const auto x_shelf = x_stream.to_shelf();
-
-  if (catalog_shelf_prefers_labeled_axis(x_shelf)) {
-    const auto axis = catalog_resolve_axis_from_shelf(x_shelf, x_key, "Catalog::plot().scatter", options_);
-    const auto y_values = catalog_stream_to_plot_numeric_values(y_stream);
-    PLUSS_CHECK(axis.values.size() == y_values.size(),
-                "Catalog::plot().scatter: x/y length mismatch between '" + std::string(x_key)
-                    + "' and '" + std::string(y_key) + "'");
-
-    auto fig = make_catalog_studio();
-    catalog_apply_figure_options(fig, options_);
-    auto& pane = fig.pane2();
-    const auto resolved_hue = catalog_resolve_hue_key(hue_key, options_);
-    catalog_setup_pane(pane, resolved_hue.has_value(), options_);
-    catalog_apply_axis(pane, axis, options_);
-    pane.y_label(std::string(y_key));
-
-    if (!resolved_hue.has_value()) {
-      auto& trace = flash::scatterplot(pane, axis.values, y_values);
-      trace.label(std::string(y_key));
-      catalog_style_trace(trace, 0, options.scatter.alpha, options.scatter.line_width);
-      return fig;
-    }
-
-    PLUSS_CHECK(base_.has(*resolved_hue),
-                "Catalog::plot().scatter: unknown hue key '" + std::string(*resolved_hue) + "'");
+  constexpr std::string_view where = "Catalog::plot().scatter";
+  PLUSS_CHECK(base_.has(x_key), std::string(where) + ": unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.has(y_key), std::string(where) + ": unknown y key '" + std::string(y_key) + "'");
+  const auto resolved_hue = catalog_resolve_hue_key(hue_key, options_);
+  std::vector<std::string> keys{std::string(x_key), std::string(y_key)};
+  std::vector<std::string> hue_values;
+  if (resolved_hue.has_value()) {
+    PLUSS_CHECK(base_.has(*resolved_hue), std::string(where) + ": unknown hue key '" + std::string(*resolved_hue) + "'");
     const auto hue_shelf = base_.keys(*resolved_hue).to_shelf();
     PLUSS_CHECK(catalog_shelf_supports_hue(hue_shelf),
-                "Catalog::plot().scatter: hue key '" + std::string(*resolved_hue)
-                    + "' must be note-like or time-like");
-    const auto hue_labels = catalog_shelf_to_plot_labels(hue_shelf, options_);
-    PLUSS_CHECK(hue_labels.size() == axis.values.size(),
-                "Catalog::plot().scatter: hue length mismatch for key '" + std::string(*resolved_hue) + "'");
-
-    std::vector<std::string> groups;
-    std::unordered_map<std::string, std::size_t> group_index;
-    std::vector<std::vector<double>> grouped_x;
-    std::vector<std::vector<double>> grouped_y;
-    for (std::size_t i = 0; i < hue_labels.size(); ++i) {
-      const auto [it, inserted] = group_index.emplace(hue_labels[i], groups.size());
-      if (inserted) {
-        groups.push_back(hue_labels[i]);
-        grouped_x.emplace_back();
-        grouped_y.emplace_back();
-      }
-      const auto idx = it->second;
-      grouped_x[idx].push_back(axis.values[i]);
-      grouped_y[idx].push_back(y_values[i]);
-    }
-
-    for (std::size_t i = 0; i < groups.size(); ++i) {
-      auto& trace = flash::scatterplot(pane, grouped_x[i], grouped_y[i]);
-      trace.label(groups[i]);
-      catalog_style_trace(trace, i, options.scatter.alpha, options.scatter.line_width);
-    }
-    return fig;
+                std::string(where) + ": hue key '" + std::string(*resolved_hue) + "' must be note-like or time-like");
+    hue_values = catalog_shelf_to_plot_labels(hue_shelf, options_);
+    keys.emplace_back(*resolved_hue);
   }
+  constexpr std::size_t kX = 0, kY = 1, kHue = 2;
 
-  const auto pair = catalog_align_numeric_pair(
-      x_stream, y_stream, options.align, nullptr, options_, "Catalog::plot().scatter", x_key, y_key);
+  // x, y (and hue) on the plot's rows; a text or time x is drawn on its own labelled axis.
+  const auto rows = catalog_plot_rows(base_, keys, catalog_plot_policy(base_, keys, options.ragged, options.align),
+                                      options_, where);
+  const auto x_shelf = base_.keys(x_key).to_shelf();
+  const bool labelled_axis = catalog_shelf_prefers_labeled_axis(x_shelf);
+  const auto axis = labelled_axis ? catalog_resolve_axis_from_shelf(x_shelf, x_key, where, options_) : CatalogResolvedAxis{};
+  const auto x_values = labelled_axis ? axis.values : catalog_stream_to_plot_numeric_values(base_.keys(x_key));
+  const auto y_values = catalog_stream_to_plot_numeric_values(base_.keys(y_key));
+
+  std::vector<std::string> groups;
+  std::unordered_map<std::string, std::size_t> group_index;
+  std::vector<std::vector<double>> grouped_x, grouped_y;
+  const auto n = rows.positions.front().size();
+  for (std::size_t r = 0; r < n; ++r) {
+    if (!catalog_plot_row_kept(rows, r)) continue;
+    const auto xv = catalog_plot_value(rows, kX, r, x_values);
+    const auto yv = catalog_plot_value(rows, kY, r, y_values);
+    if (!std::isfinite(xv) || !std::isfinite(yv)) continue;
+    std::string group = std::string(y_key);
+    if (resolved_hue.has_value()) {
+      const auto h = rows.positions[kHue][r];
+      if (h < 0) continue;  // a point needs its hue
+      group = hue_values[static_cast<std::size_t>(h)];
+    }
+    const auto [it, inserted] = group_index.emplace(group, groups.size());
+    if (inserted) {
+      groups.push_back(group);
+      grouped_x.emplace_back();
+      grouped_y.emplace_back();
+    }
+    grouped_x[it->second].push_back(xv);
+    grouped_y[it->second].push_back(yv);
+  }
 
   auto fig = make_catalog_studio();
   catalog_apply_figure_options(fig, options_);
   auto& pane = fig.pane2();
-  const auto resolved_hue = catalog_resolve_hue_key(hue_key, options_);
   catalog_setup_pane(pane, resolved_hue.has_value(), options_);
-  pane.x_label(std::string(x_key));
+  if (labelled_axis) {
+    catalog_apply_axis(pane, axis, options_);
+  } else {
+    pane.x_label(std::string(x_key));
+  }
   pane.y_label(std::string(y_key));
-
-  if (!resolved_hue.has_value()) {
-    auto& trace = flash::scatterplot(pane, pair.x, pair.y);
-    trace.label(std::string(y_key));
-    catalog_style_trace(trace, 0, options.scatter.alpha, options.scatter.line_width);
-    return fig;
-  }
-
-  PLUSS_CHECK(base_.has(*resolved_hue),
-              "Catalog::plot().scatter: unknown hue key '" + std::string(*resolved_hue) + "'");
-  const auto& hue_stream = base_.keys(*resolved_hue);
-  const auto hue_shelf = hue_stream.to_shelf();
-  PLUSS_CHECK(catalog_shelf_supports_hue(hue_shelf),
-              "Catalog::plot().scatter: hue key '" + std::string(*resolved_hue) + "' must be note-like or time-like");
-  const auto hue_values = catalog_shelf_to_plot_labels(hue_shelf, options_);
-
-  std::vector<std::string> groups;
-  std::unordered_map<std::string, std::size_t> group_index;
-  std::vector<std::vector<double>> grouped_x;
-  std::vector<std::vector<double>> grouped_y;
-  std::optional<std::unordered_map<std::string, std::int64_t>> hue_index;
-  if (pair.align_by == ResolvedPairAlignBy::Label) {
-    PLUSS_CHECK(hue_stream.has_label(),
-                "Catalog::plot().scatter: label-aligned hue requires labels on hue stream '" + std::string(*resolved_hue)
-                    + "'");
-    hue_index = catalog_unique_label_index(
-        catalog_stream_axis_labels(hue_stream, options_, "Catalog::plot().scatter"),
-        "Catalog::plot().scatter",
-        *resolved_hue);
-  }
-
-  for (std::size_t i = 0; i < pair.x.size(); ++i) {
-    std::optional<std::string_view> group;
-    if (pair.align_by == ResolvedPairAlignBy::Pos) {
-      const auto idx = static_cast<std::size_t>(pair.x_indices[i]);
-      if (idx < hue_values.size()) {
-        group = hue_values[idx];
-      }
-    } else {
-      PLUSS_CHECK(i < pair.labels.size(), "Catalog::plot().scatter: missing pair labels for hue alignment");
-      const auto hit = hue_index->find(pair.labels[i]);
-      if (hit != hue_index->end()) {
-        const auto idx = static_cast<std::size_t>(hit->second);
-        if (idx < hue_values.size()) {
-          group = hue_values[idx];
-        }
-      }
-    }
-    if (!group.has_value()) {
-      continue;
-    }
-
-    const auto [it, inserted] = group_index.emplace(std::string(*group), groups.size());
-    if (inserted) {
-      groups.push_back(std::string(*group));
-      grouped_x.emplace_back();
-      grouped_y.emplace_back();
-    }
-    const auto idx = it->second;
-    grouped_x[idx].push_back(pair.x[i]);
-    grouped_y[idx].push_back(pair.y[i]);
-  }
-
-  for (std::size_t i = 0; i < groups.size(); ++i) {
-    auto& trace = flash::scatterplot(pane, grouped_x[i], grouped_y[i]);
-    trace.label(groups[i]);
-    catalog_style_trace(trace, i, options.scatter.alpha, options.scatter.line_width);
+  for (std::size_t g = 0; g < groups.size(); ++g) {
+    auto& trace = flash::scatterplot(pane, grouped_x[g], grouped_y[g]);
+    trace.label(groups[g]);
+    catalog_style_trace(trace, g, options.scatter.alpha, options.scatter.line_width);
   }
   return fig;
 }
@@ -1393,8 +958,7 @@ pluss::pl::Studio CatalogPlotAccessor::corr_heatmap(pluss::msharp::RangeView::Of
   const auto names = catalog_resolve_plot_keys(base_, keys, "Catalog::plot().corr_heatmap", options.keys, keys_);
   PLUSS_CHECK(names.size() >= 2, "Catalog::plot().corr_heatmap: need at least two plottable streams");
 
-  const auto global = catalog_build_global_pair_context(
-      base_, names, options.align, options_, "Catalog::plot().corr_heatmap");
+  const CatalogPairs pairs(base_, names, options.ragged, options.align, options_, "Catalog::plot().corr_heatmap");
   const auto corr_method = catalog_map_corr_method(options.method);
 
   std::vector<std::vector<double>> rows;
@@ -1407,15 +971,7 @@ pluss::pl::Studio CatalogPlotAccessor::corr_heatmap(pluss::msharp::RangeView::Of
         corr_row.push_back(1.0);
         continue;
       }
-      auto pair = catalog_align_numeric_pair(
-          base_.keys(names[col]),
-          base_.keys(names[row]),
-          options.align,
-          &global,
-          options_,
-          "Catalog::plot().corr_heatmap",
-          names[col],
-          names[row]);
+      auto pair = pairs.pair(col, row);
       if (pair.x.size() < 2) {
         corr_row.push_back(std::numeric_limits<double>::quiet_NaN());
         continue;
@@ -1465,8 +1021,7 @@ pluss::pl::Studio CatalogPlotAccessor::scatter_matrix(pluss::msharp::RangeView::
   const auto names = catalog_resolve_plot_keys(base_, keys, "Catalog::plot().scatter_matrix", options.keys, keys_);
   PLUSS_CHECK(names.size() >= 2, "Catalog::plot().scatter_matrix: need at least two plottable streams");
 
-  const auto global = catalog_build_global_pair_context(
-      base_, names, options.align, options_, "Catalog::plot().scatter_matrix");
+  const CatalogPairs pairs(base_, names, options.ragged, options.align, options_, "Catalog::plot().scatter_matrix");
   auto pair_options = options.matrix.pair;
   if (options.matrix.corner && pair_options.triangle == pluss::table::ScatterMatrixTriangle::Full) {
     pair_options.triangle = pluss::table::ScatterMatrixTriangle::Lower;
@@ -1526,15 +1081,7 @@ pluss::pl::Studio CatalogPlotAccessor::scatter_matrix(pluss::msharp::RangeView::
         continue;
       }
 
-      auto pair = catalog_align_numeric_pair(
-          base_.keys(names[col]),
-          base_.keys(names[row]),
-          options.align,
-          &global,
-          options_,
-          "Catalog::plot().scatter_matrix",
-          names[col],
-          names[row]);
+      auto pair = pairs.pair(col, row);
       pair = catalog_downsample_pair(std::move(pair), pair_options.max_points);
       if (!pair.x.empty()) {
         if (pair_options.kind == pluss::pl::flash::PairPlotKind::Reg) {
@@ -1625,12 +1172,11 @@ pluss::pl::Studio CatalogPlot3DAccessor::scatter(std::string_view x_key,
   std::vector<std::string> keys{std::string(x_key), std::string(y_key), std::string(z_key)};
   if (size_key.has_value()) keys.emplace_back(*size_key);
   if (color_key.has_value()) keys.emplace_back(*color_key);
-  pluss::table::XYAlignOptions align_options{options.align, options.align_by, options.pad_scalar};
-  const auto aligned = catalog_align_numeric_streams(
-      base_, keys, align_options, options_, "Catalog::plot3d().scatter");
-  const auto& x = aligned.columns[0];
-  const auto& y = aligned.columns[1];
-  const auto& z = aligned.columns[2];
+  const auto columns =
+      catalog_plot_columns(base_, keys, catalog_plot3d_policy(base_, keys, options), options_, "Catalog::plot3d().scatter");
+  const auto& x = columns[0];
+  const auto& y = columns[1];
+  const auto& z = columns[2];
   const auto n = static_cast<std::int64_t>(x.size());
 
   auto fig = make_catalog_studio();
@@ -1641,15 +1187,15 @@ pluss::pl::Studio CatalogPlot3DAccessor::scatter(std::string_view x_key,
 
   pluss::pl::Trace* trace = nullptr;
   if (size_key.has_value()) {
-    const auto& s = aligned.columns[3];
+    const auto& s = columns[3];
     if (color_key.has_value()) {
-      const auto& c = aligned.columns[4];
+      const auto& c = columns[4];
       trace = &flash::cloud3(pane, x, y, z, s, c).label("scatter3d");
     } else {
       trace = &flash::cloud3(pane, x, y, z, s).label("scatter3d");
     }
   } else if (color_key.has_value()) {
-    const auto& c = aligned.columns[3];
+    const auto& c = columns[3];
     std::vector<double> default_size(static_cast<std::size_t>(n), options.scatter.default_marker_size);
     trace = &flash::cloud3(pane, x, y, z, default_size, c).label("scatter3d");
   } else {
@@ -1683,13 +1229,12 @@ pluss::pl::Studio CatalogPlot3DAccessor::line(std::string_view x_key,
   PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().line: unknown y key '" + std::string(y_key) + "'");
   PLUSS_CHECK(base_.has(z_key), "Catalog::plot3d().line: unknown z key '" + std::string(z_key) + "'");
 
-  pluss::table::XYAlignOptions align_options{options.align, options.align_by, options.pad_scalar};
-  const auto aligned = catalog_align_numeric_streams(
-      base_, {std::string(x_key), std::string(y_key), std::string(z_key)}, align_options, options_,
-      "Catalog::plot3d().line");
-  const auto& x = aligned.columns[0];
-  const auto& y = aligned.columns[1];
-  const auto& z = aligned.columns[2];
+  const std::vector<std::string> keys{std::string(x_key), std::string(y_key), std::string(z_key)};
+  const auto columns =
+      catalog_plot_columns(base_, keys, catalog_plot3d_policy(base_, keys, options), options_, "Catalog::plot3d().line");
+  const auto& x = columns[0];
+  const auto& y = columns[1];
+  const auto& z = columns[2];
 
   auto fig = make_catalog_studio();
   auto& pane = fig.pane3("line3d");
@@ -1720,11 +1265,11 @@ pluss::pl::Studio CatalogPlot3DAccessor::hist(std::string_view x_key,
   PLUSS_CHECK(base_.has(x_key), "Catalog::plot3d().hist: unknown x key '" + std::string(x_key) + "'");
   PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().hist: unknown y key '" + std::string(y_key) + "'");
 
-  pluss::table::XYAlignOptions align_options{options.align, options.align_by, options.pad_scalar};
-  const auto aligned = catalog_align_numeric_streams(
-      base_, {std::string(x_key), std::string(y_key)}, align_options, options_, "Catalog::plot3d().hist");
-  const auto& x = aligned.columns[0];
-  const auto& y = aligned.columns[1];
+  const std::vector<std::string> keys{std::string(x_key), std::string(y_key)};
+  const auto columns =
+      catalog_plot_columns(base_, keys, catalog_plot3d_policy(base_, keys, options), options_, "Catalog::plot3d().hist");
+  const auto& x = columns[0];
+  const auto& y = columns[1];
 
   auto fig = make_catalog_studio();
   auto& pane = fig.pane3("hist3d");

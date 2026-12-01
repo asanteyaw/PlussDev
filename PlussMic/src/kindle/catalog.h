@@ -245,6 +245,9 @@ struct CatalogLinePlotOptions {
   std::optional<pluss::pl::LimitMethod> y_limit_method{pluss::table::LinePlotOptions{}.y_limit_method};
   pluss::table::XYAlignOptions align{};
   KeySelection keys{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogStepPlotOptions {
@@ -252,6 +255,9 @@ struct CatalogStepPlotOptions {
   double line_width{pluss::table::StepPlotOptions{}.line_width};
   pluss::table::XYAlignOptions align{};
   KeySelection keys{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogAreaPlotOptions {
@@ -259,6 +265,24 @@ struct CatalogAreaPlotOptions {
   double line_width{pluss::table::AreaPlotOptions{}.line_width};
   pluss::table::XYAlignOptions align{};
   KeySelection keys{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
+};
+
+// Stacked plots line every key up on one set of rows (each row stacks its keys' values).
+struct CatalogAreaStackedPlotOptions {
+  double alpha{pluss::table::AreaStackedPlotOptions{}.alpha};
+  double line_width{pluss::table::AreaStackedPlotOptions{}.line_width};
+  KeySelection keys{};
+  std::optional<RaggedPolicy> ragged{};
+};
+
+struct CatalogBarStackedPlotOptions {
+  double alpha{pluss::table::BarStackedPlotOptions{}.alpha};
+  double line_width{pluss::table::BarStackedPlotOptions{}.line_width};
+  KeySelection keys{};
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogBarPlotOptions {
@@ -267,6 +291,9 @@ struct CatalogBarPlotOptions {
   bool horizontal{false};
   pluss::table::XYAlignOptions align{};
   KeySelection keys{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogHistPlotOptions {
@@ -290,12 +317,18 @@ struct CatalogAutoPlotOptions {
 struct CatalogScatterPlotOptions {
   CatalogPairAlignOptions align{};
   pluss::table::ScatterPlotOptions scatter{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogScatterMatrixPlotOptions {
   CatalogPairAlignOptions align{};
   pluss::table::ScatterMatrixPlotOptions matrix{};
   KeySelection keys{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogCorrHeatmapPlotOptions {
@@ -303,6 +336,9 @@ struct CatalogCorrHeatmapPlotOptions {
   pluss::table::CorrHeatmapPlotOptions heatmap{};
   KeySelection keys{};
   pluss::table::DataFrame::CorrMethod method{pluss::table::DataFrame::CorrMethod::Pearson};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 // CatalogPlot3DAccessor's scatter/line/hist reconcile all of their requested
@@ -314,6 +350,9 @@ struct CatalogScatter3DPlotOptions {
   pluss::table::XYAlignBy align_by{pluss::table::XYAlignBy::Auto};
   double pad_scalar{0.0};
   pluss::table::Scatter3DPlotOptions scatter{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogLine3DPlotOptions {
@@ -321,6 +360,9 @@ struct CatalogLine3DPlotOptions {
   pluss::table::XYAlignBy align_by{pluss::table::XYAlignBy::Auto};
   double pad_scalar{0.0};
   pluss::table::Line3DPlotOptions line{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogHist3DPlotOptions {
@@ -328,6 +370,9 @@ struct CatalogHist3DPlotOptions {
   pluss::table::XYAlignBy align_by{pluss::table::XYAlignBy::Auto};
   double pad_scalar{0.0};
   pluss::table::Hist3DPlotOptions hist{};
+  // How the keys are lined up (the blueprint's policy); unset: the older options above, else the catalog's carried
+  // policy, else the plot's default.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 class Catalog {
@@ -1481,6 +1526,35 @@ public:
   pluss::pl::Studio area(std::string_view x_key, pluss::msharp::RangeView::Of<std::string_view> y_keys, const CatalogAreaPlotOptions& options) const { return area_y(y_keys, x_key, options); }
   pluss::pl::Studio area(std::string_view x_key, std::initializer_list<std::string_view> y_keys, const CatalogAreaPlotOptions& options) const { return area_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), x_key, options); }
 
+  // x first, then y: area_stacked(x, y) or area_stacked(x, {y1, y2}); a single name is y against the entry labels.
+  // With no names, options.features (all_features, include_features or exclude_features) picks the y features,
+  // drawn against x or the case labels. With neither, every numeric feature is drawn (all_features).
+  pluss::pl::Studio area_stacked() const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>{}, std::nullopt, CatalogAreaStackedPlotOptions{}); }
+  pluss::pl::Studio area_stacked(const CatalogAreaStackedPlotOptions& options) const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>{}, std::nullopt, options); }
+  pluss::pl::Studio area_stacked(std::string_view x_key, const CatalogAreaStackedPlotOptions& options) const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>{}, x_key, options); }
+  pluss::pl::Studio area_stacked(pluss::msharp::RangeView::Of<std::string_view> y_keys, const CatalogAreaStackedPlotOptions& options) const { return area_stacked_y(y_keys, std::nullopt, options); }
+  pluss::pl::Studio area_stacked(std::initializer_list<std::string_view> y_keys, const CatalogAreaStackedPlotOptions& options) const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), std::nullopt, options); }
+  pluss::pl::Studio area_stacked(pluss::msharp::RangeView::Of<std::string_view> y_keys) const { return area_stacked_y(y_keys, std::nullopt, CatalogAreaStackedPlotOptions{}); }
+  pluss::pl::Studio area_stacked(std::initializer_list<std::string_view> y_keys) const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), std::nullopt, CatalogAreaStackedPlotOptions{}); }
+  pluss::pl::Studio area_stacked(std::string_view x_key, pluss::msharp::RangeView::Of<std::string_view> y_keys) const { return area_stacked_y(y_keys, x_key, CatalogAreaStackedPlotOptions{}); }
+  pluss::pl::Studio area_stacked(std::string_view x_key, std::initializer_list<std::string_view> y_keys) const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), x_key, CatalogAreaStackedPlotOptions{}); }
+  pluss::pl::Studio area_stacked(std::string_view x_key, pluss::msharp::RangeView::Of<std::string_view> y_keys, const CatalogAreaStackedPlotOptions& options) const { return area_stacked_y(y_keys, x_key, options); }
+  pluss::pl::Studio area_stacked(std::string_view x_key, std::initializer_list<std::string_view> y_keys, const CatalogAreaStackedPlotOptions& options) const { return area_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), x_key, options); }
+  // x first, then y: bar_stacked(x, y) or bar_stacked(x, {y1, y2}); a single name is y against the entry labels.
+  // With no names, options.features (all_features, include_features or exclude_features) picks the y features,
+  // drawn against x or the case labels. With neither, every numeric feature is drawn (all_features).
+  pluss::pl::Studio bar_stacked() const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>{}, std::nullopt, CatalogBarStackedPlotOptions{}); }
+  pluss::pl::Studio bar_stacked(const CatalogBarStackedPlotOptions& options) const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>{}, std::nullopt, options); }
+  pluss::pl::Studio bar_stacked(std::string_view x_key, const CatalogBarStackedPlotOptions& options) const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>{}, x_key, options); }
+  pluss::pl::Studio bar_stacked(pluss::msharp::RangeView::Of<std::string_view> y_keys, const CatalogBarStackedPlotOptions& options) const { return bar_stacked_y(y_keys, std::nullopt, options); }
+  pluss::pl::Studio bar_stacked(std::initializer_list<std::string_view> y_keys, const CatalogBarStackedPlotOptions& options) const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), std::nullopt, options); }
+  pluss::pl::Studio bar_stacked(pluss::msharp::RangeView::Of<std::string_view> y_keys) const { return bar_stacked_y(y_keys, std::nullopt, CatalogBarStackedPlotOptions{}); }
+  pluss::pl::Studio bar_stacked(std::initializer_list<std::string_view> y_keys) const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), std::nullopt, CatalogBarStackedPlotOptions{}); }
+  pluss::pl::Studio bar_stacked(std::string_view x_key, pluss::msharp::RangeView::Of<std::string_view> y_keys) const { return bar_stacked_y(y_keys, x_key, CatalogBarStackedPlotOptions{}); }
+  pluss::pl::Studio bar_stacked(std::string_view x_key, std::initializer_list<std::string_view> y_keys) const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), x_key, CatalogBarStackedPlotOptions{}); }
+  pluss::pl::Studio bar_stacked(std::string_view x_key, pluss::msharp::RangeView::Of<std::string_view> y_keys, const CatalogBarStackedPlotOptions& options) const { return bar_stacked_y(y_keys, x_key, options); }
+  pluss::pl::Studio bar_stacked(std::string_view x_key, std::initializer_list<std::string_view> y_keys, const CatalogBarStackedPlotOptions& options) const { return bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view>(y_keys), x_key, options); }
+
   pluss::pl::Studio scatter(std::string_view x_key,
                             std::string_view y_key,
                             std::optional<std::string_view> hue_key = std::nullopt) const;
@@ -1579,6 +1653,12 @@ private:
           const CatalogStepPlotOptions& options) const;
   pluss::pl::Studio area_y(pluss::msharp::RangeView::Of<std::string_view> y_keys, std::optional<std::string_view> x_key,
           const CatalogAreaPlotOptions& options) const;
+  pluss::pl::Studio area_stacked_y(pluss::msharp::RangeView::Of<std::string_view> y_keys,
+                                   std::optional<std::string_view> x_key,
+                                   const CatalogAreaStackedPlotOptions& options) const;
+  pluss::pl::Studio bar_stacked_y(pluss::msharp::RangeView::Of<std::string_view> y_keys,
+                                  std::optional<std::string_view> x_key,
+                                  const CatalogBarStackedPlotOptions& options) const;
   pluss::pl::Studio bar_y(pluss::msharp::RangeView::Of<std::string_view> y_keys, std::optional<std::string_view> x_key,
          const CatalogBarPlotOptions& options) const;
   Catalog base_{};

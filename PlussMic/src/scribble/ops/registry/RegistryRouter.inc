@@ -8,8 +8,8 @@ namespace {
 using pluss::codem::ScalarType;
 
 std::vector<std::int64_t> host_positions(const pluss::table::Shelf& positions) {
-  // -1 marks an absent position (a null in the proxy: the proxies themselves hold no nulls).
-  return positions.fillnull(-1.0).as_series().to(ScalarType::Int64).items<std::int64_t>();
+  // RowView::kAbsent marks an absent position (a null in the proxy: the proxies themselves hold no nulls).
+  return positions.fillnull(RowView::kAbsent).as_series().to(ScalarType::Int64).items<std::int64_t>();
 }
 
 pluss::table::Shelf position_shelf(std::int64_t n) {

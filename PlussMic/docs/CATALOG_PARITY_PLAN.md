@@ -504,7 +504,25 @@ Agreed with the user: (b), and no default pads.
   - the pairing loops repeat the row engine instead of using it.
   `plot3d` `surface`/`wireframe` use an explicit `tabelize` (complete
   triples), which is fine.
-- Proposed fix: pair keys through the policy-aware row engine
+- **Done (2026-12-01).** One place: `ops/catalog/CatalogPlotRows.inc`.
+  `catalog_plot_policy` resolves the rule (the options' new `ragged`, else
+  the older align options when set, else the carried policy, else the plot's
+  default, which is the older options' default); `catalog_plot_rows` runs the
+  row engine on each key's positions (so every alignment, domain, anchor,
+  absent and fill rule applies, Tail and per-key fills included) and the
+  drawing code reads values by position. The x/y series, scatter (hue is a
+  third key on the same rows), the matrix pairs (`CatalogPairs`: GlobalInner
+  shares one row set, otherwise each pair its own) and the 3D plots all use
+  it; the four hand-written pairing routines and their label helpers are
+  gone. Interpolate is refused for plots (interpolate the keys first). A row
+  without an x entry is not drawn. New: `area_stacked` and `bar_stacked`
+  (the rows as a frame, drawn by DataFrame's stacked plots), and Stream's
+  `step area box violin pie lag act bootstrap brief` by delegation to Shelf.
+  Every Catalog pairing plot option gained `std::optional<RaggedPolicy>
+  ragged`. `test_catalog_plot_policy` reads the drawn data (carried policy,
+  passed policy, Tail, per-key fill, Null, PadScalar, hue, stacked parity
+  with DataFrame, 3D, Stream against Shelf).
+- Originally proposed fix: pair keys through the policy-aware row engine
   (`catalog_row_frame`) resolved as everywhere else (passed > carried >
   defaults); map the existing plot options onto `RaggedPolicy` (Strict →
   Exact, Inner → Shortest, PadScalar → absent Fill with that number; Label/Pos

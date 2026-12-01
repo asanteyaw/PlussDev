@@ -4049,6 +4049,119 @@ void test_catalog_policy_lifetime() {
          "ragged(std::nullopt) returns to no policy (the chain's data is what Shortest left)");
 }
 
+// Plots line keys up through the policy-aware row engine (CatalogPlotRows.inc): the policy passed in the options, the
+// catalog's carried policy, the older align options, Tail, fills, Null; stacked plots match DataFrame's; Stream's
+// plots match Shelf's.
+void test_catalog_plot_policy() {
+  namespace P = pluss::mic::Policy;
+  using pluss::kindle::RaggedPolicy;
+  // A line's or an area's x or y values (the two trace payloads these plots draw).
+  const auto trend = [](const pluss::pl::Studio& fig, std::size_t i, bool y) {
+    return std::visit(
+        [&](const auto& data) -> std::vector<double> {
+          if constexpr (requires { data.x; data.y; }) {
+            return (y ? data.y : data.x).to(pluss::codem::ScalarType::Float64).template items<double>();
+          } else {
+            fail("plot test: the trace has no x/y payload");
+          }
+        },
+        fig.panes().front().traces()[i].payload());
+  };
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+      {"y", Stream(pluss::make_series(std::vector<double>{10, 20, 30}))},
+  });
+  expect_throw([&] { (void)ragged.plot().line("x", "y"); }, "plot: the default (Strict) refuses ragged x/y");
+
+  RaggedPolicy inner = RaggedPolicy::defaults(P::Operation::Pairwise);
+  inner.domain = P::Domain::Shortest;
+  const auto carried = ragged.ragged(inner).plot().line("x", "y");
+  expect(trend(carried, 0, true) == std::vector<double>({10, 20, 30}) &&
+             trend(carried, 0, false) == std::vector<double>({1, 2, 3}),
+         "plot: the carried policy lines x and y up");
+
+  pluss::kindle::CatalogLinePlotOptions tail;
+  tail.ragged = RaggedPolicy::defaults(P::Operation::Pairwise);
+  tail.ragged->alignment = P::Matching::Tail;
+  const auto tailed = ragged.plot().line("x", "y", tail);
+  expect(trend(tailed, 0, false) == std::vector<double>({2, 3, 4}) && trend(tailed, 0, true) == std::vector<double>({10, 20, 30}),
+         "plot: Tail lines the ends up");
+
+  pluss::kindle::CatalogLinePlotOptions fill;
+  fill.ragged = RaggedPolicy::defaults(P::Operation::Pairwise);
+  fill.ragged->domain = P::Domain::Longest;  // Pairwise's default domain is Shortest
+  fill.ragged->absent = P::Absent::Fill;
+  fill.ragged->materialize = P::Materialize::Pad;
+  fill.ragged->fills = {{"y", pluss::mic::FillValue(-1)}, {"x", pluss::mic::FillValue(0)}};
+  expect(trend(ragged.plot().line("x", "y", fill), 0, true) == std::vector<double>({10, 20, 30, -1}),
+         "plot: a per-key fill pads y");
+
+  pluss::kindle::CatalogLinePlotOptions nulls = fill;
+  nulls.ragged->absent = P::Absent::Null;
+  nulls.ragged->fills.clear();
+  const auto with_gap = trend(ragged.plot().line("x", "y", nulls), 0, true);
+  expect(with_gap.size() == 4 && std::isnan(with_gap[3]), "plot: absent Null draws nothing there");
+
+  // The older options still work (mapped onto the policy) and win over a carried policy.
+  pluss::kindle::CatalogLinePlotOptions pad;
+  pad.align.mode = pluss::table::XYAlignMode::PadScalar;
+  pad.align.pad_scalar = 7.0;
+  expect(trend(ragged.ragged(inner).plot().line("x", "y", pad), 0, true) == std::vector<double>({10, 20, 30, 7}),
+         "plot: PadScalar pads against the x anchor");
+
+  // scatter: the hue is a third key on the same rows.
+  const Catalog hued(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"y", Stream(pluss::make_series(std::vector<double>{4, 5, 6}))},
+      {"g", Stream(pluss::make_note({"a", "b"}))},
+  });
+  pluss::kindle::CatalogScatterPlotOptions sc;
+  sc.ragged = inner;
+  expect(hued.plot().scatter("x", "y", "g", sc).panes().front().trace_count() == 2,
+         "scatter: one trace per hue group on the shared rows");
+
+  // Stacked plots: DataFrame's drawing on the rows.
+  const Catalog rect(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 1, 1}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{2, 2, 2}))},
+  });
+  const auto mine = rect.plot().area_stacked("x", {"a", "b"});
+  const auto theirs = rect.tabelize().plot().area_stacked("x", {"a", "b"});
+  expect(mine.panes().front().trace_count() == theirs.panes().front().trace_count() &&
+             trend(mine, 1, true) == trend(theirs, 1, true),
+         "area_stacked: the same stack as DataFrame's");
+  expect(rect.plot().bar_stacked("x", {"a", "b"}).panes().front().trace_count() ==
+             rect.tabelize().plot().bar_stacked("x", {"a", "b"}).panes().front().trace_count(),
+         "bar_stacked: the same bars as DataFrame's");
+  expect_throw([&] { (void)ragged.plot().area_stacked("x", {"y"}); }, "stacked: ragged keys need a policy");
+  pluss::kindle::CatalogAreaStackedPlotOptions st;
+  st.ragged = inner;
+  expect(ragged.plot().area_stacked("x", {"y"}, st).panes().front().trace_count() == 1, "stacked: with a policy");
+
+  // 3D: the carried policy applies.
+  const Catalog three(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+      {"y", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"z", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+  });
+  const auto fig3 = three.ragged(inner).plot3d().line("x", "y", "z");
+  const auto& path = std::get<pluss::pl::Path3Data>(fig3.panes().front().traces().front().payload());
+  expect(path.x.numel() == 3, "plot3d: the carried policy chooses the rows");
+
+  // Stream: every Shelf plot, by delegation.
+  const Stream s(pluss::make_series(std::vector<double>{1, 3, 2, 5, 4, 6}));
+  const auto shelf = s.to_shelf();
+  const auto same = [](const pluss::pl::Studio& a, const pluss::pl::Studio& b) { return a.pane_count() == b.pane_count(); };
+  expect(same(s.plot().step(), shelf.plot().step()) && same(s.plot().area(), shelf.plot().area()) &&
+             same(s.plot().box(), shelf.plot().box()) && same(s.plot().violin(), shelf.plot().violin()) &&
+             same(s.plot().lag(), shelf.plot().lag()) && same(s.plot().act(), shelf.plot().act()) &&
+             same(s.plot().bootstrap(), shelf.plot().bootstrap()) && same(s.plot().brief(), shelf.plot().brief()),
+         "Stream plots are Shelf's");
+  const Stream parts(pluss::make_series(std::vector<double>{1, 2, 3}));
+  expect(same(parts.plot().pie(), parts.to_shelf().plot().pie()), "Stream pie is Shelf's");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4069,6 +4182,7 @@ int main(int argc, char** argv) {
     test_catalog_plot_accessor();
     test_catalog_plot_feature_selection();
     test_catalog_plot3d_accessor();
+    test_catalog_plot_policy();
     test_catalog_accessors();
     test_catalog_reductions();
     test_catalog_jagged_reductions();

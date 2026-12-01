@@ -855,6 +855,7 @@ Catalog carry_policy(Catalog out, const Catalog& from) {
 #include "kindle/ops/catalog/CatalogTabelizeAndInternals.inc"
 #include "kindle/ops/catalog/CatalogBinary.inc"
 #include "kindle/ops/catalog/CatalogRows.inc"
+#include "kindle/ops/catalog/CatalogPlotRows.inc"
 #include "kindle/ops/catalog/CatalogLabels.inc"
 #include "kindle/ops/catalog/CatalogReshape.inc"
 #include "kindle/ops/catalog/CatalogSql.inc"

@@ -757,6 +757,26 @@ public:
   pluss::pl::Studio density(const pluss::table::DensityPlotOptions& options) const;
   pluss::pl::Studio auto_plot() const;
   pluss::pl::Studio auto_plot(const pluss::table::AutoPlotOptions& options) const;
+  pluss::pl::Studio step() const;
+  pluss::pl::Studio step(const Stream& x) const;
+  pluss::pl::Studio step(const pluss::table::StepPlotOptions& options) const;
+  pluss::pl::Studio step(const Stream& x, const pluss::table::StepPlotOptions& options) const;
+  pluss::pl::Studio area() const;
+  pluss::pl::Studio area(const Stream& x) const;
+  pluss::pl::Studio area(const pluss::table::AreaPlotOptions& options) const;
+  pluss::pl::Studio area(const Stream& x, const pluss::table::AreaPlotOptions& options) const;
+  pluss::pl::Studio box(const pluss::table::BoxPlotOptions& options = {}) const;
+  pluss::pl::Studio violin(const pluss::table::ViolinPlotOptions& options = {}) const;
+  pluss::pl::Studio violin(const Stream& group) const;
+  pluss::pl::Studio violin(const Stream& group, const pluss::table::ViolinPlotOptions& options) const;
+  pluss::pl::Studio pie() const;
+  pluss::pl::Studio pie(const pluss::table::PiePlotOptions& options) const;
+  pluss::pl::Studio pie(const Stream& labels) const;
+  pluss::pl::Studio pie(const Stream& labels, const pluss::table::PiePlotOptions& options) const;
+  pluss::pl::Studio lag(const pluss::table::LagPlotOptions& options = {}) const;
+  pluss::pl::Studio act(const pluss::table::ActPlotOptions& options = {}) const;
+  pluss::pl::Studio bootstrap(const pluss::table::BootstrapPlotOptions& options = {}) const;
+  pluss::pl::Studio brief(const pluss::table::BriefPlotOptions& options = {}) const;
 
 private:
   Stream base_{};

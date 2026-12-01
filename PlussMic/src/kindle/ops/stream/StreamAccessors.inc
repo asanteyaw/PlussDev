@@ -486,6 +486,33 @@ pluss::pl::Studio StreamPlotAccessor::line(const Stream& x,
   return base_.to_shelf().plot(options_).line(x.to_shelf(), options);
 }
 
+// The rest of Shelf's plots, each straight through Shelf's accessor (a Stream is a Shelf with labels).
+#define PLUSS_STREAM_PLOT(method, params, args)                                  \
+  pluss::pl::Studio StreamPlotAccessor::method params const {                    \
+    return base_.to_shelf().plot(options_).method args;                          \
+  }
+PLUSS_STREAM_PLOT(step, (), ())
+PLUSS_STREAM_PLOT(step, (const Stream& x), (x.to_shelf()))
+PLUSS_STREAM_PLOT(step, (const pluss::table::StepPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(step, (const Stream& x, const pluss::table::StepPlotOptions& o), (x.to_shelf(), o))
+PLUSS_STREAM_PLOT(area, (), ())
+PLUSS_STREAM_PLOT(area, (const Stream& x), (x.to_shelf()))
+PLUSS_STREAM_PLOT(area, (const pluss::table::AreaPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(area, (const Stream& x, const pluss::table::AreaPlotOptions& o), (x.to_shelf(), o))
+PLUSS_STREAM_PLOT(box, (const pluss::table::BoxPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(violin, (const pluss::table::ViolinPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(violin, (const Stream& group), (group.to_shelf()))
+PLUSS_STREAM_PLOT(violin, (const Stream& group, const pluss::table::ViolinPlotOptions& o), (group.to_shelf(), o))
+PLUSS_STREAM_PLOT(pie, (), ())
+PLUSS_STREAM_PLOT(pie, (const pluss::table::PiePlotOptions& o), (o))
+PLUSS_STREAM_PLOT(pie, (const Stream& labels), (labels.to_shelf()))
+PLUSS_STREAM_PLOT(pie, (const Stream& labels, const pluss::table::PiePlotOptions& o), (labels.to_shelf(), o))
+PLUSS_STREAM_PLOT(lag, (const pluss::table::LagPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(act, (const pluss::table::ActPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(bootstrap, (const pluss::table::BootstrapPlotOptions& o), (o))
+PLUSS_STREAM_PLOT(brief, (const pluss::table::BriefPlotOptions& o), (o))
+#undef PLUSS_STREAM_PLOT
+
 pluss::pl::Studio StreamPlotAccessor::hist(std::int64_t bins) const {
   return base_.to_shelf().plot(options_).hist(bins);
 }
