@@ -166,18 +166,18 @@ Slot Slot::slice(std::int64_t start, std::int64_t stop) const {
   for (std::int64_t i = s; i < e; ++i) {
     out.push_back(at(i));
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::take(std::span<const std::int64_t> indices) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
-  if (impl_ref_().is_packed()) return Slot(impl_ref_().gather(indices));
+  if (impl_ref_().is_packed()) return keep_name_(Slot(impl_ref_().gather(indices)));
   std::vector<Value> out;
   out.reserve(indices.size());
   for (const auto idx : indices) {
     out.push_back(at(idx));
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::sample(std::int64_t n) const {
@@ -619,7 +619,7 @@ Slot Slot::filter(const std::function<bool(const Value&)>& predicate) const {
   for (const auto& v : values()) {
     if (predicate(v)) out.push_back(v);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::filter(const pluss::table::Shelf& bool_mask) const {
@@ -854,27 +854,27 @@ Slot Slot::isfinite() const {
 Slot Slot::dropnan() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
-    return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropnan").dropnan());
+    return keep_name_(slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropnan").dropnan()));
   }
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& value : values()) {
     if (!slot_value_has_nonfinite(value, pluss::table::nonfinite::Kind::Nan)) out.push_back(value);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::dropinvalid() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
-    return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropinvalid").dropinvalid());
+    return keep_name_(slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropinvalid").dropinvalid()));
   }
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& value : values()) {
     if (!slot_value_invalid(value)) out.push_back(value);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::fillinvalid(const pluss::mic::FillValue& fill_value) const {
@@ -885,40 +885,40 @@ Slot Slot::fillinvalid(const pluss::mic::FillValue& fill_value) const {
 Slot Slot::dropinf() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
-    return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropinf").dropinf());
+    return keep_name_(slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropinf").dropinf()));
   }
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& value : values()) {
     if (!slot_value_has_nonfinite(value, pluss::table::nonfinite::Kind::Inf)) out.push_back(value);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::dropposinf() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
-    return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropposinf").dropposinf());
+    return keep_name_(slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropposinf").dropposinf()));
   }
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& value : values()) {
     if (!slot_value_has_nonfinite(value, pluss::table::nonfinite::Kind::PosInf)) out.push_back(value);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::dropneginf() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
-    return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropneginf").dropneginf());
+    return keep_name_(slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropneginf").dropneginf()));
   }
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& value : values()) {
     if (!slot_value_has_nonfinite(value, pluss::table::nonfinite::Kind::NegInf)) out.push_back(value);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::fillnan(const pluss::mic::FillValue& fill_value) const {
@@ -1018,7 +1018,7 @@ Slot& Slot::fillnull_(const pluss::Duration& value) { return *this = fillnull(va
 Slot Slot::dropnull() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
-    return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropnull").dropnull());
+    return keep_name_(slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::dropnull").dropnull()));
   }
   std::vector<Value> out;
   out.reserve(values().size());
@@ -1026,7 +1026,7 @@ Slot Slot::dropnull() const {
     const bool missing = slot_value_isnull(value);
     if (!missing) out.push_back(value);
   }
-  return Slot(std::move(out));
+  return keep_name_(Slot(std::move(out)));
 }
 
 Slot Slot::distinct(pluss::kindle::DistinctOptions options) const {

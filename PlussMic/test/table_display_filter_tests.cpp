@@ -312,6 +312,24 @@ void test_one_dimensional_types_print_alike() {
   expect(has(scalar_text.str(), "[1, 2]") && has(scalar_text.str(), "[Accra, Tema]"),
          "a registry of one-value cells prints their values");
 
+  // A one-dimensional column taken out of its two-dimensional table by name carries that name as a label and prints it,
+  // whichever stack it comes from; put back into a table, the table's own name for it is the one that counts.
+  using namespace pluss::kindle::literals;
+  const auto frame = DataFrame({{"price", Shelf(pluss::make_series({1.0, 2.0}))}});
+  const auto catalog = pluss::kindle::Catalog({"price"_k = pluss::kindle::Stream(pluss::make_series({1.0, 2.0}))});
+  std::ostringstream frame_column, catalog_key, registry_field;
+  frame_column << frame.features("price");
+  catalog_key << catalog.keys("price");
+  registry_field << scalar_registry.fields("id");
+  expect(has(frame_column.str(), "Name: price, ptype:") && has(catalog_key.str(), "Name: price, ptype:") &&
+             has(registry_field.str(), "Name: id, ptype:"),
+         "a frame's column, a catalog's key and a registry's field each print the name they were taken by");
+  const auto field = scalar_registry.fields("id");
+  expect(field.head(1).named() && field.dropnull().name() == "id" && !field.unname().named(),
+         "a slot keeps its name label when cells are picked out of it, and loses it on unname()");
+  const auto renamed = pluss::scribble::Registry({{"other", field}});
+  expect(renamed.fields("other").name() == "other", "a slot put into a registry takes the registry's name for it");
+
   // Only the rows that are shown are asked for, however long the sequence is.
   std::int64_t asked = 0;
   pluss::table::display::SequenceView view;

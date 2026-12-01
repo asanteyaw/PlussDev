@@ -95,7 +95,7 @@ void print_slot_(std::ostream& os, const Slot& slot) {
   pluss::table::display::SequenceView view;
   view.size = static_cast<std::int64_t>(cells.size());
   view.value = [&](const std::int64_t row) { return detail::slot_cell_text(cells[static_cast<std::size_t>(row)]); };
-  view.footer = "ptype: " + detail::slot_held_text(slot);
+  view.footer = (slot.named() ? "Name: " + slot.name() + ", " : std::string()) + "ptype: " + detail::slot_held_text(slot);
   pluss::table::display::print_sequence(os, view);
 }
 
@@ -104,6 +104,32 @@ void print_slot_(std::ostream& os, const Slot& slot) {
 const detail::SlotImpl& Slot::impl_ref_() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   return *impl_;
+}
+
+bool Slot::named() const { return name_.has_value(); }
+
+std::string Slot::name() const {
+  PLUSS_CHECK(name_.has_value(), "Slot::name: name is not set");
+  return *name_;
+}
+
+Slot Slot::name(std::string value) const {
+  PLUSS_CHECK(defined(), "Slot: undefined handle");
+  PLUSS_CHECK(!value.empty(), "Slot::name(value): name must not be empty");
+  Slot out = *this;
+  out.name_ = std::move(value);
+  return out;
+}
+
+Slot Slot::keep_name_(Slot out) const {
+  out.name_ = name_;
+  return out;
+}
+
+Slot Slot::unname() const {
+  Slot out = *this;
+  out.name_.reset();
+  return out;
 }
 
 detail::SlotImpl& Slot::mut_impl_() {

@@ -235,7 +235,7 @@ public:
       const auto idx = static_cast<std::int64_t>(keys_.size());
       name_to_pos_.emplace(k, idx);
       keys_.push_back(std::move(k));
-      slots_.push_back(std::move(s));
+      slots_.push_back(s.unname());  // the field's name is the registry's; the slot's label stays behind
     }
   }
 

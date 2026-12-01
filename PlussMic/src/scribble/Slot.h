@@ -484,6 +484,14 @@ public:
   std::string to_string() const;
   std::string to_json() const;
 
+  // The name label, as a Shelf and a Stream carry one: information about where the slot came from, which
+  // Registry::fields(name) sets to the field's name and printing shows ("Name: field_0, ptype: Series"). The registry's
+  // field name is what names a field; a slot put into a registry leaves its label behind.
+  bool named() const;
+  std::string name() const;
+  Slot name(std::string value) const;
+  Slot unname() const;
+
 private:
   friend class Registry;
   friend struct detail::SlotKindAccess;
@@ -496,8 +504,13 @@ private:
             const pluss::table::ShelfCastOptions& options) const;
   const detail::SlotImpl& impl_ref_() const;
   detail::SlotImpl& mut_impl_();
+  // A result that picks out some of this slot's cells (head, slice, take, filter, the drop* family) keeps its name
+  // label, as a Shelf's and a Stream's do.
+  Slot keep_name_(Slot out) const;
 
   pluss::msharp::intrusive_ptr<detail::SlotImpl> impl_{nullptr};
+  // The name label (see named()): kept on the handle, so naming a slot never copies its cells.
+  std::optional<std::string> name_{};
 };
 
 class SlotGroupBuilder {

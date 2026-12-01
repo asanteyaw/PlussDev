@@ -181,8 +181,10 @@ const std::vector<std::string>& Registry::fields() const {
   return keys();
 }
 
+// The field's slot, labelled with the field's name, as DataFrame::features(name) labels its column: it prints
+// "Name: field_0, ptype: ...".
 Slot Registry::fields(std::string_view key) const {
-  return slot(key);
+  return slot(key).name(std::string(key));
 }
 
 Registry Registry::fields(std::span<const std::string_view> keys_sel) const {
@@ -744,9 +746,9 @@ Registry& Registry::set_slot_(std::string_view key, const Slot& value) {
     const auto pos = static_cast<std::int64_t>(w.keys_.size());
     w.name_to_pos_.emplace(name, pos);
     w.keys_.push_back(name);
-    w.slots_.push_back(value);
+    w.slots_.push_back(value.unname());  // the field's name is the registry's; the slot's label stays behind
   } else {
-    w.slots_[static_cast<std::size_t>(it->second)] = value;
+    w.slots_[static_cast<std::size_t>(it->second)] = value.unname();
   }
   return *this;
 }
