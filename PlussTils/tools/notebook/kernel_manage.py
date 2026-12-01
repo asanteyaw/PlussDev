@@ -1,18 +1,24 @@
-"""List and remove the PlussII notebook kernels.
+"""List, rename and remove the PlussII notebook kernels.
 
     pluss kernel list
+    pluss kernel rename old new
     pluss kernel remove name
+    pluss kernel clean [--yes]
     pluss kernel purge [--yes]
 
 Several PlussII kernels can be installed side by side, each under its own name (see `pluss kernel install --name`).
-`list` shows each one's name and the path of the download it runs; `remove` unregisters one and deletes the shared
-library it was given, and touches nothing else (not the download, not the notebooks). `purge` removes every PlussII
-kernel the same way, after asking (--yes answers for you).
+`list` shows each one's name and the path of the download it runs, marking a kernel that cannot start; `rename` gives
+a kernel another name without building anything again; `remove` unregisters one and deletes the shared library it was
+given, and touches nothing else (not the download, not the notebooks). `clean` removes what is left behind: kernels whose
+download or library is gone, and library folders no kernel uses. `purge` removes every PlussII kernel. `clean` and
+`purge` list what they would remove and ask first (--yes answers for you).
 """
 import argparse
+import json
 import os
 import shutil
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -37,12 +43,48 @@ def list_kernels():
     return 0
 
 
+def missing_part(spec):
+    """What a kernel needs and no longer has ("" when it has everything): the download it runs, or its shared library."""
+    download = installer.download_of(spec)
+    if not download or not os.path.isdir(os.path.join(download, "include", "pluss")):
+        return "missing"
+    library = (spec.env or {}).get("PLUSS_LIBRARY", "")
+    if library and not os.path.exists(library):
+        return "library missing"
+    return ""
+
+
 def print_kernels(kernels):
-    """Each kernel's name and the path of the download it runs."""
-    rows = [("name", "path")] + [(name, installer.download_of(spec) or "(unknown)") for name, spec in kernels]
+    """Each kernel's name and the path of the download it runs, marked when the kernel cannot start."""
+    rows = [("name", "path")]
+    for name, spec in kernels:
+        path = installer.download_of(spec) or "(unknown)"
+        missing = missing_part(spec)
+        rows.append((name, path + ("   (%s)" % missing if missing else "")))
     width = max(len(row[0]) for row in rows)
     for row in rows:
         print("  %-*s   %s" % (width, row[0], row[1]))
+
+
+def confirm(question, command):
+    """Whether the person at the terminal answers yes to `question`; no one to ask is a no."""
+    if not sys.stdin.isatty():
+        print("Nothing was removed: there is no one to ask. Run  %s --yes  to remove them without asking." % command)
+        return False
+    try:
+        answer = input(question + " This cannot be undone. [y/N] ")
+    except (EOFError, KeyboardInterrupt):  # Ctrl+D or Ctrl+C at the question: a no
+        print()
+        answer = ""
+    if answer.strip().lower() not in ("y", "yes"):
+        print("Nothing was removed.")
+        return False
+    return True
+
+
+def kernels_folder():
+    """The folder that holds one library folder per kernel."""
+    return os.path.dirname(os.path.dirname(installer.kernel_library("pluss")))
 
 
 def remove_kernel(name):
@@ -71,37 +113,124 @@ def purge_kernels(yes):
         return 0
     print("These PlussII kernels will be removed:")
     print_kernels(kernels)
-    if not yes:
-        if not sys.stdin.isatty():
-            print("Not removed: there is no one to ask. Run  pluss kernel purge --yes  to remove them without asking.")
-            return 1
-        try:
-            answer = input("Are you sure you want to remove all %d kernel%s? This cannot be undone. [y/N] "
-                           % (len(kernels), "" if len(kernels) == 1 else "s"))
-        except (EOFError, KeyboardInterrupt):  # Ctrl+D or Ctrl+C at the question: a no
-            print()
-            answer = ""
-        if answer.strip().lower() not in ("y", "yes"):
-            print("Nothing was removed.")
-            return 0
+    plural = "" if len(kernels) == 1 else "s"
+    if not yes and not confirm("Are you sure you want to remove all %d kernel%s?" % (len(kernels), plural),
+                               "pluss kernel purge"):
+        return 0 if sys.stdin.isatty() else 1
     failed = 0
     for name, _ in kernels:
         failed += remove_kernel(name) != 0
     return 1 if failed else 0
 
 
+def clean_kernels(yes):
+    """Remove the kernels that cannot start any more and the library folders no kernel uses."""
+    kernels = installer.pluss_kernels()
+    broken = [(name, spec) for name, spec in kernels if missing_part(spec)]
+    used = {os.path.dirname((spec.env or {}).get("PLUSS_LIBRARY", "")) for _, spec in kernels if not missing_part(spec)}
+    folder = kernels_folder()
+    broken_names = {name for name, _ in broken}
+    left = []
+    if os.path.isdir(folder):
+        for entry in sorted(os.listdir(folder)):
+            path = os.path.join(folder, entry)
+            if os.path.isdir(path) and path not in used and entry not in broken_names:
+                left.append(path)
+    if not broken and not left:
+        print("Nothing to clean: every PlussII kernel can start and every library folder belongs to one.")
+        return 0
+    if broken:
+        print("These kernels cannot start, because what they run is gone:")
+        print_kernels(broken)
+    if left:
+        print("These library folders belong to no kernel:")
+        for path in left:
+            print("  " + path)
+    if not yes and not confirm("Remove them?", "pluss kernel clean"):
+        return 0 if sys.stdin.isatty() else 1
+    failed = 0
+    for name, _ in broken:
+        failed += remove_kernel(name) != 0
+    for path in left:
+        shutil.rmtree(path)
+        print("deleted %s" % path)
+    return 1 if failed else 0
+
+
+def rename_kernel(old, new):
+    """Give a kernel another name: its registration and its library folder move, and nothing is built again."""
+    old, new = old.lower(), new.lower()
+    kernels = dict(installer.pluss_kernels())
+    if old not in kernels:
+        known = ", ".join(sorted(kernels)) or "none"
+        print("No PlussII kernel is called '%s' (installed: %s)." % (old, known))
+        return 1
+    if not installer.NAME_PATTERN.match(new):
+        print("'%s' cannot be a kernel's name: use letters, digits, '.', '_' and '-', starting with a letter or a digit." % new)
+        return 1
+    from jupyter_client.kernelspec import KernelSpecManager
+    manager = KernelSpecManager()
+    if new == old:
+        print("The kernel is already called '%s'." % new)
+        return 0
+    if new in manager.find_kernel_specs():
+        print("A kernel called '%s' is already installed: remove it first, or choose another name." % new)
+        return 1
+    spec_dir = kernels[old].resource_dir
+    with open(os.path.join(spec_dir, "kernel.json")) as handle:
+        spec = json.load(handle)
+    old_folder = os.path.dirname(installer.kernel_library(old))
+    new_folder = os.path.dirname(installer.kernel_library(new))
+    if os.path.exists(new_folder):
+        print("%s is in the way: run  pluss kernel clean  to remove library folders no kernel uses." % new_folder)
+        return 1
+    # The paths in the kernel's settings that point into its own library folder point into the new one.
+    env = spec.get("env") or {}
+    for key, value in env.items():
+        if isinstance(value, str) and (value == old_folder or value.startswith(old_folder + os.sep)):
+            env[key] = new_folder + value[len(old_folder):]
+    spec["display_name"] = new
+    moved = os.path.isdir(old_folder)
+    if moved:
+        shutil.move(old_folder, new_folder)
+    work = tempfile.mkdtemp(prefix="pluss_kernel_")
+    try:
+        staged = os.path.join(work, new)
+        shutil.copytree(spec_dir, staged)
+        with open(os.path.join(staged, "kernel.json"), "w") as handle:
+            json.dump(spec, handle, indent=2)
+        manager.install_kernel_spec(staged, kernel_name=new, user=True)
+    except Exception:
+        if moved:
+            shutil.move(new_folder, old_folder)  # put the library back where the old registration expects it
+        raise
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    manager.remove_kernel_spec(old)
+    print("renamed the kernel '%s' to '%s'" % (old, new))
+    print("A notebook that used '%s' asks for its kernel when it is opened again: pick '%s'." % (old, new))
+    return 0
+
+
 def main():
-    parser = argparse.ArgumentParser(description="List and remove the PlussII notebook kernels.")
+    parser = argparse.ArgumentParser(description="List, rename and remove the PlussII notebook kernels.")
     parser.add_argument("--prefix", default=None, help=argparse.SUPPRESS)  # passed by the pluss command; not needed here
-    parser.add_argument("action", choices=["list", "remove", "purge"])
-    parser.add_argument("name", nargs="?", help="the kernel to remove")
-    parser.add_argument("--yes", action="store_true", help="purge without asking")
+    parser.add_argument("action", choices=["list", "rename", "remove", "clean", "purge"])
+    parser.add_argument("name", nargs="?", help="the kernel to remove or rename")
+    parser.add_argument("new_name", nargs="?", help="rename: the kernel's new name")
+    parser.add_argument("--yes", action="store_true", help="clean or purge without asking")
     args = parser.parse_args()
     need_jupyter()
     if args.action == "list":
         return list_kernels()
     if args.action == "purge":
         return purge_kernels(args.yes)
+    if args.action == "clean":
+        return clean_kernels(args.yes)
+    if args.action == "rename":
+        if not args.name or not args.new_name:
+            parser.error("rename needs the kernel's name and its new name: pluss kernel rename old new")
+        return rename_kernel(args.name, args.new_name)
     if not args.name:
         parser.error("remove needs the kernel's name (see pluss kernel list)")
     return remove_kernel(args.name)

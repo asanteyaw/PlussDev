@@ -271,7 +271,9 @@ void usage() {
             << "  pluss kernel install --name n                      another kernel beside the others, named (and shown as) n\n"
             << "  pluss kernel check [--fix] [notebook ...]          check the kernel and VS Code, and the notebooks named\n"
             << "  pluss kernel list                                  the installed kernels: name and path\n"
+            << "  pluss kernel rename old new                        give a kernel another name\n"
             << "  pluss kernel remove name                           unregister a kernel and delete its library\n"
+            << "  pluss kernel clean [--yes]                         remove kernels whose download is gone, after asking\n"
             << "  pluss kernel purge [--yes]                         remove every PlussII kernel, after asking\n"
             << "  pluss doctor                                       check that this machine can build\n"
             << "  pluss version                                      print the version\n\n"
@@ -739,11 +741,13 @@ int command_kernel(const std::vector<std::string>& args) {
   // sharing the checks, and both stay in the download beside the kernel.
   const std::string what = args.empty() ? "" : args[0];
   if (what != "install" && what != "check" && what != "list" && what != "remove" &&
-      what != "purge") {
+      what != "rename" && what != "clean" && what != "purge") {
     std::cerr << "usage: pluss kernel install [--name name] [--clang-repl path] [--sysroot path] [--yes]\n"
                  "       pluss kernel check [--name name] [--fix] [notebook.ipynb ...]\n"
                  "       pluss kernel list\n"
+                 "       pluss kernel rename old new\n"
                  "       pluss kernel remove name\n"
+                 "       pluss kernel clean [--yes]\n"
                  "       pluss kernel purge [--yes]\n";
     return 2;
   }
@@ -761,7 +765,7 @@ int command_kernel(const std::vector<std::string>& args) {
 #endif
   const char* chosen = std::getenv("PLUSS_PYTHON");
   std::vector<std::string> command{chosen != nullptr && *chosen != '\0' ? chosen : default_python, script.string(), "--prefix", prefix.string()};
-  if (what == "list" || what == "remove" || what == "purge") command.push_back(what);  // kernel_manage.py takes the action itself
+  if (what != "install" && what != "check") command.push_back(what);  // kernel_manage.py takes the action itself
   command.insert(command.end(), args.begin() + 1, args.end());
   const auto outcome = run_program(command, false);
   if (outcome.code == 127 || outcome.code < 0) {

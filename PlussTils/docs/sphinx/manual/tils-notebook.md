@@ -147,11 +147,13 @@ Each kernel has its own shared library, so installing one never replaces another
 
 ```text
 pluss kernel list
-pluss kernel remove transient-mps
+pluss kernel rename transient-mps nightly
+pluss kernel remove nightly
+pluss kernel clean
 pluss kernel purge
 ```
 
-`list` shows each kernel's name and the path of the download it runs. `remove` unregisters a kernel and deletes its shared library. It leaves the download and your notebooks alone. `purge` does the same for every PlussII kernel: it lists them and asks before it removes any (`--yes` removes them without asking). `pluss kernel check --name transient-mps` checks one of them.
+`list` shows each kernel's name and the path of the download it runs. A kernel that cannot start is marked: `(missing)` when its download has been moved or deleted, `(library missing)` when its shared library is gone. `rename` gives a kernel another name without building anything again; a notebook that used the old name asks for its kernel when it is opened again. `remove` unregisters a kernel and deletes its shared library. It leaves the download and your notebooks alone. `clean` removes what is left behind: the kernels marked in `list` and the library folders no kernel uses. `purge` removes every PlussII kernel. `clean` and `purge` list what they would remove and ask first (`--yes` removes without asking). `pluss kernel check --name transient-mps` checks one of them.
 
 ### VS Code: suggestions as you type
 
