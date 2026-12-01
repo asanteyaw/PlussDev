@@ -910,7 +910,7 @@ Stream Catalog::ptypes() const {
 
 Stream Catalog::dtypes() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  return catalog_key_strings(*this, [](const Stream& s) { return s.ptype() + "<" + s.dtype() + ">"; });
+  return catalog_key_strings(*this, [](const Stream& s) { return s.ptype() + "<" + s.to_shelf().dtype() + ">"; });
 }
 
 std::string Catalog::title() const {

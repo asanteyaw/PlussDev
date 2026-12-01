@@ -154,6 +154,7 @@ Policy::Kinds RegistryAccess::kinds(const Registry& registry, const std::optiona
 }
 
 bool RegistryAccess::typed(const Registry& registry) { return registry.streamable(); }
+bool RegistryAccess::typed(const Slot& field) { return field.streamable(); }
 
 pluss::kindle::Catalog RegistryAccess::catalog(const Registry& registry, std::string_view where) {
   registry.ensure_streamable(where);
@@ -172,63 +173,118 @@ Registry RegistryAccess::registry(const pluss::kindle::Catalog& catalog, const R
   out.reserve(static_cast<std::size_t>(catalog.nkeys()));
   for (const auto& key : catalog.keys()) {
     const auto stream = catalog.keys(key);
-    out.push_back({key, Slot::from_shelf(stream.clear_label().to_shelf()), stream.label()});
+    out.push_back({key, slot(stream), stream.label()});
   }
   return make(std::move(out), from);
 }
 
-Registry RegistryAccess::rows(const Registry& registry, const std::optional<Ragged>& passed, const RowOp& op,
-                              std::string_view where) {
+std::string RowView::key(std::string_view field) const {
+  const auto it = reads.find(std::string(field));
+  return it == reads.end() ? std::string(field) : it->second;
+}
+
+RowView RegistryAccess::view(const Registry& registry, std::string_view where, const RowsOptions& options) {
   PLUSS_CHECK(registry.defined(), std::string(where) + ": registry undefined");
-  if (typed(registry)) {
-    auto view = catalog(registry, where);
-    if (passed) view = view.ragged(*passed);
-    return RegistryAccess::registry(op(view, passed), registry);
+  for (const auto& name : options.reads) {
+    PLUSS_CHECK(registry.has(name), std::string(where) + ": unknown field '" + name + "'");
+  }
+  RowView view{pluss::kindle::Catalog{}, options.ragged};
+  if (!options.positions && typed(registry)) {
+    view.catalog = catalog(registry, where);
+    if (options.ragged) view.catalog = view.catalog.ragged(*options.ragged);
+    return view;
   }
 
   // Mixed fields: Catalog sees each field as its own positions. Absent positions come back null (the proxies have
   // no nulls of their own) and the registry turns them into fills itself, since a fill can be of any kind.
-  auto policy = ragged(registry, passed);
-  Ragged proxy_policy = policy.value_or(Ragged::defaults(pluss::mic::Policy::Operation::Rows));
-  const bool fills = proxy_policy.absent == pluss::mic::Policy::Absent::Fill;
-  PLUSS_CHECK(proxy_policy.absent != pluss::mic::Policy::Absent::Interpolate,
+  view.positions = true;
+  view.policy = ragged(registry, options.ragged);
+  Ragged proxy = view.policy.value_or(Ragged::defaults(pluss::mic::Policy::Operation::Rows));
+  PLUSS_CHECK(proxy.absent != pluss::mic::Policy::Absent::Interpolate,
               std::string(where) + ": absent Interpolate reads numbers along a field; this registry has fields of "
                                    "mixed kinds (select the numeric fields, or fill with a value)");
-  if (fills) {
-    proxy_policy.absent = pluss::mic::Policy::Absent::Null;
-    proxy_policy.materialize = pluss::mic::Policy::Materialize::Pad;
-    proxy_policy.fill.reset();
-    proxy_policy.fills.clear();
+  view.fills = proxy.absent == pluss::mic::Policy::Absent::Fill;
+  if (view.fills) {
+    proxy.absent = pluss::mic::Policy::Absent::Null;
+    proxy.materialize = pluss::mic::Policy::Materialize::Pad;
+    proxy.fill.reset();
+    proxy.fills.clear();
   }
-  const auto source = fields(registry);
-  std::vector<std::pair<std::string, pluss::kindle::Stream>> proxies;
-  proxies.reserve(source.size());
-  for (const auto& f : source) {
-    proxies.emplace_back(f.name, pluss::kindle::Stream::from_shelf(position_shelf(f.slot.size()), f.label));
-  }
-  pluss::kindle::Catalog view(std::move(proxies));
-  if (policy) view = view.ragged(proxy_policy);
-  const auto result = op(view, policy ? std::optional<Ragged>(proxy_policy) : std::nullopt);
+  if (view.policy) view.passed = proxy;
 
-  std::unordered_map<std::string, const RegistryField*> by_name;
-  for (const auto& f : source) by_name.emplace(f.name, &f);
+  const auto& impl = registry.impl_ref_();
+  std::vector<std::pair<std::string, pluss::kindle::Stream>> keys;
+  keys.reserve(impl.keys_.size() + options.reads.size());
+  for (std::size_t i = 0; i < impl.keys_.size(); ++i) {
+    keys.emplace_back(impl.keys_[i],
+                      pluss::kindle::Stream::from_shelf(position_shelf(impl.slots_[i].size()), impl.labels_[i]));
+  }
+  // A field the operation reads also enters with its values, under a key no field name can be.
+  const auto kinds_used = kinds(registry, options.kinds);
+  for (const auto& name : options.reads) {
+    const auto at = static_cast<std::size_t>(impl.name_to_pos_.at(name));
+    auto value_key = std::string("\x1F") + name;
+    auto values = stream(impl.slots_[at], kinds_used, std::string(where) + ": field '" + name + "'");
+    if (impl.labels_[at]) values = values.with_label(*impl.labels_[at]);
+    keys.emplace_back(value_key, std::move(values));
+    view.reads.emplace(name, std::move(value_key));
+  }
+  view.catalog = pluss::kindle::Catalog(std::move(keys));
+  if (view.policy) view.catalog = view.catalog.ragged(proxy);
+  return view;
+}
+
+Registry RegistryAccess::rows(const Registry& registry, const RowOp& op, std::string_view where,
+                              const RowsOptions& options) {
+  const auto v = view(registry, where, options);
+  const auto result = op(v);
+  if (!v.positions) return RegistryAccess::registry(result, registry);
+
+  const auto& impl = registry.impl_ref_();
   std::vector<RegistryField> out;
   out.reserve(static_cast<std::size_t>(result.nkeys()));
   for (const auto& key : result.keys()) {
-    const auto it = by_name.find(key);
-    PLUSS_CHECK(it != by_name.end(), std::string(where) + ": the row plan returned an unknown field '" + key + "'");
+    if (!key.empty() && key[0] == '\x1F') continue;  // a read field's values; the field returns by its positions
     const auto stream = result.keys(key);
-    const auto fill = fills ? fill_for(*policy, key) : std::nullopt;
-    out.push_back({key, gather(it->second->slot, stream.clear_label().to_shelf(), fill, where), stream.label()});
+    const auto it = impl.name_to_pos_.find(key);
+    if (it == impl.name_to_pos_.end()) {
+      out.push_back({key, slot(stream), stream.label()});  // a new field the operation made (its values are real)
+      continue;
+    }
+    auto fill = options.fill;
+    if (v.fills) {
+      if (auto f = fill_for(*v.policy, key)) fill = f;
+    }
+    out.push_back({key, gather(impl.slots_[static_cast<std::size_t>(it->second)], stream.clear_label().to_shelf(),
+                               fill, where),
+                   stream.label()});
   }
   return make(std::move(out), registry);
+}
+
+Slot RegistryAccess::slot(const pluss::kindle::Stream& stream) {
+  return Slot::from_shelf(stream.clear_label().to_shelf());
+}
+
+pluss::kindle::Stream RegistryAccess::stream(const Slot& slot, const Policy::Kinds& kinds, std::string_view where) {
+  return pluss::kindle::Stream::from_shelf(read_kind(slot, kinds, where).tabelize());
+}
+
+Slot RegistryAccess::per_field(const Registry& registry, const std::function<std::string(const Slot&)>& text) {
+  PLUSS_CHECK(registry.defined(), "Registry: undefined handle");
+  const auto& impl = registry.impl_ref_();
+  std::vector<std::string> values;
+  values.reserve(impl.slots_.size());
+  for (const auto& s : impl.slots_) values.push_back(text(s));
+  const auto n = static_cast<std::int64_t>(values.size());
+  return Slot::from_shelf(pluss::table::Shelf(pluss::make_note(values, {n})));
 }
 
 Slot::Value RegistryAccess::cell(const pluss::mic::FillValue& fill, const Slot& field, std::string_view where) {
   // Slot's own fill makes the cell, so a fill cell is exactly what fillnull would write.
   const Slot one(Slot::Value{std::monostate{}});
   const auto made = fill.dispatch([&](const auto& v) { return one.fillnull(v); }).at(0);
-  if (!fill.is_number() || field.kind() != SlotKind::Series || !field.streamable()) return made;
+  if (!fill.is_number() || field.kind() != SlotKind::Series || !typed(field)) return made;
   const auto dtype = field.tabelize().as_series().scalar_type();
   (void)where;
   return std::get<pluss::Series>(made).to(dtype);

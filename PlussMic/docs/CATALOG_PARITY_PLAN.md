@@ -481,3 +481,33 @@ Agreed with the user: (b), and no default pads.
 - Fixed: tabelize's fills (Scalar, ForwardFill, BackwardFill) also overwrote
   nulls that were in the data; padding now writes only absent positions
   (one helper, `fill_absent`, for tabelize, the row engine and grouping).
+
+### Plotting audit (2026-12-01, missed by F1-F12)
+
+- **Stream `plot()`** delegates every method straight to Shelf's plot accessor
+  (as the blueprint asks; no round trip). Gap: Stream lacks nine Shelf plot
+  methods: `act area bootstrap box brief lag pie step violin`.
+- **Catalog `plot()`**: per-key plots (`hist`, `density`, a key against its
+  own entries) need no alignment and draw each key's own entries, nothing
+  padded. Gap: `area_stacked`, `bar_stacked` (DataFrame has them).
+- **Catalog x/y pairing** (`line step area bar` with an x key, `scatter`,
+  `scatter_matrix`, `corr_heatmap`, and `plot3d` `scatter line hist`) has
+  its own alignment vocabularies: `XYAlignOptions` (Strict / Inner /
+  PadScalar, Auto / Label / Pos), `CatalogPairAlignOptions` (PairwiseInner /
+  GlobalInner) and the 3D `XYAlignMode` + `pad_scalar`, each paired by its
+  own hand-written host loops. Defaults do not pad (2D Strict, pairs and 3D
+  Inner), so the no-padding rule holds, but:
+  - the carried policy (`ct.ragged(p)`) is ignored and none of these accept
+    `RaggedPolicy` (a second policy system, which the blueprint forbids);
+  - no Tail alignment, no anchor domain, padding only with one number (no
+    FillValue per key, ForwardFill, BackwardFill, Interpolate), no loss rule;
+  - the pairing loops repeat the row engine instead of using it.
+  `plot3d` `surface`/`wireframe` use an explicit `tabelize` (complete
+  triples), which is fine.
+- Proposed fix: pair keys through the policy-aware row engine
+  (`catalog_row_frame`) resolved as everywhere else (passed > carried >
+  defaults); map the existing plot options onto `RaggedPolicy` (Strict →
+  Exact, Inner → Shortest, PadScalar → absent Fill with that number; Label/Pos
+  → alignment) and add an optional `ragged` field to the Catalog plot options;
+  delete the hand-written pairing loops. Add the missing Stream and Catalog
+  plot methods by delegation.

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -48,11 +49,12 @@ Stream labelled(std::vector<double> values, std::vector<std::string> labels) {
 }
 
 std::vector<std::string> labels_of(const Registry& rg, const std::string& field) {
-  const auto stream = rg.kindelize().keys(field);
-  expect(stream.has_label(), "field '" + field + "' should carry state labels");
-  const auto note = stream.label()->as_note();
+  // A one-field registry's state labels are that field's labels.
+  const auto one = rg.fields(std::vector<std::string>{field});
+  expect(one.labels().has(), "field '" + field + "' should carry state labels");
+  const auto values = one.labels().values();
   std::vector<std::string> out;
-  for (std::int64_t i = 0; i < note.numel(); ++i) out.emplace_back(note.at(i));
+  for (std::int64_t i = 0; i < values.size(); ++i) out.emplace_back(std::get<pluss::Note>(values.at(i)).at(0));
   return out;
 }
 
@@ -171,6 +173,83 @@ void test_router_rows() {
   expect_pluss_error([&] { (void)unl.ragged(interp).tail(1); }, "Interpolate on a registry with mixed fields raises");
 }
 
+std::vector<std::string> texts(const Slot& slot) {
+  std::vector<std::string> out;
+  for (std::int64_t i = 0; i < slot.size(); ++i) out.push_back(is_null(slot, i) ? std::string("<null>") : text_at(slot, i));
+  return out;
+}
+
+// R1: metadata and the state labels.
+void test_metadata_and_labels() {
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"a", labelled({1, 2, 3}, {"x", "y", "z"})},
+      {"b", labelled({20, 30}, {"y", "z"})},
+  });
+  const auto rg = ct.scribbelize();
+  expect(rg.height() == ct.height() && rg.width() == ct.width() && rg.length() == ct.length(),
+         "height, width and length match Catalog");
+  expect(rg.title("t").title() == "t" && rg.title().empty(), "title is kept by copies, not shared");
+
+  // ptypes follow Slot: a null is part of a field's kinds.
+  Registry kinds({{"n", Slot({num(1), num(2)})}, {"nn", Slot({num(1), std::monostate{}})}, {"m", Slot({num(1), txt("a")})}});
+  const auto pt = texts(kinds.ptypes());
+  expect(pt[0] == kinds.fields("n").ptype() && pt[1] == kinds.fields("nn").ptype() && pt[2] == kinds.fields("m").ptype(),
+         "ptypes is each field's Slot ptype");
+  expect(pt[1] != pt[0], "a field with a null reports its null in the ptype");
+  const auto dt = texts(kinds.dtypes());
+  expect(dt[0] == pt[0] + "<float64>" && dt[2] == pt[2] + "<mixed>", "dtypes is ptype<dtype>");
+
+  // count_kinds: one state per field, labelled by the field name; mixed fields count too.
+  const Registry nonfinite({{"a", Slot({num(1), num(std::numeric_limits<double>::quiet_NaN()), std::monostate{}})},
+                            {"m", Slot({txt("x"), num(std::numeric_limits<double>::infinity())})}});
+  const auto counts = nonfinite.count_kinds();
+  expect(labels_of(counts, "null") == std::vector<std::string>({"a", "m"}), "count_kinds states are the fields");
+  expect(numbers(counts.fields("null")) == std::vector<double>({1, 0}) &&
+             numbers(counts.fields("nan")) == std::vector<double>({1, 0}) &&
+             numbers(counts.fields("posinf")) == std::vector<double>({0, 1}) &&
+             numbers(counts.fields("total")) == std::vector<double>({3, 2}),
+         "count_kinds counts each field's cells");
+  expect(rg.scribbelize().fields() == rg.fields(), "scribbelize is the identity");
+
+  // labels(): queries match Catalog's.
+  expect(rg.labels().has() && !Registry({{"p", Slot({num(1)})}}).labels().has(), "labels().has");
+  expect(texts(rg.labels().values()).size() == static_cast<std::size_t>(ct.labels().values().size()),
+         "labels().values matches Catalog");
+  expect(rg.labels().monotonic() == ct.labels().monotonic(), "labels().monotonic matches Catalog");
+
+  // Edits: sort moves each field's own cells; a mixed registry gives the same rows.
+  auto mixed = rg;
+  mixed.set_("b", Slot({txt("twenty"), num(30)}));
+  const auto sorted_typed = rg.labels().sort(false);
+  const auto sorted_mixed = mixed.labels().sort(false);
+  expect(numbers(sorted_typed.fields("a")) == ct.labels().sort(false).keys("a").as_series().items<double>(),
+         "labels().sort matches Catalog");
+  expect(labels_of(sorted_mixed, "b") == labels_of(sorted_typed, "b") && text_at(sorted_mixed.fields("b"), 1) == "twenty",
+         "a mixed field moves with its labels");
+
+  // set(field): a field's values become the labels (Catalog's rule), on typed and mixed registries alike.
+  const Registry by_id({{"id", Slot({txt("p"), txt("q")})}, {"v", Slot({num(1), txt("one")})}});
+  const auto keyed = by_id.labels().set("id");
+  expect(!keyed.has("id") && labels_of(keyed, "v") == std::vector<std::string>({"p", "q"}),
+         "labels().set(field) labels the states and drops the field");
+  expect(by_id.labels().set("id", false).has("id"), "labels().set(field, false) keeps the field");
+
+  // reset(name): the labels become a field.
+  const auto reset = mixed.labels().reset("state");
+  expect(reset.has("state") && !reset.labels().has(), "labels().reset(name) makes the labels a field");
+
+  // align with a fill of any kind: a new label is a new state holding the fill in every field.
+  const auto aligned = mixed.labels().align(Slot({txt("z"), txt("w")}), pluss::mic::FillValue("none"));
+  expect(labels_of(aligned, "a") == std::vector<std::string>({"z", "w"}) && text_at(aligned.fields("a"), 1) == "none",
+         "labels().align(labels, fill) adds the new state with the fill");
+  const auto aligned_plain = rg.labels().align(Slot({txt("z"), txt("w")}));
+  expect(numbers(aligned_plain.fields("a")) == std::vector<double>({3}), "align without a fill keeps only known labels");
+
+  // A mixed label source needs a kinds policy.
+  const Registry mixed_id({{"id", Slot({txt("p"), num(2)})}, {"v", Slot({num(1), num(2)})}});
+  expect_pluss_error([&] { (void)mixed_id.labels().set("id"); }, "a mixed label field raises under Strict");
+}
+
 }  // namespace
 
 int main() {
@@ -178,6 +257,7 @@ int main() {
   try {
     test_bookkeeping();
     test_router_rows();
+    test_metadata_and_labels();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

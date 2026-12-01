@@ -125,6 +125,13 @@ built once and used by every later pass.
   (`rg.kinds(scribble::Policy::by_kind)`), so a whole pipeline on a mixed
   Registry need not repeat it per call. Per-call overloads take it as the
   last argument, as Slot's do.
+- **DR5 (user, 2026-12-01).** Registry has no `plot`/`plot3d`: plots need
+  one-kind columns, so a user plots `rg.kindelize()` (Catalog plotting, which
+  handles ragged fields). Recorded as a nature difference.
+- **DR6 (proposed).** A Registry result over fields (`ptypes`, `dtypes`, and
+  the R3 per-field reductions) is a Slot in `fields()` order: a Slot has no
+  label axis (a recorded Slot structural difference), so it cannot carry the
+  field names the way Catalog's Stream carries key labels.
 - **DR4 (proposed).** Row identity when only some fields are labelled: as
   Catalog (labels only when every field has them; otherwise positions).
 
@@ -172,3 +179,34 @@ All bookkeeping lives in `detail::RegistryAccess` (`scribble/RegistryAccess.h`,
   `kindelize` 0.009 ms, there and back 0.03 ms; `head(10)` rectangular
   0.10 ms (Catalog 0.05), ragged 1.6 ms, with one mixed field 3.0 ms
   (proxies + Catalog's row engine + gather).
+
+| R1 | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes | see R1 notes |
+
+### R1 notes (2026-12-01)
+
+In `ops/registry/RegistryMetadata.inc`, all through the bookkeeping layer.
+
+- `height width length` (Catalog's size words), `title`/`title_` (kept by
+  copies), `info`, `info_string`, `scribbelize` (identity).
+- `ptypes`: each field's Slot ptype (a null is one of a scribble field's
+  kinds, so one kind with nulls is "Mixed", user's ruling). `dtypes`:
+  `ptype<dtype>` with the dtype the non-null cells share, else `mixed`. Both
+  are Slots in `fields()` order (DR6).
+- `count_kinds`: a Registry, one state per field labelled by name; Slot's
+  counters, so mixed fields count too. The report frame is built in one place
+  for all three stacks (`table::detail::kind_counts_frame` gained a counts
+  overload).
+- `labels()`: Catalog's label surface. Queries run Catalog's accessor on the
+  router's view and return Slots; edits run as row operations (typed: on the
+  Catalog view; mixed: on positions), so `sort`, `align`, `set`, `reset` move
+  whole mixed cells. `set(field)` reads the field's real values (a mixed label
+  field needs a kinds policy: Strict raises); `align(labels, fill)` takes any
+  kind of fill (made on positions, filled by the registry).
+- Router additions (used here, reused later): `view` (what an operation runs
+  on) and `rows` (runs it, brings it back); read fields' real values; a key
+  the operation creates comes back as a new field; `RowsOptions` (ragged,
+  reads, kinds, fill, positions); `slot`, `stream`, `per_field`, `typed(Slot)`.
+- Found and fixed: `Catalog::dtypes` wrote `Series<Series[float64]>` (Stream's
+  dtype already names the kind); it now writes what DataFrame writes, and the
+  test checks equality with DataFrame instead of a prefix.
+- Tests: `test_metadata_and_labels`.

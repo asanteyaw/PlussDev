@@ -148,7 +148,8 @@ void Registry::show(std::ostream& os) const {
   }
   const auto& names = field_names();
   pluss::table::display::SummaryView view;
-  view.title = pluss::tils::OutputEngine::format("scribble::Registry  fields={}", nfields());
+  view.title = title().empty() ? pluss::tils::OutputEngine::format("scribble::Registry  fields={}", nfields())
+                               : pluss::tils::OutputEngine::format("scribble::Registry  {}  fields={}", title(), nfields());
   view.notes.push_back(minstate() == maxstate() ? pluss::tils::OutputEngine::format("states={}", nstate())
                                                   : pluss::tils::OutputEngine::format("states={} to {}", minstate(), maxstate()));
   view.columns = {"field", "ptype", "states", "preview"};
@@ -184,6 +185,7 @@ detail::RegistryImpl& Registry::mut_impl_() {
     fresh->labels_ = impl_ref_().labels_;
     fresh->ragged_ = impl_ref_().ragged_;
     fresh->kinds_ = impl_ref_().kinds_;
+    fresh->title_ = impl_ref_().title_;
     impl_ = std::move(fresh);
   }
   return *impl_;

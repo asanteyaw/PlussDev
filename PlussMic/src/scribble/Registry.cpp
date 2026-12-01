@@ -249,12 +249,14 @@ public:
   // The policies the registry carries (rg.ragged(p), rg.kinds(k)); every result carries them on.
   std::optional<pluss::mic::Policy::Ragged> ragged_{};
   std::optional<Policy::Kinds> kinds_{};
+  std::string title_{};
 };
 } // namespace detail
 
 
 #include "scribble/ops/registry/RegistryRouter.inc"
 #include "scribble/ops/registry/RegistryLifecycleAndOps.inc"
+#include "scribble/ops/registry/RegistryMetadata.inc"
 #include "scribble/ops/registry/RegistryAccessors.inc"
 #include "scribble/ops/registry/RegistryInteropAndRender.inc"
 

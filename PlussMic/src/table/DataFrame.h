@@ -281,6 +281,12 @@ class DataFrame;
 namespace detail {
 // The count_kinds report for columns that need not have the same length (Catalog delegates here): one row per name.
 DataFrame kind_counts_frame(const std::vector<std::string>& names, const std::vector<Shelf>& columns);
+// The same frame from counts already taken (null, nan, posinf, neginf, total per column), for columns that are not
+// Shelves (a Registry's mixed fields).
+struct KindCounts {
+  std::int64_t null{0}, nan{0}, posinf{0}, neginf{0}, total{0};
+};
+DataFrame kind_counts_frame(const std::vector<std::string>& names, const std::vector<KindCounts>& counts);
 }  // namespace detail
 
 class DataFrame {

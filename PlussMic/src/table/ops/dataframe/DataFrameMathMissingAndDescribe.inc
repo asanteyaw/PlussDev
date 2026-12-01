@@ -2061,20 +2061,22 @@ DataFrame DataFrame::count_kinds() const {
 }
 
 DataFrame detail::kind_counts_frame(const std::vector<std::string>& names, const std::vector<Shelf>& columns) {
-  PLUSS_CHECK(names.size() == columns.size(), "count_kinds: one name per column is required");
+  std::vector<KindCounts> counts;
+  counts.reserve(columns.size());
+  for (const auto& col : columns) counts.push_back({col.nnull(), col.nnan(), col.nposinf(), col.nneginf(), col.size()});
+  return kind_counts_frame(names, counts);
+}
+
+DataFrame detail::kind_counts_frame(const std::vector<std::string>& names, const std::vector<KindCounts>& counts) {
+  PLUSS_CHECK(names.size() == counts.size(), "count_kinds: one name per column is required");
   std::vector<std::int64_t> n_null, n_nan, n_posinf, n_neginf, n_finite, n_total;
-  for (const auto& col : columns) {
-    const auto total = col.size();
-    const auto nulls = col.nnull();
-    const auto nans = col.nnan();
-    const auto pos = col.nposinf();
-    const auto neg = col.nneginf();
-    n_null.push_back(nulls);
-    n_nan.push_back(nans);
-    n_posinf.push_back(pos);
-    n_neginf.push_back(neg);
-    n_finite.push_back(total - nulls - nans - pos - neg);
-    n_total.push_back(total);
+  for (const auto& c : counts) {
+    n_null.push_back(c.null);
+    n_nan.push_back(c.nan);
+    n_posinf.push_back(c.posinf);
+    n_neginf.push_back(c.neginf);
+    n_finite.push_back(c.total - c.null - c.nan - c.posinf - c.neginf);
+    n_total.push_back(c.total);
   }
   std::vector<std::pair<std::string, Shelf>> cols;
   cols.emplace_back("null", Shelf(pluss::make_series(n_null)));

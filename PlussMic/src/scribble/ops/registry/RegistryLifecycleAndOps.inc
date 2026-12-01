@@ -319,21 +319,15 @@ void Registry::ensure_streamable(std::string_view where) const {
 }
 
 Registry Registry::head(std::int64_t n) const {
-  return detail::RegistryAccess::rows(*this, std::nullopt,
-                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.head(n); },
-                                      "Registry::head");
+  return detail::RegistryAccess::rows(*this, [&](const detail::RowView& v) { return v.catalog.head(n); }, "Registry::head");
 }
 
 Registry Registry::tail(std::int64_t n) const {
-  return detail::RegistryAccess::rows(*this, std::nullopt,
-                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.tail(n); },
-                                      "Registry::tail");
+  return detail::RegistryAccess::rows(*this, [&](const detail::RowView& v) { return v.catalog.tail(n); }, "Registry::tail");
 }
 
 Registry Registry::slice(std::int64_t start, std::int64_t stop) const {
-  return detail::RegistryAccess::rows(*this, std::nullopt,
-                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.slice(start, stop); },
-                                      "Registry::slice");
+  return detail::RegistryAccess::rows(*this, [&](const detail::RowView& v) { return v.catalog.slice(start, stop); }, "Registry::slice");
 }
 
 Registry Registry::sloc(std::int64_t state) const {
@@ -345,9 +339,7 @@ Registry Registry::sloc(std::int64_t start, std::int64_t stop) const {
 }
 
 Registry Registry::take(std::span<const std::int64_t> indices) const {
-  return detail::RegistryAccess::rows(*this, std::nullopt,
-                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.take(indices); },
-                                      "Registry::take");
+  return detail::RegistryAccess::rows(*this, [&](const detail::RowView& v) { return v.catalog.take(indices); }, "Registry::take");
 }
 
 Registry Registry::take(const std::vector<std::int64_t>& indices) const {
@@ -355,9 +347,7 @@ Registry Registry::take(const std::vector<std::int64_t>& indices) const {
 }
 
 Registry Registry::sample(std::int64_t n, std::optional<std::uint64_t> random_state) const {
-  return detail::RegistryAccess::rows(*this, std::nullopt,
-                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.sample(n, random_state); },
-                                      "Registry::sample");
+  return detail::RegistryAccess::rows(*this, [&](const detail::RowView& v) { return v.catalog.sample(n, random_state); }, "Registry::sample");
 }
 
 Registry Registry::drop(std::span<const std::string_view> keys_drop) const {

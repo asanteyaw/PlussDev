@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "common/FillValue.h"
@@ -26,10 +27,37 @@ struct RegistryField {
   std::optional<pluss::table::Shelf> label{};
 };
 
+// Defined with Slot's kind rules (SlotKindPolicy.inc): `base` read as one kind, positions unchanged.
+Slot read_kind(const Slot& base, const Policy::Kinds& kinds, std::string_view where);
+
+// The choices a row operation passes to the router.
+struct RowsOptions {
+  std::optional<pluss::mic::Policy::Ragged> ragged{};  // passed to the call (else carried, else defaults)
+  std::vector<std::string> reads{};                     // fields whose values the operation reads
+  std::optional<Policy::Kinds> kinds{};                 // passed to the call, for reading mixed fields
+  std::optional<pluss::mic::FillValue> fill{};          // a call's own fill for new rows (labels().align)
+  bool positions{false};                                // run on positions even when every field is typed
+};
+
+// What a row operation sees: the Catalog to run on and the key holding each read field's values. `positions` is
+// true when field keys hold each field's positions (a registry with mixed fields): an operation that fills new rows
+// then fills with kAbsent, and the router puts the real fill in.
+struct RowView {
+  static constexpr double kAbsent = -1.0;
+  pluss::kindle::Catalog catalog;
+  std::optional<pluss::mic::Policy::Ragged> passed;
+  bool positions{false};
+  std::unordered_map<std::string, std::string> reads{};
+  bool fills{false};  // the router applies the ragged policy's fills itself
+  std::optional<pluss::mic::Policy::Ragged> policy{};
+  // The key of `field`'s values in `catalog`.
+  std::string key(std::string_view field) const;
+};
+
 struct RegistryAccess {
   using Ragged = pluss::mic::Policy::Ragged;
   using FieldFn = std::function<std::optional<RegistryField>(RegistryField)>;
-  using RowOp = std::function<pluss::kindle::Catalog(const pluss::kindle::Catalog&, const std::optional<Ragged>&)>;
+  using RowOp = std::function<pluss::kindle::Catalog(const RowView&)>;
 
   // -- building and reading ------------------------------------------------------------------------------------
   // A Registry of these fields carrying `from`'s policies (pass an undefined Registry to carry none).
@@ -64,15 +92,29 @@ struct RegistryAccess {
   // -- delegation ------------------------------------------------------------------------------------------------
   // True when every field holds one kind (plus nulls), so the whole Registry is a Catalog.
   static bool typed(const Registry& registry);
+  // True when the field holds one kind (plus nulls): it is a Stream.
+  static bool typed(const Slot& field);
   // The Catalog view (typed registries): payloads shared, labels and the ragged policy carried.
   static pluss::kindle::Catalog catalog(const Registry& registry, std::string_view where);
   // Back from Catalog: payloads shared, labels kept, `from`'s policies carried.
   static Registry registry(const pluss::kindle::Catalog& catalog, const Registry& from);
-  // A row-coherent operation (selection, order, grouping, reshape): typed registries run `op` on the Catalog view;
-  // a registry with mixed fields runs it on position proxies (each field's own positions and labels) and gathers
-  // each field's cells from the positions that come back. Catalog's row engine and policy apply unchanged.
-  static Registry rows(const Registry& registry, const std::optional<Ragged>& passed, const RowOp& op,
-                       std::string_view where);
+  // A row-coherent operation (selection, order, grouping, reshape, label edits) in two steps. `view` is what the
+  // operation runs on: the Catalog view for a typed registry; for a registry with mixed fields, each field as its
+  // own positions and labels (plus the values of the fields it reads, kinds resolved by read_kind). `rows` runs
+  // `op` on it and brings the result back: a field key's positions gather the field's cells; a key that is not a
+  // field (a label made a field) becomes a new field; read-value keys are dropped. Catalog's row engine and
+  // policies therefore apply unchanged.
+  static RowView view(const Registry& registry, std::string_view where, const RowsOptions& options = {});
+  static Registry rows(const Registry& registry, const RowOp& op, std::string_view where,
+                       const RowsOptions& options = {});
+
+  // -- conversions ----------------------------------------------------------------------------------------------
+  // A Catalog result's stream as a Slot (labels left with the caller).
+  static Slot slot(const pluss::kindle::Stream& stream);
+  // A one-kind Slot as a Stream (labels, label sources): a mixed one is read with the kinds policy.
+  static pluss::kindle::Stream stream(const Slot& slot, const Policy::Kinds& kinds, std::string_view where);
+  // One text per field, in fields() order (ptypes, dtypes).
+  static Slot per_field(const Registry& registry, const std::function<std::string(const Slot&)>& text);
 
   // -- cells -----------------------------------------------------------------------------------------------------
   // The cell `fill` makes in `field` (a number takes the field's dtype when the field is one numeric dtype).

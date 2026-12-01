@@ -41,6 +41,7 @@ struct RegistryAccess;
 }
 
 class RegistryFieldAxisAccessor;
+class RegistryLabelAccessor;
 class RegistryCastAccessor;
 class RegistryNoteAccessor;
 class RegistryTimelineAccessor;
@@ -85,6 +86,27 @@ public:
   std::int64_t size() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
   bool empty() const;
+  // DataFrame's size words: height is the longest field's state count (as shape()), width the number of fields,
+  // length the number of cells the fields hold (nothing padded).
+  std::int64_t height() const;
+  std::int64_t width() const;
+  std::int64_t length() const;
+  // One text per field, in fields() order: the field's kind ("Mixed" when its cells differ in kind), and the kind
+  // with its dtype ("Series<float64>").
+  Slot ptypes() const;
+  Slot dtypes() const;
+  // Display title, kept by copies; empty when unset.
+  std::string title() const;
+  Registry title(std::string title) const;
+  Registry& title_(std::string title);
+  void info() const;
+  std::string info_string() const;
+  // One state per field (labelled by the field name) counting its null, NaN, +inf, -inf, finite and total cells.
+  Registry count_kinds() const;
+  // The state labels: DataFrame's case-label accessor for a Registry (each field carries its own labels).
+  RegistryLabelAccessor labels() const;
+  // The identity bridge (as Catalog::kindelize on a Catalog).
+  Registry scribbelize() const;
   const std::vector<std::string>& fields() const;
   Slot fields(std::string_view key) const;
   Registry fields(std::span<const std::string_view> keys) const;
@@ -292,6 +314,55 @@ public:
   Registry mixed() const;
   Registry nulls() const;
   Registry empty() const;
+
+private:
+  Registry base_{};
+};
+
+// The state labels. Queries return a Slot; edits that keep states in place relabel each field's own states, edits
+// that move states (sort, align) move each field's own cells, and a shorter field stays short (rows as Catalog's).
+class RegistryLabelAccessor {
+public:
+  explicit RegistryLabelAccessor(Registry base);
+
+  Slot values() const;
+  bool has() const;
+  bool monotonic(bool ascending = true, bool strict = false, bool nulls_last = true) const;
+
+  Registry set(const Slot& labels) const;
+  Registry set(const pluss::Note& labels) const;
+  Registry set(std::string_view field, bool drop_field = true) const;
+  Registry set(pluss::msharp::RangeView::Of<std::string_view> fields, bool drop_fields = true,
+               std::string_view separator = "\x1F") const;
+  Registry reset(std::string state_field = {}) const;
+  Registry sort(bool ascending = true, bool nulls_last = true) const;
+  Registry align(const Slot& new_labels) const;
+  // A label the registry does not have becomes a state holding `fill` in every field (any kind of value).
+  Registry align(const Slot& new_labels, const pluss::mic::FillValue& fill) const;
+
+  Slot codes() const;
+  Slot unite(const Slot& other) const;
+  Slot intersect(const Slot& other) const;
+  Slot diff(const Slot& other) const;
+  Slot symdiff(const Slot& other) const;
+  Slot find(const Slot& targets) const;
+  Slot pos(double value) const;
+  Slot pos(std::string_view value) const;
+  Slot pos(const char* value) const { return pos(std::string_view{value != nullptr ? value : ""}); }
+  Slot slice(std::string_view start, std::string_view stop) const;
+  Slot slice(std::int64_t start, std::int64_t stop) const;
+  Slot take(pluss::msharp::RangeView::Int indices) const;
+  Slot duplicated(bool keep_first = true, bool keep_last = false) const;
+  Slot repeated() const;
+  Slot distinct(bool dropnull = true) const;
+  Slot freq(std::int64_t top_n = 0, bool dropnull = true) const;
+  Slot has(double value) const;
+  Slot has(std::string_view value) const;
+  Slot has(const char* value) const { return has(std::string_view{value != nullptr ? value : ""}); }
+  Slot has(const Slot& values) const;
+  Slot fillnull(const pluss::mic::FillValue& value) const;
+  Slot isnull() const;
+  Slot notnull() const;
 
 private:
   Registry base_{};

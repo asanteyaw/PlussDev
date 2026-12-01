@@ -2885,7 +2885,8 @@ void test_catalog_metadata() {
   expect(pt.size() == 2 && pt.value().as_note().at(0) == std::string("Series") &&
              std::string(pt.value().as_note().at(1)) == "Note",
          "ptypes: one entry per key, in key order");
-  expect(std::string(dt.as_note().at(0)).rfind("Series<", 0) == 0, "dtypes: payload type with element type");
+  expect(std::string(dt.as_note().at(0)) == ct.tabelize().dtypes().at("x"),
+         "dtypes: payload type with element type, as DataFrame writes it");
   expect(std::string(pt.label()->as_note().at(1)) == "name", "ptypes are labelled by key");
 
   expect(ct.title().empty(), "title is empty until set");

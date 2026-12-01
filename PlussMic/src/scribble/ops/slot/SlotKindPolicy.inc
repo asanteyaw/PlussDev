@@ -883,3 +883,23 @@ Slot Slot::mode(bool drop_nulls, const Policy::Kinds& kinds) const {
   }
   return out ? *out : Slot(std::vector<Slot::Value>{});
 }
+
+namespace detail {
+
+// A field read as one kind (a sort key, a group key, labels): a one-kind Slot as is; a mixed one under Only gives
+// the chosen kind's cells in place and null elsewhere (positions never move, so rows stay lined up).
+Slot read_kind(const Slot& base, const Policy::Kinds& kinds, std::string_view where) {
+  PLUSS_CHECK(base.defined(), std::string(where) + ": slot undefined");
+  if (slot_single_kind(base.kind())) return base;
+  PLUSS_CHECK(kinds.mixed == Policy::Mixed::Only,
+              std::string(where) + ": the field holds cells of more than one kind; choose one with a kinds policy "
+                                   "(for example Policy::series_only)");
+  kinds.validate(where);
+  PLUSS_CHECK(kinds.others == Policy::Others::Natural || kinds.others == Policy::Others::Null,
+              std::string(where) + ": reading a field keeps every position, so the other cells become null "
+                                   "(Policy::Others Natural or Null)");
+  const auto kp = slot_kind_part(base, kinds.kind);
+  return slot_write(base, kp.positions, kp.part, false);
+}
+
+}  // namespace detail
