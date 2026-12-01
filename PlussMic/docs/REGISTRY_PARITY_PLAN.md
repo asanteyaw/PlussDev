@@ -213,3 +213,41 @@ In `ops/registry/RegistryMetadata.inc`, all through the bookkeeping layer.
   dtype already names the kind); it now writes what DataFrame writes, and the
   test checks equality with DataFrame instead of a prefix.
 - Tests: `test_metadata_and_labels`.
+
+| R2 | yes | yes | yes | yes | yes | n/a | n/a | yes | yes | yes | yes | yes | see R2 notes |
+
+### R2 notes (2026-12-01)
+
+Per-field elementwise operations, in `ops/registry/RegistryElementwise.inc`. One helper, `RegistryAccess::fieldwise`,
+runs every one of them: the typed fields go through Catalog in a single call (so Catalog stays the one definition of
+each operation), a field of mixed kinds through its Slot method under the resolved kinds policy.
+
+- **Surface (46 operations, the plain form of each, and a form taking `Policy::Kinds` where the operation reads
+  kinds):** `add sub mul div truediv floordiv mod pow` and their `r` forms, `round`, `abs log exp clip`, `eq ne lt
+  le gt ge` (number or text; `lt`/`gt` take `strict`), `cumsum cumprod cummin cummax`, `scan`, `rank`, `shift`,
+  `ffill bfill`, `interp` and `replace` (three forms) taking the fields they apply to, `fillnull_`. The table is
+  `tools/gen_registry_fieldwise.py`; the declarations in `registry.h` and the implementations are generated from it.
+- **Contracts (C5).** Domain: each field keeps its states, labels and length; nothing is aligned or padded, and the
+  ragged policy is not consulted (no field is lined up with another). Participation: nulls follow Shelf's rule for the
+  operation, NaN and infinity are values; an absent state does not exist inside a field. Kinds: arithmetic gives
+  Series, comparisons Bool, as Catalog; Note, Timeline and Duration fields pass through numeric operations; a field
+  that mixes kinds raises under Strict, naming the field, or works on the chosen kind's cells under `series_only`
+  (other cells per Slot's Others rule: kept in place for value transforms, null for measurements). Shape: a Registry
+  with the same fields in the same order. Errors: `pluss::Error`.
+- **Family rules (C9).** Unary and scalar: positions preserved, null propagates, labels stay. Scans and cumulative:
+  `skip_nulls` as Shelf (the accumulator continues past a null). Shift: values move, labels stay, vacated states are
+  null, the field keeps its length (Catalog's rule, whole cells for a mixed field). Missing-data edits: `fillnull`
+  never grows a domain, `interp`/`ffill`/`bfill` work by position (no label distance), as Catalog; a number fill
+  leaves non-number fields alone, and on a mixed field it fills every missing cell. Equality needs no policy.
+  Registry-with-Registry arithmetic (alignment) is R4.
+- **Slot gaps closed on the way:** numeric `Slot::replace` (three forms, plain and with a kinds policy) and
+  `Slot::interp(limit, kinds)`; before, Slot had no numeric `replace`. `Registry::abs/clip/log/exp` used to leave a
+  mixed field unchanged without saying so; they now follow the same rule as the rest. `Registry::fillnull` now
+  follows Catalog (a number no longer raises on a Note field).
+- **Measured (100,000 states x 10 fields, best of seven):** `add(1.0)` Catalog 1.75 ms, Registry 1.72 ms;
+  `cumsum` 6.7 and 7.1 ms; adding one mixed field of 100,000 cells (`series_only`) costs about 0.3 ms more.
+- **Tests:** `test_fieldwise_operations` checks 28 operations against Catalog by stream fingerprint on a ragged
+  registry with nulls, a NaN, labels and a Note field, then the mixed-field rules (raise naming the field,
+  `series_only`, carried and per-call policies agree, whole-cell operations need none), field selection for
+  `interp`/`replace`, `fillnull` on mixed and Note fields, and in-place `fillnull_`.
+

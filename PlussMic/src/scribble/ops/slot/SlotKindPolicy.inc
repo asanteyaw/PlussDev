@@ -443,6 +443,10 @@ PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, log, (const Policy::Kinds& kinds),
 PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, exp, (const Policy::Kinds& kinds), ())
 PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, round, (std::int64_t decimals, const Policy::Kinds& kinds),
                        (decimals))
+PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, interp, (std::int64_t limit, const Policy::Kinds& kinds), (limit))
+PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, replace, (double from, double to, const Policy::Kinds& kinds), (from, to))
+PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, replace, (double from, pluss::null_t to, const Policy::Kinds& kinds), (from, to))
+PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, replace, (pluss::null_t from, double to, const Policy::Kinds& kinds), (from, to))
 PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, cumsum, (bool skip_nulls, const Policy::Kinds& kinds),
                        (skip_nulls))
 PLUSS_SLOT_KINDS_UNARY(SlotFamily::Transform, cumprod, (bool skip_nulls, const Policy::Kinds& kinds),

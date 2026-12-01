@@ -281,6 +281,10 @@ public:
   Slot arrange(bool ascending = true, bool nulls_last = true) const;
   Slot sort(bool ascending = true, bool nulls_last = true) const;
   Slot interp(std::int64_t limit = -1) const;
+  // Value replacement in a numeric slot, as Shelf and Stream replace values (a null `to` makes the cell missing).
+  Slot replace(double from, double to) const;
+  Slot replace(double from, pluss::null_t to) const;
+  Slot replace(pluss::null_t from, double to) const;
   Slot ffill(std::int64_t limit = -1) const;
   Slot bfill(std::int64_t limit = -1) const;
   Slot filter(const std::function<bool(const SlotValue&)>& predicate) const;
@@ -517,6 +521,10 @@ public:
   Slot log(const Policy::Kinds& kinds) const;
   Slot exp(const Policy::Kinds& kinds) const;
   Slot round(std::int64_t decimals, const Policy::Kinds& kinds) const;
+  Slot interp(std::int64_t limit, const Policy::Kinds& kinds) const;
+  Slot replace(double from, double to, const Policy::Kinds& kinds) const;
+  Slot replace(double from, pluss::null_t to, const Policy::Kinds& kinds) const;
+  Slot replace(pluss::null_t from, double to, const Policy::Kinds& kinds) const;
   Slot cumsum(bool skip_nulls, const Policy::Kinds& kinds) const;
   Slot cumprod(bool skip_nulls, const Policy::Kinds& kinds) const;
   Slot cummin(bool skip_nulls, const Policy::Kinds& kinds) const;

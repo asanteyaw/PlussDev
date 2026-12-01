@@ -141,6 +141,49 @@ Registry RegistryAccess::grow(const Registry& registry, std::string_view key, co
   });
 }
 
+Registry RegistryAccess::fieldwise(const Registry& registry, const FieldwiseOp& op,
+                                   const std::optional<Policy::Kinds>& passed) {
+  PLUSS_CHECK(registry.defined(), op.where + ": registry undefined");
+  for (const auto& name : op.only) {
+    PLUSS_CHECK(registry.has(name), op.where + ": unknown field '" + name + "'");
+  }
+  const std::unordered_set<std::string> only(op.only.begin(), op.only.end());
+  const auto applies = [&](const RegistryField& f) { return only.empty() || only.contains(f.name); };
+
+  auto all = fields(registry);
+  // The typed fields, as one Catalog.
+  std::vector<std::pair<std::string, pluss::kindle::Stream>> streams;
+  std::vector<std::size_t> typed_at;
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    if (!applies(all[i]) || !typed(all[i].slot)) continue;
+    streams.emplace_back(all[i].name, pluss::kindle::Stream::from_shelf(all[i].slot.tabelize(), all[i].label));
+    typed_at.push_back(i);
+  }
+  if (!streams.empty()) {
+    const auto result = op.typed(pluss::kindle::Catalog(std::move(streams)));
+    for (const auto i : typed_at) {
+      const auto stream = result.keys(all[i].name);
+      all[i].slot = slot(stream);
+      all[i].label = stream.label();
+    }
+  }
+  // The other fields: a Slot method under the kinds policy.
+  const auto resolved = kinds(registry, passed);
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    auto& f = all[i];
+    if (!applies(f) || typed(f.slot)) continue;
+    PLUSS_CHECK(!(op.reads_kinds && f.slot.kind() == SlotKind::Mixed && resolved.mixed == Policy::Mixed::Strict),
+                op.where + ": field '" + f.name +
+                    "' holds cells of more than one kind; choose a kinds policy (Registry::kinds(...) or the "
+                    "overload that takes one, e.g. Policy::series_only)");
+    auto out = op.mixed(f.slot, resolved);
+    PLUSS_CHECK(out.defined() && out.size() == f.slot.size(),
+                op.where + ": field '" + f.name + "' changed length; a per-field operation keeps every state");
+    f.slot = std::move(out);
+  }
+  return make(std::move(all), registry);
+}
+
 std::optional<RegistryAccess::Ragged> RegistryAccess::ragged(const Registry& registry,
                                                              const std::optional<Ragged>& passed) {
   if (passed) return passed;

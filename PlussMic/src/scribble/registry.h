@@ -176,10 +176,99 @@ public:
   Registry prune() const;
   Registry& prune_();
 
+  // Per-field operations: each field keeps its states and labels, and nothing is aligned or padded. A one-kind
+  // field runs as its Stream does (numeric operations pass Note, Timeline and Duration fields through unchanged,
+  // as Catalog does); a field whose cells differ in kind raises, naming it, unless a kinds policy says which cells
+  // to work on: the overload that takes one, or one carried with kinds(policy). Operations that move or compare
+  // whole cells (shift, ffill, bfill, eq, ne) need no policy. interp and replace take the fields they apply to
+  // (all when empty).
+  // BEGIN generated: fieldwise (tools/gen_registry_fieldwise.py)
+  Registry add(double other) const;
+  Registry add(double other, const Policy::Kinds& kinds) const;
+  Registry radd(double other) const;
+  Registry radd(double other, const Policy::Kinds& kinds) const;
+  Registry sub(double other) const;
+  Registry sub(double other, const Policy::Kinds& kinds) const;
+  Registry rsub(double other) const;
+  Registry rsub(double other, const Policy::Kinds& kinds) const;
+  Registry mul(double other) const;
+  Registry mul(double other, const Policy::Kinds& kinds) const;
+  Registry rmul(double other) const;
+  Registry rmul(double other, const Policy::Kinds& kinds) const;
+  Registry div(double other) const;
+  Registry div(double other, const Policy::Kinds& kinds) const;
+  Registry rdiv(double other) const;
+  Registry rdiv(double other, const Policy::Kinds& kinds) const;
+  Registry truediv(double other) const;
+  Registry truediv(double other, const Policy::Kinds& kinds) const;
+  Registry rtruediv(double other) const;
+  Registry rtruediv(double other, const Policy::Kinds& kinds) const;
+  Registry floordiv(double other) const;
+  Registry floordiv(double other, const Policy::Kinds& kinds) const;
+  Registry rfloordiv(double other) const;
+  Registry rfloordiv(double other, const Policy::Kinds& kinds) const;
+  Registry mod(double other) const;
+  Registry mod(double other, const Policy::Kinds& kinds) const;
+  Registry rmod(double other) const;
+  Registry rmod(double other, const Policy::Kinds& kinds) const;
+  Registry pow(double other) const;
+  Registry pow(double other, const Policy::Kinds& kinds) const;
+  Registry rpow(double other) const;
+  Registry rpow(double other, const Policy::Kinds& kinds) const;
+  Registry round(std::int64_t decimals = 0) const;
+  Registry round(std::int64_t decimals, const Policy::Kinds& kinds) const;
   Registry abs() const;
-  Registry clip(double min_value, double max_value) const;
+  Registry abs(const Policy::Kinds& kinds) const;
   Registry log() const;
+  Registry log(const Policy::Kinds& kinds) const;
   Registry exp() const;
+  Registry exp(const Policy::Kinds& kinds) const;
+  Registry clip(double min_value, double max_value) const;
+  Registry clip(double min_value, double max_value, const Policy::Kinds& kinds) const;
+  Registry cumsum(bool skip_nulls = true) const;
+  Registry cumsum(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Registry cumprod(bool skip_nulls = true) const;
+  Registry cumprod(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Registry cummin(bool skip_nulls = true) const;
+  Registry cummin(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Registry cummax(bool skip_nulls = true) const;
+  Registry cummax(bool skip_nulls, const Policy::Kinds& kinds) const;
+  Registry scan(pluss::table::ScanStatistic statistic, bool skip_nulls = true) const;
+  Registry scan(pluss::table::ScanStatistic statistic, bool skip_nulls, const Policy::Kinds& kinds) const;
+  Registry rank(pluss::table::RankTieRule ties = pluss::table::RankTieRule::Average, pluss::table::RankNullRule nulls = pluss::table::RankNullRule::Keep, bool ascending = true, bool percentage = false) const;
+  Registry rank(pluss::table::RankTieRule ties, pluss::table::RankNullRule nulls, bool ascending, bool percentage, const Policy::Kinds& kinds) const;
+  Registry eq(double other) const;
+  Registry eq(std::string_view other) const;
+  Registry ne(double other) const;
+  Registry ne(std::string_view other) const;
+  Registry ge(double other) const;
+  Registry ge(double other, const Policy::Kinds& kinds) const;
+  Registry ge(std::string_view other) const;
+  Registry ge(std::string_view other, const Policy::Kinds& kinds) const;
+  Registry le(double other) const;
+  Registry le(double other, const Policy::Kinds& kinds) const;
+  Registry le(std::string_view other) const;
+  Registry le(std::string_view other, const Policy::Kinds& kinds) const;
+  Registry lt(double other, bool strict = true) const;
+  Registry lt(double other, bool strict, const Policy::Kinds& kinds) const;
+  Registry lt(std::string_view other, bool strict = true) const;
+  Registry lt(std::string_view other, bool strict, const Policy::Kinds& kinds) const;
+  Registry gt(double other, bool strict = true) const;
+  Registry gt(double other, bool strict, const Policy::Kinds& kinds) const;
+  Registry gt(std::string_view other, bool strict = true) const;
+  Registry gt(std::string_view other, bool strict, const Policy::Kinds& kinds) const;
+  Registry shift(std::int64_t periods = 1) const;
+  Registry ffill() const;
+  Registry bfill() const;
+  Registry interp(pluss::msharp::RangeView::Of<std::string_view> fields = {}, std::int64_t limit = -1) const;
+  Registry interp(pluss::msharp::RangeView::Of<std::string_view> fields, std::int64_t limit, const Policy::Kinds& kinds) const;
+  Registry replace(double from, double to, pluss::msharp::RangeView::Of<std::string_view> fields = {}) const;
+  Registry replace(double from, double to, pluss::msharp::RangeView::Of<std::string_view> fields, const Policy::Kinds& kinds) const;
+  Registry replace(double from, pluss::null_t to, pluss::msharp::RangeView::Of<std::string_view> fields = {}) const;
+  Registry replace(double from, pluss::null_t to, pluss::msharp::RangeView::Of<std::string_view> fields, const Policy::Kinds& kinds) const;
+  Registry replace(pluss::null_t from, double to, pluss::msharp::RangeView::Of<std::string_view> fields = {}) const;
+  Registry replace(pluss::null_t from, double to, pluss::msharp::RangeView::Of<std::string_view> fields, const Policy::Kinds& kinds) const;
+  // END generated: fieldwise
 
   Registry isnull() const;
   Registry notnull() const;
@@ -202,6 +291,10 @@ public:
   Registry fillinf(const pluss::mic::FillValue& value) const;
   Registry fillposinf(const pluss::mic::FillValue& value) const;
   Registry fillneginf(const pluss::mic::FillValue& value) const;
+  Registry& fillnull_(double value) { return *this = fillnull(value); }
+  Registry& fillnull_(const pluss::mic::FillValue& value) { return *this = fillnull(value); }
+  Registry& fillnull_(std::string_view value) { return *this = fillnull(value); }
+  Registry& fillnull_(const char* value) { return *this = fillnull(value); }
   Registry fillnull(double value) const;
   Registry fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Registry fillnull(std::string_view value) const;

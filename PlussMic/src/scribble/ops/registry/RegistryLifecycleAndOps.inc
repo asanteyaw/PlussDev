@@ -509,30 +509,6 @@ Registry& Registry::prune_() {
   return *this;
 }
 
-Registry Registry::abs() const {
-  return detail::RegistryAccess::values(*this, [](const Slot& slot) {
-    return slot.state() == CellKind::Series ? slot.abs() : slot;
-  }, "Registry::abs");
-}
-
-Registry Registry::clip(double min_value, double max_value) const {
-  return detail::RegistryAccess::values(*this, [&](const Slot& slot) {
-    return slot.state() == CellKind::Series ? slot.clip(min_value, max_value) : slot;
-  }, "Registry::clip");
-}
-
-Registry Registry::log() const {
-  return detail::RegistryAccess::values(*this, [](const Slot& slot) {
-    return slot.state() == CellKind::Series ? slot.log() : slot;
-  }, "Registry::log");
-}
-
-Registry Registry::exp() const {
-  return detail::RegistryAccess::values(*this, [](const Slot& slot) {
-    return slot.state() == CellKind::Series ? slot.exp() : slot;
-  }, "Registry::exp");
-}
-
 Registry Registry::isnull() const {
   return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isnull(); }, "Registry::isnull");
 }
@@ -543,24 +519,6 @@ Registry Registry::notnull() const {
 
 Registry Registry::invalid() const {
   return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.invalid(); }, "Registry::invalid");
-}
-
-Registry Registry::fillnull(double value) const {
-  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnull(value); }, "Registry::fillnull");
-}
-
-Registry Registry::fillnull(std::string_view value) const {
-  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnull(value); }, "Registry::fillnull");
-}
-
-Registry Registry::fillnull(const pluss::Timeline& value) const {
-  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnull(value); }, "Registry::fillnull");
-}
-
-Registry Registry::fillnull(const pluss::Duration& value) const {
-  return detail::RegistryAccess::values(*this, [&](const Slot& slot) {
-    return slot.state() == CellKind::Duration || slot.state() == CellKind::Null ? slot.fillnull(value) : slot;
-  }, "Registry::fillnull");
 }
 
 Registry Registry::dropnull() const {

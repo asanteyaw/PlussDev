@@ -681,6 +681,16 @@ Slot Slot::interp(std::int64_t limit) const {
   return slot_from_numeric_shelf(slot_numeric_shelf(*this, "Slot::interp").interp(limit));
 }
 
+Slot Slot::replace(double from, double to) const {
+  return slot_from_numeric_shelf(slot_numeric_shelf(*this, "Slot::replace").replace(from, to));
+}
+Slot Slot::replace(double from, pluss::null_t to) const {
+  return slot_from_numeric_shelf(slot_numeric_shelf(*this, "Slot::replace").replace(from, to));
+}
+Slot Slot::replace(pluss::null_t from, double to) const {
+  return slot_from_numeric_shelf(slot_numeric_shelf(*this, "Slot::replace").replace(from, to));
+}
+
 Slot Slot::ffill(std::int64_t limit) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   PLUSS_CHECK(limit >= -1, "Slot::ffill: limit must be -1 or >= 0");

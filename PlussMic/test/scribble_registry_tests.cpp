@@ -252,6 +252,112 @@ void test_metadata_and_labels() {
   expect_pluss_error([&] { (void)mixed_id.labels().set("id"); }, "a mixed label field raises under Strict");
 }
 
+// R2: per-field operations. Typed fields give Catalog's answer; a field of mixed kinds raises, naming it, unless a kinds
+// policy says which cells to work on; nothing is aligned or padded, labels and nulls stay where they are.
+void test_fieldwise_operations() {
+  namespace K = pluss::scribble::Policy;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const auto nullable = [&](std::vector<double> v, std::vector<bool> valid) {
+    return Stream(pluss::make_series(std::move(v)), pluss::make_series(std::move(valid)));
+  };
+  // Ragged, with nulls, a NaN, labels on one key and a text key.
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"x", nullable({4.0, -7.5, nan, 2.0, 9.0}, {true, true, true, false, true})},
+      {"y", labelled({1.0, 3.0, 2.0}, {"a", "b", "c"})},
+      {"t", Stream(pluss::make_note({"a", "bb", "c"}))},
+  });
+  const auto rg = ct.scribbelize();
+  const auto same = [&](const Registry& r, const Catalog& c, std::string_view what) {
+    const auto back = r.kindelize();
+    expect(back.keys() == c.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : c.keys())
+      expect(back.keys(key).fingerprint() == c.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  same(rg.add(1.5), ct.add(1.5), "add");
+  same(rg.rsub(10.0), ct.rsub(10.0), "rsub");
+  same(rg.mul(2.0), ct.mul(2.0), "mul");
+  same(rg.truediv(2.0), ct.truediv(2.0), "truediv");
+  same(rg.floordiv(2.0), ct.floordiv(2.0), "floordiv");
+  same(rg.mod(2.0), ct.mod(2.0), "mod");
+  same(rg.pow(2.0), ct.pow(2.0), "pow");
+  same(rg.round(1), ct.round(1), "round");
+  same(rg.abs(), ct.abs(), "abs");
+  same(rg.clip(0.0, 5.0), ct.clip(0.0, 5.0), "clip");
+  same(rg.eq(2.0), ct.eq(2.0), "eq");
+  same(rg.ne(2.0), ct.ne(2.0), "ne");
+  same(rg.lt(3.0), ct.lt(3.0), "lt");
+  same(rg.lt(3.0, false), ct.lt(3.0, false), "lt non-strict");
+  same(rg.ge(3.0), ct.ge(3.0), "ge");
+  same(rg.eq("bb"), ct.eq("bb"), "eq text");
+  same(rg.cumsum(), ct.cumsum(), "cumsum");
+  same(rg.cummax(false), ct.cummax(false), "cummax");
+  same(rg.scan(pluss::table::ScanStatistic::Sum), ct.scan(pluss::table::ScanStatistic::Sum), "scan");
+  same(rg.rank(), ct.rank(), "rank");
+  same(rg.shift(1), ct.shift(1), "shift");
+  same(rg.ffill(), ct.ffill(), "ffill");
+  same(rg.bfill(), ct.bfill(), "bfill");
+  same(rg.interp(), ct.interp(), "interp");
+  same(rg.replace(1.0, 10.0), ct.replace(1.0, 10.0), "replace");
+  same(rg.replace(1.0, pluss::series::null, {"y"}), ct.replace(1.0, pluss::series::null, {"y"}), "replace in one field");
+  same(rg.replace(pluss::series::null, 0.0), ct.replace(pluss::series::null, 0.0), "replace null");
+  // Lengths and labels are untouched: nothing is aligned, nothing padded.
+  expect(rg.add(1.0).fields("x").size() == 5 && rg.add(1.0).fields("y").size() == 3, "each field keeps its states");
+  expect(labels_of(rg.add(1.0), "y") == std::vector<std::string>({"a", "b", "c"}), "state labels stay");
+  expect(rg.add(1.0).fields("t").kindelize().fingerprint() == ct.keys("t").fingerprint(), "a Note field passes through");
+  expect(texts(rg.add(1.0).ptypes()) == std::vector<std::string>({"Series", "Series", "Note"}), "kinds are kept");
+
+  // A field of mixed kinds: Strict raises naming it; series_only works on its numbers and keeps the rest.
+  auto mixed = rg;
+  mixed.set_("m", Slot::mix({1.5, "two", 3.0, pluss::series::null}));
+  expect(mixed.fields("m").ptype() == "Mixed", "the test field is mixed");
+  try {
+    (void)mixed.add(1.0);
+    fail("a mixed field under Strict must raise");
+  } catch (const pluss::Error& e) {
+    expect(std::string(e.what()).find("'m'") != std::string::npos, "the error names the field");
+  }
+  const auto added = mixed.add(1.0, K::series_only);
+  expect(number_at(added.fields("m"), 0) == 2.5 && text_at(added.fields("m"), 1) == "two" && number_at(added.fields("m"), 2) == 4.0 &&
+             is_null(added.fields("m"), 3),
+         "series_only adds to the numbers, keeps the text and the null");
+  expect(numbers(added.fields("x")).size() == 5 && number_at(added.fields("x"), 0) == 5.0, "typed fields still run");
+  const auto carried = mixed.kinds(K::series_only).add(1.0);
+  expect(number_at(carried.fields("m"), 0) == 2.5 && carried.kinds().has_value(), "a carried kinds policy applies and is kept");
+  expect_pluss_error([&] { (void)mixed.abs(); }, "abs on a mixed field raises under Strict");
+  expect(number_at(mixed.abs(K::series_only).fields("m"), 0) == 1.5, "abs with series_only works");
+  expect_pluss_error([&] { (void)mixed.interp({"m"}); }, "interp on a mixed field raises under Strict");
+  expect_pluss_error([&] { (void)mixed.cumsum(); }, "cumsum on a mixed field raises under Strict");
+
+  // Whole-cell operations need no policy on a mixed field.
+  const auto shifted = mixed.shift(1);
+  expect(is_null(shifted.fields("m"), 0) && number_at(shifted.fields("m"), 1) == 1.5 && text_at(shifted.fields("m"), 2) == "two",
+         "shift moves whole cells of a mixed field");
+  expect(number_at(mixed.eq("two").fields("m"), 1) == 1.0 && number_at(mixed.eq("two").fields("m"), 0) == 0.0,
+         "eq compares text with text; another kind is not equal");
+  const auto filled = mixed.ffill();
+  expect(number_at(filled.fields("m"), 3) == 3.0, "ffill carries a cell over a null, whatever its kind");
+
+  // interp and replace take the fields they apply to.
+  const auto subset = rg.interp({"x"});
+  expect(subset.fields("y").size() == 3 && numbers(subset.fields("y")) == std::vector<double>({1.0, 3.0, 2.0}),
+         "fields not named pass through");
+  expect_pluss_error([&] { (void)rg.interp({"nope"}); }, "an unknown field raises");
+
+  // fillnull: a number fills the nulls of number fields and leaves a Note field as it is (Catalog's rule); on a mixed
+  // field it fills every missing cell, whatever the other cells hold.
+  auto gaps = mixed;
+  const auto zero_filled = gaps.fillnull(0.0);
+  expect(number_at(zero_filled.fields("m"), 3) == 0.0 && text_at(zero_filled.fields("m"), 1) == "two",
+         "fillnull fills a mixed field's nulls and keeps its other cells");
+  expect(text_at(gaps.fillnull("n/a").fields("m"), 3) == "n/a", "fillnull with text fills a mixed field's null");
+  expect(zero_filled.fields("t").kindelize().fingerprint() == ct.keys("t").fingerprint(), "fillnull leaves a Note field as it is");
+
+  // In place.
+  auto edit = rg;
+  edit.fillnull_(0.0);
+  expect(number_at(edit.fields("x"), 3) == 0.0 && rg.fields("x").nnull() == 1, "fillnull_ edits this registry only");
+}
+
 }  // namespace
 
 int main() {
@@ -260,6 +366,7 @@ int main() {
     test_bookkeeping();
     test_router_rows();
     test_metadata_and_labels();
+    test_fieldwise_operations();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

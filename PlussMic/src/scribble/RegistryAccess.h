@@ -39,6 +39,17 @@ struct RowsOptions {
   bool positions{false};                                // run on positions even when every field is typed
 };
 
+// One per-field operation (arithmetic with a scalar, cumulative, rank, shift, fills...): no alignment, each field keeps
+// its states and labels. The typed fields run through Catalog in one call; a field whose cells differ in kind runs
+// its Slot method under the resolved kinds policy (Strict raises, naming the field, when the operation reads kinds).
+struct FieldwiseOp {
+  std::string where;                                                           // "Registry::add"
+  std::function<pluss::kindle::Catalog(const pluss::kindle::Catalog&)> typed;  // the Catalog call
+  std::function<Slot(const Slot&, const Policy::Kinds&)> mixed;                // the Slot call, for mixed fields
+  bool reads_kinds{true};      // false: the operation moves or compares whole cells and needs no policy
+  std::vector<std::string> only{};  // the fields it applies to (every field when empty); the others pass through
+};
+
 // What a row operation sees: the Catalog to run on and the key holding each read field's values. `positions` is
 // true when field keys hold each field's positions (a registry with mixed fields): an operation that fills new rows
 // then fills with kAbsent, and the router puts the real fill in.
@@ -84,6 +95,9 @@ struct RegistryAccess {
                         std::string_view where);
   // One field replaced by `grown` (push, concat): new states have no labels, so a labelled field refuses.
   static Registry grow(const Registry& registry, std::string_view key, const Slot& grown, std::string_view where);
+
+  // A per-field operation, see FieldwiseOp.
+  static Registry fieldwise(const Registry& registry, const FieldwiseOp& op, const std::optional<Policy::Kinds>& kinds);
 
   // -- policies --------------------------------------------------------------------------------------------------
   static std::optional<Ragged> ragged(const Registry& registry, const std::optional<Ragged>& passed);

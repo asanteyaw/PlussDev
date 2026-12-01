@@ -260,6 +260,7 @@ public:
 #include "scribble/ops/registry/RegistryRouter.inc"
 #include "scribble/ops/registry/RegistryLifecycleAndOps.inc"
 #include "scribble/ops/registry/RegistryMetadata.inc"
+#include "scribble/ops/registry/RegistryElementwise.inc"
 #include "scribble/ops/registry/RegistryAccessors.inc"
 #include "scribble/ops/registry/RegistryInteropAndRender.inc"
 
