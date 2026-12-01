@@ -147,9 +147,12 @@ std::uint64_t Catalog::stamp() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   std::uint64_t h = 0xcbf29ce484222325ULL;
   const auto mix = [&](std::uint64_t v) { h = (h ^ v) * 0x100000001b3ULL; h ^= h >> 29; };
-  for (const auto& key : keys()) {
-    mix(std::hash<std::string>{}(key));
-    mix(this->keys(key).stamp());
+  // The stored streams themselves: keys(key) returns a renamed copy whose
+  // storage address is a temporary's, which a later copy may reuse.
+  const auto& src = impl_ref_();
+  for (std::size_t i = 0; i < src.keys_.size(); ++i) {
+    mix(std::hash<std::string>{}(src.keys_[i]));
+    mix(src.streams_[i].stamp());
   }
   return h;
 }

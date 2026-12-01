@@ -1,5 +1,6 @@
 #include "kindle/catalog.h"
 #include "kindle/Archive.h"
+#include "table/sql/DataFrameSql.h"
 #include "kindle/ColumnView.h"
 
 #include <algorithm>
@@ -754,5 +755,9 @@ public:
 #include "kindle/ops/catalog/CatalogRows.inc"
 #include "kindle/ops/catalog/CatalogLabels.inc"
 #include "kindle/ops/catalog/CatalogReshape.inc"
+#include "kindle/ops/catalog/CatalogSql.inc"
+#include "kindle/ops/catalog/CatalogGroup.inc"
+#include "kindle/ops/catalog/CatalogSort.inc"
+#include "kindle/ops/catalog/CatalogTs.inc"
 
 } // namespace pluss::kindle

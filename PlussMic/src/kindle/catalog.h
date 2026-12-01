@@ -2,10 +2,12 @@
 
 #include "common/FillValue.h"
 
+#include <concepts>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
 #include <iosfwd>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -64,10 +66,16 @@ class CatalogCastAccessor;
 class CatalogNoteAccessor;
 class CatalogTimelineAccessor;
 class CatalogTimeSeriesAccessor;
+struct CatalogTsOptions;
 class CatalogPlotAccessor;
 class CatalogPlot3DAccessor;
 class CatalogGroupBuilder;
+class CatalogGrouped;
+class CatalogSortBuilder;
 class Archive;
+class CatalogSqlAccessor;
+class CatalogSqlPrepared;
+class Catalog;
 
 enum class Align : std::uint8_t {
   Strict = 0,
@@ -173,6 +181,26 @@ struct TabelizePolicy {
   std::optional<std::string> anchor{std::nullopt};
   bool include_label_feature{false};
   std::string label_feature{"label"};
+};
+
+// SQL on a Catalog (D5). A query sees:
+//   df, ct    the Catalog as one rectangular table, built only when the query
+//             names it, by `ragged` when given, else by `tabelize` (Strict by
+//             default, so a ragged Catalog raises and points to the key tables);
+//   <key>     each key the query names, as a table (entry, value) holding only
+//             the entries that key has: the alignment is the query's JOIN;
+//   sources   other Catalogs, each as one rectangular table built the same way.
+// The query runs on DataFrame's SQL engine and the result is a Catalog.
+struct CatalogSqlOptions {
+  // Everything DataFrame's SQL takes (parameters, limits, diagnostics, ...);
+  // its `sources` are ignored: name Catalog sources below.
+  pluss::table::DataFrame::SqlOptions sql{};
+  // Additional named Catalogs available to JOIN in SQL.
+  std::vector<std::pair<std::string, const Catalog*>> sources{};
+  // How a Catalog becomes one rectangular table.
+  TabelizePolicy tabelize{.align = Align::Strict};
+  // When set, used instead of `tabelize` (the blueprint's ragged policy).
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct CatalogPairAlignOptions {
@@ -358,7 +386,12 @@ public:
   // The entry labels: the labels of the rows (an entry position across all
   // keys), as DataFrame::labels() gives the case labels.
   CatalogLabelAccessor labels() const;
+  // Grouping (F8) with DataFrame's options; the blueprint's ragged policy
+  // decides which rows take part and what an absent entry is (see
+  // CatalogGrouped).
   CatalogGroupBuilder group() const;
+  CatalogGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options) const;
+  CatalogGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options, const RaggedPolicy& policy) const;
   bool has(std::string_view key) const;
   std::optional<Stream> get(std::string_view key) const;
 
@@ -368,6 +401,34 @@ public:
   Catalog slice(std::int64_t start, std::int64_t stop) const;
   Catalog eloc(std::int64_t entry) const;
   Catalog eloc(std::int64_t start, std::int64_t stop) const;
+  // Entries by label (eloc is by position): the rows whose label is `value`
+  // or one of `values`, or the rows from label `start` to label `stop`
+  // (both included), as DataFrame selects cases by label. A row is an entry
+  // position across the keys (D2); each key keeps its own entries in it.
+  Catalog loc(std::string_view value) const;
+  Catalog loc(const char* value) const { return loc(std::string_view(value)); }
+  Catalog loc(std::int64_t value) const;
+  template <std::integral Integer>
+    requires(!std::same_as<std::remove_cv_t<Integer>, bool> && !std::same_as<std::remove_cv_t<Integer>, std::int64_t>)
+  Catalog loc(Integer value) const {
+    return loc(static_cast<std::int64_t>(value));
+  }
+  Catalog loc(double value) const;
+  Catalog loc(std::initializer_list<std::string_view> values) const;
+  Catalog loc(pluss::msharp::RangeView::Of<std::string_view> values) const;
+  Catalog loc(std::initializer_list<std::int64_t> values) const;
+  Catalog loc(pluss::msharp::RangeView::Of<std::int64_t> values) const;
+  Catalog loc(const Stream& values) const;
+  Catalog loc(std::string_view start, std::string_view stop) const;
+  Catalog loc(const char* start, const char* stop) const { return loc(std::string_view(start), std::string_view(stop)); }
+  Catalog loc(std::int64_t start, std::int64_t stop) const;
+  template <std::integral Start, std::integral Stop>
+    requires(!std::same_as<std::remove_cv_t<Start>, bool> && !std::same_as<std::remove_cv_t<Stop>, bool> &&
+             (!std::same_as<std::remove_cv_t<Start>, std::int64_t> || !std::same_as<std::remove_cv_t<Stop>, std::int64_t>))
+  Catalog loc(Start start, Stop stop) const {
+    return loc(static_cast<std::int64_t>(start), static_cast<std::int64_t>(stop));
+  }
+  Catalog loc(double start, double stop) const;
   Catalog take(std::span<const std::int64_t> indices) const;
   Catalog sample(std::int64_t n, std::optional<std::uint64_t> random_state = std::nullopt) const;
   Catalog filter(const pluss::Series& condition) const;
@@ -396,6 +457,11 @@ public:
   Catalog& rename_(std::string_view from, std::string_view to);
   Catalog rename(const std::unordered_map<std::string, std::string>& mapping) const;
   Catalog sort(std::string_view by_field, bool ascending = true) const;
+  Catalog sort(const char* by_field, bool ascending = true) const { return sort(std::string_view(by_field), ascending); }
+  // The sort builder (F9), as DataFrame's: sort().by(...).desc().then(...).yield().
+  CatalogSortBuilder sort() const;
+  CatalogSortBuilder sort(bool ascending, bool nulls_last = true) const;
+  CatalogSortBuilder sort(const RaggedPolicy& policy, bool ascending = true, bool nulls_last = true) const;
   Catalog sort(std::span<const std::string_view> fields,
                const std::vector<bool>& ascending = {}) const;
   Catalog sort(std::initializer_list<std::string_view> fields,
@@ -584,6 +650,12 @@ public:
               pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
   Archive unsqueeze() const;
   Archive unsqueeze(const Stream& depth_labels) const;
+
+  // F7: SQL (D5). Results are Catalogs.
+  CatalogSqlAccessor sql() const;
+  CatalogSqlAccessor sql(CatalogSqlOptions options) const;
+  CatalogSqlPrepared prep_sql(std::string_view statement) const;
+  CatalogSqlPrepared prep_sql(std::string_view statement, CatalogSqlOptions options) const;
   // Matrix product; both catalogs must be rectangular.
   Catalog matmul(const Catalog& other) const;
   // Replace (overwrite) or fill nulls of (no overwrite) this catalog's entries
@@ -668,6 +740,7 @@ public:
   CatalogNoteAccessor nt() const;
   CatalogTimelineAccessor tl() const;
   CatalogTimeSeriesAccessor ts() const;
+  CatalogTimeSeriesAccessor ts(const CatalogTsOptions& options) const;
   CatalogPlotAccessor plot() const;
   CatalogPlotAccessor plot(const KeySelection& keys) const;
   CatalogPlotAccessor plot(const pluss::table::DataFramePlotOptions& options) const;
@@ -911,6 +984,36 @@ private:
   Catalog base_{};
 };
 
+// A statement prepared once on the tabelized Catalogs and run with new
+// parameters; every run returns a Catalog.
+class CatalogSqlPrepared {
+public:
+  CatalogSqlPrepared(pluss::table::DataFrameSqlPrepared prepared, bool labelled,
+                     std::shared_ptr<const void> keep_alive = {});
+
+  Catalog execute() const;
+  Catalog execute(std::unordered_map<std::string, pluss::table::DataFrame::SqlOptions::SqlParam> params) const;
+  Catalog execute(std::unordered_map<std::string, pluss::table::DataFrame::SqlOptions::SqlParam> params,
+                  std::unordered_map<std::string, std::string> identifier_params) const;
+
+private:
+  std::shared_ptr<pluss::table::DataFrameSqlPrepared> prepared_;
+  bool labelled_{false};
+  std::shared_ptr<const void> keep_alive_;  // the tabelized Catalogs the statement reads
+};
+
+class CatalogSqlAccessor {
+public:
+  CatalogSqlAccessor(Catalog base, CatalogSqlOptions options = {});
+
+  Catalog execute(std::string_view statement) const;
+  CatalogSqlPrepared prepare(std::string_view statement) const;
+
+private:
+  Catalog base_;
+  CatalogSqlOptions options_{};
+};
+
 class CatalogKeyAccessor {
 public:
   CatalogKeyAccessor(Catalog base, std::vector<std::string> keys);
@@ -920,6 +1023,7 @@ public:
   CatalogNoteAccessor nt() const;
   CatalogTimelineAccessor tl() const;
   CatalogTimeSeriesAccessor ts() const;
+  CatalogTimeSeriesAccessor ts(const CatalogTsOptions& options) const;
 
   Catalog fillnull(double value) const;
   Catalog fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
@@ -1042,6 +1146,10 @@ public:
                   std::string_view to,
                   const pluss::table::TextOptions& options) const;
 
+  // Capture groups of `pattern` as keys, one entry per entry of the selected
+  // key (exactly one key, as DataFrame's); with `names`, the keys' names.
+  Catalog extract(std::string_view pattern, pluss::msharp::RangeView::Of<std::string_view> names = {}) const;
+
 private:
   CatalogKeyAccessor keysel_;
 };
@@ -1082,25 +1190,194 @@ public:
   Catalog localize(const pluss::table::TimelineLocalizeOptions& options = {}) const;
   Catalog utc() const;
 
+  // The duration from each entry to `other` (one time, a stream, or the
+  // same-named key of another Catalog), key by key on each key's own entries.
+  Catalog span(const Stream& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Catalog span(const Stream& other, pluss::table::TimeUnit unit) const;
+  Catalog span(const pluss::Timeline& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Catalog span(const pluss::Timeline& other, pluss::table::TimeUnit unit) const;
+  Catalog span(const Catalog& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Catalog span(const Catalog& other, pluss::table::TimeUnit unit) const;
+
 private:
   CatalogKeyAccessor keysel_;
 };
 
+// Where a Catalog's time series read their time axis, groups and anchors:
+// each is a key, paired with every value key on the rows both have. Without
+// an axis key a key's own entry labels are its time axis.
+struct CatalogTsOptions {
+  std::string axis{};
+  std::string group{};
+  std::string anchor{};
+};
+
+class CatalogTsWindowAccessor;
+class CatalogTsResampler;
+
+// DataFrame's time-series methods for a Catalog. Each value key (the numeric
+// keys, or the selected ones) is its own series: a rectangular Catalog is
+// handed to DataFrame whole, a ragged one key by key on that key's own
+// entries, so nothing is padded. Results hold the time-series keys only.
 class CatalogTimeSeriesAccessor {
 public:
-  CatalogTimeSeriesAccessor(Catalog base, std::vector<std::string> keys);
+  CatalogTimeSeriesAccessor(Catalog base, std::vector<std::string> keys, CatalogTsOptions options = {});
 
   Catalog returns(std::int64_t periods = 1) const;
   Catalog log_returns(std::int64_t periods = 1) const;
   Catalog diff(std::int64_t periods = 1) const;
   Catalog lag(std::int64_t periods = 1) const;
   Catalog lead(std::int64_t periods = 1) const;
-  Catalog rolling(std::int64_t window,
+  Catalog rolling(std::int64_t window, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                  const pluss::table::WindowOptions& options = {}) const;
+  Catalog rolling(std::string_view duration, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                  const pluss::table::StatisticOptions& options = {},
+                  pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Catalog rolling(pluss::msharp::RangeView::Of<pluss::table::DataFrame::WindowSpec> specs, bool keep_input = true) const;
+  Catalog grouped(std::int64_t window, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                  const pluss::table::WindowOptions& options = {}) const;
+  Catalog grouped(std::string_view group_key, std::int64_t window,
                   pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
                   const pluss::table::WindowOptions& options = {}) const;
+  Catalog grouped(const Stream& groups, std::int64_t window,
+                  pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                  const pluss::table::WindowOptions& options = {}) const;
+  CatalogTsWindowAccessor window(std::string_view duration,
+                                 pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Catalog window(pluss::msharp::RangeView::Of<pluss::table::DataFrame::WindowSpec> specs, bool keep_input = true) const;
+  Catalog weigh(pluss::msharp::RangeView::Double weights,
+                pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                std::int64_t min_count = 1) const;
+  Catalog bounded(const pluss::table::WindowBoundsFn& bounds,
+                  pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                  const pluss::table::WindowOptions& options = {}) const;
+  Catalog expanding(pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                    const pluss::table::StatisticOptions& options = {}) const;
+  Catalog ewm(double alpha, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+              bool adjusted = true, bool bias_corrected = true, std::int64_t min_count = 1,
+              bool ignore_nulls = false) const;
+  Catalog timed(std::int64_t duration_nanos,
+                pluss::table::TimeWindowStatistic statistic = pluss::table::TimeWindowStatistic::Mean,
+                const pluss::table::StatisticOptions& options = {},
+                pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Catalog timed(const Stream& axis, std::int64_t duration_nanos,
+                pluss::table::TimeWindowStatistic statistic = pluss::table::TimeWindowStatistic::Mean,
+                const pluss::table::StatisticOptions& options = {},
+                pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Catalog zscore_rolling(std::int64_t window, std::int64_t min_periods = 1, double epsilon = 1e-12) const;
+  Catalog fill_gaps(pluss::subsp::stats::ts::GapFillMode mode = pluss::subsp::stats::ts::GapFillMode::Forward,
+                    std::optional<double> constant = std::nullopt) const;
+  Catalog sort(bool ascending = true, bool nulls_last = true) const;
+
+  CatalogTsResampler resample(std::string_view time_key, std::string_view freq, std::int64_t step = 1) const;
+  CatalogTsResampler resample(std::string_view time_key, const pluss::Timeline::ResampleOptions& options) const;
+  CatalogTsResampler resample(std::string_view freq, std::int64_t step = 1) const;
+  CatalogTsResampler resample(const pluss::Timeline::ResampleOptions& options) const;
+  Catalog resample(std::string_view time_key, std::string_view freq, pluss::subsp::stats::ts::ResampleOp op,
+                   std::int64_t step = 1) const;
+  Catalog resample(std::string_view time_key, const pluss::Timeline::ResampleOptions& options,
+                   pluss::subsp::stats::ts::ResampleOp op) const;
+  Catalog resample(std::string_view freq, pluss::subsp::stats::ts::ResampleOp op, std::int64_t step = 1) const;
+  Catalog resample(const pluss::Timeline::ResampleOptions& options, pluss::subsp::stats::ts::ResampleOp op) const;
+  Catalog asfreq(std::string_view time_key, std::string_view freq, std::int64_t step = 1,
+                 pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward,
+                 std::optional<double> constant = std::nullopt,
+                 pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Catalog asfreq(std::string_view time_key, const pluss::Timeline::ResampleOptions& options,
+                 pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward,
+                 std::optional<double> constant = std::nullopt,
+                 pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Catalog asfreq(std::string_view freq, std::int64_t step = 1,
+                 pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward,
+                 std::optional<double> constant = std::nullopt,
+                 pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Catalog asfreq(const pluss::Timeline::ResampleOptions& options,
+                 pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward,
+                 std::optional<double> constant = std::nullopt,
+                 pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Catalog insert_gaps(std::string_view time_key, std::string_view freq, std::int64_t step = 1) const;
+  Catalog insert_gaps(std::string_view freq, std::int64_t step = 1) const;
+  Catalog align_to(std::string_view time_key, const Stream& target_axis,
+                   pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog align_to(std::string_view time_key, const Stream& target_axis, pluss::table::TsAlignMode mode,
+                   pluss::table::TsReindexFill fill, std::optional<double> constant = std::nullopt) const;
+  Catalog align_to(const Stream& target_axis, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog align_to(const Stream& target_axis, pluss::table::TsAlignMode mode, pluss::table::TsReindexFill fill,
+                   std::optional<double> constant = std::nullopt) const;
+  Catalog add(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog sub(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog mul(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog div(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog eq(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog ne(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog lt(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog le(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog gt(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog ge(const Catalog& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Catalog calendar() const;
+  Catalog calendar(std::string_view time_key) const;
+  Catalog lag_block(pluss::msharp::RangeView::Int lags) const;
+  Catalog rolling_block(pluss::msharp::RangeView::Int windows,
+                        const pluss::table::TsRollingBlockOptions& options = {}) const;
 
 private:
-  CatalogKeyAccessor keysel_;
+  friend class CatalogTsWindowAccessor;
+  friend class CatalogTsResampler;
+  using FrameOp = std::function<pluss::table::DataFrame(const pluss::table::DataFrameTsAccessor&,
+                                                        const std::vector<std::string>& values)>;
+  using BinaryOp = std::function<pluss::table::DataFrame(const pluss::table::DataFrameTsAccessor&,
+                                                         const pluss::table::DataFrame&)>;
+  // Runs `op` on DataFrame's accessor: on the whole frame when the value keys
+  // and the `extra` keys are rectangular, else key by key on each value key's
+  // entries paired with `extra`. `time_key` names an extra key whose output
+  // column labels each ragged result.
+  Catalog apply_(const FrameOp& op, std::vector<std::string> extra = {}, std::string_view time_key = {}) const;
+  Catalog binary_(const Catalog& other, const BinaryOp& op) const;
+  std::vector<std::string> value_keys_(const std::vector<std::string>& extra) const;
+  std::vector<std::string> option_keys_() const;
+
+  Catalog base_{};
+  std::vector<std::string> keys_{};
+  CatalogTsOptions options_{};
+};
+
+class CatalogTsWindowAccessor {
+public:
+  CatalogTsWindowAccessor(CatalogTimeSeriesAccessor ts, std::string duration, pluss::table::WindowClosure closure);
+  Catalog sum(std::string_view value_key = {}) const;
+  Catalog mean(std::string_view value_key = {}) const;
+  Catalog min(std::string_view value_key = {}) const;
+  Catalog max(std::string_view value_key = {}) const;
+  Catalog count(std::string_view value_key = {}) const;
+
+private:
+  Catalog run_(std::string_view value_key, int op) const;
+  CatalogTimeSeriesAccessor ts_;
+  std::string duration_{};
+  pluss::table::WindowClosure closure_{pluss::table::WindowClosure::Right};
+};
+
+class CatalogTsResampler {
+public:
+  using Make = std::function<pluss::table::DataFrameTsResampler(const pluss::table::DataFrameTsAccessor&)>;
+  CatalogTsResampler(CatalogTimeSeriesAccessor ts, Make make, std::string time_key);
+  Catalog mean() const;
+  Catalog sum() const;
+  Catalog min() const;
+  Catalog max() const;
+  Catalog first() const;
+  Catalog last() const;
+  Catalog count() const;
+  Catalog asfreq(std::optional<double> fill_value = std::nullopt) const;
+  Catalog ffill() const;
+  Catalog bfill() const;
+  Catalog nearest() const;
+
+private:
+  Catalog run_(const std::function<pluss::table::DataFrame(const pluss::table::DataFrameTsResampler&)>& terminal) const;
+  CatalogTimeSeriesAccessor ts_;
+  Make make_;
+  std::string time_key_{};
 };
 
 class CatalogPlotAccessor {
@@ -1318,14 +1595,135 @@ private:
   pluss::table::DataFramePlotOptions options_{};
 };
 
+// DataFrame's sort builder for a Catalog. A rectangular Catalog is ordered
+// exactly as DataFrame orders it. On a ragged one a row is an entry position
+// across the keys, and the ragged policy says which rows take part (domain)
+// and what a row without an entry for a sort key is (absent): kept apart after
+// every row that has its sort keys, in its own order (Skip, the default), a
+// null (Null), the fill value (Fill), its key's previous/next entry
+// (ForwardFill/BackwardFill), or refused (Error). Each key keeps its own
+// entries in the new order.
+class CatalogSortBuilder {
+public:
+  CatalogSortBuilder(Catalog base, bool ascending = true, bool nulls_last = true,
+                     std::optional<RaggedPolicy> policy = std::nullopt);
+
+  CatalogSortBuilder by(std::string_view key) const;
+  CatalogSortBuilder by(std::initializer_list<std::string_view> keys) const;
+  CatalogSortBuilder by(pluss::msharp::RangeView::Of<std::string_view> keys) const;
+  CatalogSortBuilder by(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const;
+  CatalogSortBuilder then(std::string_view key) const;
+  CatalogSortBuilder then(std::initializer_list<std::string_view> keys) const;
+  CatalogSortBuilder then(pluss::msharp::RangeView::Of<std::string_view> keys) const;
+  CatalogSortBuilder then(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const;
+  CatalogSortBuilder within(std::string_view key) const;
+  CatalogSortBuilder within(std::initializer_list<std::string_view> keys) const;
+  CatalogSortBuilder within(pluss::msharp::RangeView::Of<std::string_view> keys) const;
+  CatalogSortBuilder asc() const;
+  CatalogSortBuilder desc() const;
+  CatalogSortBuilder nulls_first() const;
+  CatalogSortBuilder nulls_last() const;
+
+  // The rows in sorted order, as row positions (entry positions across keys).
+  Stream order() const;
+  Catalog yield() const;
+  Catalog head(std::int64_t n) const;
+  Catalog tail(std::int64_t n) const;
+
+private:
+  using Step = std::function<pluss::table::DataFrameSortBuilder(const pluss::table::DataFrameSortBuilder&)>;
+  CatalogSortBuilder with_(Step step, std::vector<std::string> keys = {}) const;
+  std::vector<std::int64_t> rows_(std::string_view where) const;
+  Catalog from_rows_(const std::vector<std::int64_t>& rows) const;
+
+  Catalog base_{};
+  bool ascending_{true};
+  bool nulls_last_{true};
+  std::optional<RaggedPolicy> policy_{};
+  std::vector<Step> steps_{};
+  std::vector<std::string> keys_{};  // the keys the order reads
+};
+
 class CatalogGroupBuilder {
 public:
-  explicit CatalogGroupBuilder(Catalog base);
+  explicit CatalogGroupBuilder(Catalog base, pluss::table::DataFrame::GroupOptions options = {},
+                               std::optional<RaggedPolicy> policy = std::nullopt);
 
-  std::unordered_map<std::string, Catalog> by(std::string_view key) const;
+  CatalogGrouped by(std::string_view key) const;
+  CatalogGrouped by(std::initializer_list<std::string_view> keys) const;
+  CatalogGrouped by(pluss::msharp::RangeView::Of<std::string_view> keys) const;
 
 private:
   Catalog base_{};
+  pluss::table::DataFrame::GroupOptions options_{};
+  std::optional<RaggedPolicy> policy_{};
+};
+
+// A Catalog grouped by one or more keys, with DataFrame's grouped methods.
+// A rectangular Catalog gives exactly DataFrame's results. On a ragged one a
+// row is an entry position across the keys (labels when every key has them),
+// a row without every group key belongs to no group, and each value key is
+// reduced over its own entries in each group: an absent entry is not a null
+// and is never counted. The ragged policy (Reduce defaults) can change that:
+//   alignment     how keys line up into rows (Head, Tail, Label; default:
+//                 labels when every key has them, else Head)
+//   domain        which rows take part (Longest: all; Shortest: rows every
+//                 involved key has; Exact: refuse ragged keys; Anchor: rows
+//                 the anchor key has)
+//   absent        an absent value entry is left out (Skip), a null (Null),
+//                 the fill value (Fill), the previous/next entry of its key
+//                 (ForwardFill/BackwardFill), or refused (Error)
+//   nulls         a null is skipped (Skip) or makes its group's result null
+//                 (Propagate)
+//   min_support   a group with fewer entries than this gets a null result
+//   materialize   a result key keeps only the groups it has entries in
+//                 (Preserve, labelled by group) or every group (Pad)
+//   loss          an entry in a row without every group key is dropped
+//                 (Report) or refused (Error)
+class CatalogGrouped {
+public:
+  CatalogGrouped(Catalog base, std::vector<std::string> keys, pluss::table::DataFrame::GroupOptions options = {},
+                 std::optional<RaggedPolicy> policy = std::nullopt);
+
+  Catalog agg(pluss::msharp::RangeView::Of<pluss::table::DataFrame::GroupSpec> specs) const;
+  Catalog agg(std::initializer_list<pluss::table::DataFrame::GroupSpec> specs) const;
+  Catalog transform(pluss::msharp::RangeView::Of<pluss::table::DataFrame::GroupSpec> specs) const;
+  Catalog transform(std::initializer_list<pluss::table::DataFrame::GroupSpec> specs) const;
+  Catalog filter(const pluss::Series& keep) const;
+  Catalog filter(const Stream& keep) const;
+
+#define PLUSS_CATALOG_GROUPED_TERMINAL(name)                                        \
+  Catalog name() const;                                                             \
+  Catalog name(std::string_view key) const;                                         \
+  Catalog name(std::initializer_list<std::string_view> keys) const;                 \
+  Catalog name(pluss::msharp::RangeView::Of<std::string_view> keys) const;
+  PLUSS_CATALOG_GROUPED_TERMINAL(count)
+  PLUSS_CATALOG_GROUPED_TERMINAL(ndistinct)
+  PLUSS_CATALOG_GROUPED_TERMINAL(sum)
+  PLUSS_CATALOG_GROUPED_TERMINAL(mean)
+  PLUSS_CATALOG_GROUPED_TERMINAL(median)
+  PLUSS_CATALOG_GROUPED_TERMINAL(min)
+  PLUSS_CATALOG_GROUPED_TERMINAL(max)
+  PLUSS_CATALOG_GROUPED_TERMINAL(std)
+  PLUSS_CATALOG_GROUPED_TERMINAL(var)
+  PLUSS_CATALOG_GROUPED_TERMINAL(mode)
+#undef PLUSS_CATALOG_GROUPED_TERMINAL
+
+  // The rows, reordered group by group (each key keeps its own entries).
+  Catalog yield() const;
+  // Every most frequent value of `key` in each group, one entry per tie.
+  Catalog mode_ties(std::string_view key, std::string_view output = "") const;
+  // One Catalog per group, keyed by the group's value (several group keys:
+  // their values joined by "|").
+  std::unordered_map<std::string, Catalog> split() const;
+
+private:
+  Catalog terminal_(pluss::table::GroupOp op, std::optional<pluss::msharp::RangeView::Of<std::string_view>> keys) const;
+
+  Catalog base_{};
+  std::vector<std::string> keys_{};
+  pluss::table::DataFrame::GroupOptions options_{};
+  std::optional<RaggedPolicy> policy_{};
 };
 
 template <class Fn>

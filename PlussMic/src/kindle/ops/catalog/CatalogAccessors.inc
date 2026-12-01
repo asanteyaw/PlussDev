@@ -1022,9 +1022,6 @@ CatalogKeyAxisAccessor Catalog::keyaxis() const {
   return CatalogKeyAxisAccessor(*this);
 }
 
-CatalogGroupBuilder Catalog::group() const {
-  return CatalogGroupBuilder(*this);
-}
 
 CatalogCastAccessor Catalog::cast() const {
   return CatalogCastAccessor(*this, keys(), {});
@@ -1044,6 +1041,10 @@ CatalogTimelineAccessor Catalog::tl() const {
 
 CatalogTimeSeriesAccessor Catalog::ts() const {
   return CatalogTimeSeriesAccessor(*this, keys());
+}
+
+CatalogTimeSeriesAccessor Catalog::ts(const CatalogTsOptions& options) const {
+  return CatalogTimeSeriesAccessor(*this, keys(), options);
 }
 
 CatalogPlotAccessor Catalog::plot() const {
@@ -1816,6 +1817,10 @@ CatalogTimeSeriesAccessor CatalogKeyAccessor::ts() const {
   return CatalogTimeSeriesAccessor(base_, keys_);
 }
 
+CatalogTimeSeriesAccessor CatalogKeyAccessor::ts(const CatalogTsOptions& options) const {
+  return CatalogTimeSeriesAccessor(base_, keys_, options);
+}
+
 Catalog CatalogKeyAccessor::fillnull(double value) const {
   return map_selected_([&](const Stream& stream) {
     return stream.kind() == StreamKind::Series ? stream.fillnull(value) : stream;
@@ -2235,57 +2240,5 @@ Catalog CatalogTimelineAccessor::localize(const pluss::table::TimelineLocalizeOp
   return keysel_.map_selected_([&](const Stream& stream) { return stream.tl().localize(options); });
 }
 
-CatalogTimeSeriesAccessor::CatalogTimeSeriesAccessor(Catalog base, std::vector<std::string> keys)
-    : keysel_(std::move(base), std::move(keys)) {}
 
-#define PLUSS_CATALOG_TS_PERIODS(method) \
-  Catalog CatalogTimeSeriesAccessor::method(std::int64_t periods) const { \
-    return keysel_.map_selected_([&](const Stream& stream) { return stream.ts().method(periods); }); \
-  }
 
-PLUSS_CATALOG_TS_PERIODS(returns)
-PLUSS_CATALOG_TS_PERIODS(log_returns)
-PLUSS_CATALOG_TS_PERIODS(diff)
-PLUSS_CATALOG_TS_PERIODS(lag)
-PLUSS_CATALOG_TS_PERIODS(lead)
-
-#undef PLUSS_CATALOG_TS_PERIODS
-
-Catalog CatalogTimeSeriesAccessor::rolling(std::int64_t window,
-                                           pluss::table::WindowStatistic statistic,
-                                           const pluss::table::WindowOptions& options) const {
-  return keysel_.map_selected_([&](const Stream& stream) { return stream.ts().rolling(window, statistic, options); });
-}
-
-CatalogGroupBuilder::CatalogGroupBuilder(Catalog base) : base_(std::move(base)) {}
-
-std::unordered_map<std::string, Catalog> CatalogGroupBuilder::by(std::string_view key_field) const {
-  PLUSS_CHECK(base_.defined(), "Catalog::group: undefined handle");
-  const auto key = trim_copy(key_field);
-  PLUSS_CHECK(!key.empty(), "Catalog::group().by: key field cannot be empty");
-  PLUSS_CHECK(base_.has(key), "Catalog::group().by: unknown key '" + key + "'");
-
-  const auto key_stream = base_.keys(key);
-  const auto key_note = key_stream.to_shelf().cast().note().as_note();
-  const auto n = key_stream.size();
-
-  std::unordered_map<std::string, std::vector<std::int64_t>> row_groups;
-  row_groups.reserve(static_cast<std::size_t>(std::max<std::int64_t>(1, n / 8)));
-  for (std::int64_t i = 0; i < n; ++i) {
-    row_groups[std::string(key_note.at(i))].push_back(i);
-  }
-
-  std::unordered_map<std::string, Catalog> out;
-  out.reserve(row_groups.size());
-  for (const auto& [group_key, rows] : row_groups) {
-    std::vector<std::pair<std::string, Stream>> grouped;
-    grouped.reserve(static_cast<std::size_t>(base_.nkeys()));
-    for (const auto& field : base_.keys()) {
-      const auto stream = base_.keys(field);
-      PLUSS_CHECK(stream.size() == n, "Catalog::group().by: key field requires aligned stream lengths");
-      grouped.emplace_back(field, stream.take(rows));
-    }
-    out.emplace(group_key, Catalog(std::move(grouped)));
-  }
-  return out;
-}

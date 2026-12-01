@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -28,6 +29,8 @@ private:
   DataFrame frame_{};
   DataFrame::SqlOptions options_{};
   std::string statement_template_{};
+  // The database and tables, built once: every run only executes the statement.
+  std::shared_ptr<void> workspace_{};
 };
 
 class DataFrameSqlAccessor {

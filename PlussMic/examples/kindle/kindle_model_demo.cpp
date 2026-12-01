@@ -63,11 +63,6 @@ pluss::table::DataFrame make_base_frame() {
                                 case_axis);
 }
 
-double scalar_stream_value(const pluss::kindle::Stream& stream) {
-  const auto values = stream.as_series().to(pluss::codem::ScalarType::Float64).host<double>();
-  return values.empty() ? 0.0 : values[0];
-}
-
 void demo_stream_methods(const pluss::kindle::Catalog& catalog) {
   std::cout << "\n=== Stream Methods ===\n";
   auto metric = catalog.keys("metric");
@@ -90,8 +85,8 @@ void demo_stream_methods(const pluss::kindle::Catalog& catalog) {
   std::cout << "filtered (> 15): " << filtered << "\n";
   std::cout << "dropnull: " << dropped << "\n";
   std::cout << "take([0,2,4]): " << taken << "\n";
-  std::cout << "sum: " << scalar_stream_value(cleaned.sum())
-            << ", mean: " << scalar_stream_value(cleaned.mean()) << "\n";
+  std::cout << "sum: " << cleaned.sum().to_dbl()
+            << ", mean: " << cleaned.mean().to_dbl() << "\n";
 }
 
 void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
@@ -144,7 +139,7 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
   const auto renamed = catalog.rename({{"metric", "distance"}});
   const auto sorted = catalog.sort("id");
   const auto sorted_by = catalog.sort({"city", "id"}, {true, false});
-  const auto grouped = catalog.group().by("city");
+  const auto grouped = catalog.group().by("city").split();
   const auto filtered = catalog.filter(row_mask);
   const auto sliced = catalog.slice(1, 4);
   const auto iloced = catalog.eloc(0, 3);
@@ -161,10 +156,10 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
 
   const auto metric_filled = catalog.keys({"metric"}).fillnull(0.0);
   const auto metric_dropnull = catalog.keys({"metric"}).dropnull();
-  std::cout << "sum(id): " << scalar_stream_value(catalog.keys("id").sum())
-            << ", mean(id): " << scalar_stream_value(catalog.keys("id").mean())
-            << ", min(id): " << scalar_stream_value(catalog.keys("id").min())
-            << ", max(id): " << scalar_stream_value(catalog.keys("id").max())
+  std::cout << "sum(id): " << catalog.keys("id").sum().to_dbl()
+            << ", mean(id): " << catalog.keys("id").mean().to_dbl()
+            << ", min(id): " << catalog.keys("id").min().to_dbl()
+            << ", max(id): " << catalog.keys("id").max().to_dbl()
             << ", rows: " << catalog.nentries() << "\n";
   std::cout << "metric fillnull rows: " << metric_filled.nentries()
             << ", metric dropnull rows: " << metric_dropnull.nentries() << "\n";

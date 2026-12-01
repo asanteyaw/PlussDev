@@ -8,6 +8,8 @@
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <cstdlib>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -908,77 +910,442 @@ void attach_timeout_handler(sqlite3* db, TimeoutContext* ctx) {
   sqlite3_progress_handler(db, 1000, sqlite_progress_callback, ctx);
 }
 
-void load_source(sqlite3* db,
+// The text of a row's case label, as SQL sees it in the case column.
+std::string case_label_text(const Shelf& labels, std::int64_t row) {
+  if (!row_is_valid(labels, row)) return {};
+  switch (labels.kind()) {
+    case ShelfKind::Series:
+      return series_scalar_text(labels.as_series(), row);
+    case ShelfKind::Note:
+      return std::string(labels.as_note().at(row));
+    case ShelfKind::Timeline:
+      return pluss::tils::OutputEngine::format("{}", labels.as_timeline().ticks()[static_cast<std::size_t>(row)]);
+    case ShelfKind::Duration:
+      return pluss::tils::OutputEngine::format("{}", labels.as_duration().host()[static_cast<std::size_t>(row)]);
+  }
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// Zero-copy tables. Each frame is a SQLite virtual table that reads its cells
+// from the column buffers when a query asks for them, with the same values the
+// row-by-row load produced (integers, floats, text, timeline and duration
+// ticks, nulls). Equality constraints (WHERE x = v, join keys) are answered
+// from a hash index built on first use; the index may return extra rows,
+// because SQLite re-checks every constraint, so it never changes a result.
+// ---------------------------------------------------------------------------
+
+enum class CellFamily : std::uint8_t { Integer, Real, Text };
+
+struct VColumn {
+  Shelf shelf{};
+  pluss::Series series{};                      // CPU, contiguous (Series columns)
+  std::optional<pluss::Note> note{};           // Note columns
+  std::vector<std::int64_t> ticks{};           // Timeline and Duration columns
+  std::vector<bool> valid{};                   // empty: no mask
+  CellFamily family{CellFamily::Text};
+};
+
+using RowIndex = std::unordered_map<std::string, std::vector<std::int64_t>>;
+
+struct VTable {
+  std::string schema{};
+  std::vector<VColumn> columns{};  // the features; the case column follows them
+  Shelf labels{};
+  std::int64_t rows{0};
+  std::mutex mutex{};
+  std::unordered_map<int, std::shared_ptr<const RowIndex>> indexes{};
+};
+
+CellFamily family_of(const Shelf& shelf) {
+  switch (shelf.kind()) {
+    case ShelfKind::Series: {
+      const auto dt = shelf.as_series().dtype();
+      if (dt.scalar == pluss::codem::ScalarType::Bool || dt.is_integral()) return CellFamily::Integer;
+      if (dt.is_floating()) return CellFamily::Real;
+      return CellFamily::Text;
+    }
+    case ShelfKind::Timeline:
+    case ShelfKind::Duration:
+      return CellFamily::Integer;
+    case ShelfKind::Note:
+      return CellFamily::Text;
+  }
+  return CellFamily::Text;
+}
+
+std::unique_ptr<VTable> make_vtable(const DataFrame& frame) {
+  auto table = std::make_unique<VTable>();
+  const auto names = frame.features();
+  table->rows = frame.ncases();
+  table->labels = frame.labels().values();
+  table->columns.reserve(names.size());
+  std::string schema = "CREATE TABLE x(";
+  for (const auto& name : names) {
+    const auto shelf = frame.features(name);
+    VColumn col;
+    col.shelf = shelf;
+    col.family = family_of(shelf);
+    if (detail::has_mask(shelf)) col.valid = detail::validity_mask(shelf)->host<bool>();
+    switch (shelf.kind()) {
+      case ShelfKind::Series:
+        col.series = shelf.as_series().to(pluss::codem::Platform::CPU).contiguous();
+        break;
+      case ShelfKind::Note:
+        col.note.emplace(shelf.as_note());
+        break;
+      case ShelfKind::Timeline: {
+        const auto& ticks = shelf.as_timeline().ticks();
+        col.ticks.assign(ticks.begin(), ticks.end());
+        break;
+      }
+      case ShelfKind::Duration: {
+        const auto host = shelf.as_duration().host();
+        col.ticks.assign(host.begin(), host.end());
+        break;
+      }
+    }
+    schema += sql_identifier(name) + " " + sqlite_declared_type(shelf) + ", ";
+    table->columns.push_back(std::move(col));
+  }
+  schema += sql_identifier(kInternalCaseColumn) + " TEXT)";
+  table->schema = std::move(schema);
+  return table;
+}
+
+bool cell_valid(const VColumn& col, std::int64_t row) {
+  if (!col.valid.empty() && !col.valid[static_cast<std::size_t>(row)]) return false;
+  return col.shelf.kind() != ShelfKind::Duration || col.ticks[static_cast<std::size_t>(row)] != pluss::Duration::kNaT;
+}
+
+// The value of a cell in SQLite's terms; the same conversions as bind_shelf_value.
+void result_cell(sqlite3_context* ctx, const VTable& table, int column, std::int64_t row) {
+  if (column == static_cast<int>(table.columns.size())) {
+    const auto text = case_label_text(table.labels, row);
+    sqlite3_result_text(ctx, text.data(), static_cast<int>(text.size()), SQLITE_TRANSIENT);
+    return;
+  }
+  const auto& col = table.columns[static_cast<std::size_t>(column)];
+  if (!cell_valid(col, row)) {
+    sqlite3_result_null(ctx);
+    return;
+  }
+  switch (col.shelf.kind()) {
+    case ShelfKind::Series: {
+      const auto* base = col.series.raw_data();
+      switch (col.series.scalar_type()) {
+        case pluss::codem::ScalarType::Bool:
+          sqlite3_result_int64(ctx, reinterpret_cast<const bool*>(base)[row] ? 1 : 0);
+          return;
+        case pluss::codem::ScalarType::Int8:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::int8_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::Int16:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::int16_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::Int32:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::int32_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::Int64:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::int64_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::UInt8:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::uint8_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::UInt16:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::uint16_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::UInt32:
+          sqlite3_result_int64(ctx, reinterpret_cast<const std::uint32_t*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::UInt64:
+          sqlite3_result_int64(ctx, static_cast<sqlite3_int64>(reinterpret_cast<const std::uint64_t*>(base)[row]));
+          return;
+        case pluss::codem::ScalarType::Float16:
+          sqlite3_result_double(ctx, pluss::codem::float16_to_float(reinterpret_cast<const pluss::codem::Float16*>(base)[row]));
+          return;
+        case pluss::codem::ScalarType::BFloat16:
+          sqlite3_result_double(ctx, pluss::codem::bfloat16_to_float(reinterpret_cast<const pluss::codem::BFloat16*>(base)[row]));
+          return;
+        case pluss::codem::ScalarType::Float32:
+          sqlite3_result_double(ctx, reinterpret_cast<const float*>(base)[row]);
+          return;
+        case pluss::codem::ScalarType::Float64:
+          sqlite3_result_double(ctx, reinterpret_cast<const double*>(base)[row]);
+          return;
+        default: {
+          const auto text = series_scalar_text(col.series, row);
+          sqlite3_result_text(ctx, text.data(), static_cast<int>(text.size()), SQLITE_TRANSIENT);
+          return;
+        }
+      }
+    }
+    case ShelfKind::Note: {
+      const auto text = col.note->at(row);
+      sqlite3_result_text(ctx, text.data(), static_cast<int>(text.size()), SQLITE_TRANSIENT);
+      return;
+    }
+    case ShelfKind::Timeline:
+    case ShelfKind::Duration:
+      sqlite3_result_int64(ctx, static_cast<sqlite3_int64>(col.ticks[static_cast<std::size_t>(row)]));
+      return;
+  }
+}
+
+// Index keys: numbers that are whole and exactly representable share the key
+// of the integer; other numbers key by their bits; text keys by itself.
+constexpr double kExactInteger = 9007199254740992.0;  // 2^53
+
+std::string integer_key(std::int64_t v) { return "i" + std::to_string(v); }
+std::optional<std::string> real_key(double v) {
+  if (std::isnan(v)) return std::nullopt;
+  if (v == std::floor(v) && std::fabs(v) < kExactInteger) return integer_key(static_cast<std::int64_t>(v));
+  std::uint64_t bits = 0;
+  std::memcpy(&bits, &v, sizeof bits);
+  return "d" + std::to_string(bits);
+}
+
+// The key of a column cell; nullopt for a null (never equal to anything).
+std::optional<std::string> cell_key(const VTable& table, int column, std::int64_t row) {
+  if (column == static_cast<int>(table.columns.size())) {
+    if (!row_is_valid(table.labels, row)) return std::string("t");
+    return "t" + case_label_text(table.labels, row);
+  }
+  const auto& col = table.columns[static_cast<std::size_t>(column)];
+  if (!cell_valid(col, row)) return std::nullopt;
+  switch (col.shelf.kind()) {
+    case ShelfKind::Series: {
+      const auto* base = col.series.raw_data();
+      switch (col.series.scalar_type()) {
+        case pluss::codem::ScalarType::Bool: return integer_key(reinterpret_cast<const bool*>(base)[row] ? 1 : 0);
+        case pluss::codem::ScalarType::Int8: return integer_key(reinterpret_cast<const std::int8_t*>(base)[row]);
+        case pluss::codem::ScalarType::Int16: return integer_key(reinterpret_cast<const std::int16_t*>(base)[row]);
+        case pluss::codem::ScalarType::Int32: return integer_key(reinterpret_cast<const std::int32_t*>(base)[row]);
+        case pluss::codem::ScalarType::Int64: return integer_key(reinterpret_cast<const std::int64_t*>(base)[row]);
+        case pluss::codem::ScalarType::UInt8: return integer_key(reinterpret_cast<const std::uint8_t*>(base)[row]);
+        case pluss::codem::ScalarType::UInt16: return integer_key(reinterpret_cast<const std::uint16_t*>(base)[row]);
+        case pluss::codem::ScalarType::UInt32: return integer_key(reinterpret_cast<const std::uint32_t*>(base)[row]);
+        case pluss::codem::ScalarType::UInt64:
+          return integer_key(static_cast<std::int64_t>(reinterpret_cast<const std::uint64_t*>(base)[row]));
+        case pluss::codem::ScalarType::Float16:
+          return real_key(pluss::codem::float16_to_float(reinterpret_cast<const pluss::codem::Float16*>(base)[row]));
+        case pluss::codem::ScalarType::BFloat16:
+          return real_key(pluss::codem::bfloat16_to_float(reinterpret_cast<const pluss::codem::BFloat16*>(base)[row]));
+        case pluss::codem::ScalarType::Float32: return real_key(reinterpret_cast<const float*>(base)[row]);
+        case pluss::codem::ScalarType::Float64: return real_key(reinterpret_cast<const double*>(base)[row]);
+        default: return "t" + series_scalar_text(col.series, row);
+      }
+    }
+    case ShelfKind::Note: return "t" + std::string(col.note->at(row));
+    case ShelfKind::Timeline:
+    case ShelfKind::Duration: return integer_key(col.ticks[static_cast<std::size_t>(row)]);
+  }
+  return std::nullopt;
+}
+
+CellFamily column_family(const VTable& table, int column) {
+  return column == static_cast<int>(table.columns.size()) ? CellFamily::Text
+                                                          : table.columns[static_cast<std::size_t>(column)].family;
+}
+
+// The key of a looked-up value, or nullopt when the index cannot answer it
+// exactly-or-more (a value of another family, a huge integer against reals,
+// a NULL): the cursor then scans every row and SQLite filters.
+std::optional<std::string> lookup_key(CellFamily family, sqlite3_value* value) {
+  switch (sqlite3_value_type(value)) {
+    case SQLITE_INTEGER: {
+      if (family == CellFamily::Text) return std::nullopt;
+      const auto v = static_cast<std::int64_t>(sqlite3_value_int64(value));
+      if (family == CellFamily::Real && std::fabs(static_cast<double>(v)) >= kExactInteger) return std::nullopt;
+      return integer_key(v);
+    }
+    case SQLITE_FLOAT: {
+      if (family == CellFamily::Text) return std::nullopt;
+      const double v = sqlite3_value_double(value);
+      if (family == CellFamily::Integer && std::fabs(v) >= kExactInteger) return std::nullopt;
+      return real_key(v);
+    }
+    case SQLITE_TEXT: {
+      if (family != CellFamily::Text) return std::nullopt;
+      const auto* text = reinterpret_cast<const char*>(sqlite3_value_text(value));
+      return "t" + std::string(text != nullptr ? text : "", static_cast<std::size_t>(sqlite3_value_bytes(value)));
+    }
+    default:
+      return std::nullopt;
+  }
+}
+
+std::shared_ptr<const RowIndex> column_index(VTable& table, int column) {
+  std::lock_guard<std::mutex> lock(table.mutex);
+  auto& slot = table.indexes[column];
+  if (!slot) {
+    auto index = std::make_shared<RowIndex>();
+    index->reserve(static_cast<std::size_t>(table.rows));
+    for (std::int64_t row = 0; row < table.rows; ++row)
+      if (auto key = cell_key(table, column, row)) (*index)[*key].push_back(row);
+    slot = std::move(index);
+  }
+  return slot;
+}
+
+struct FrameVtab {
+  sqlite3_vtab base{};
+  VTable* table{nullptr};
+};
+
+struct FrameCursor {
+  sqlite3_vtab_cursor base{};
+  VTable* table{nullptr};
+  std::shared_ptr<const RowIndex> index{};
+  const std::vector<std::int64_t>* rows{nullptr};  // null: every row
+  std::int64_t pos{0};
+  std::int64_t end{0};
+};
+
+struct SqlWorkspace;
+
+int frame_connect(sqlite3* db, void* aux, int argc, const char* const* argv, sqlite3_vtab** out, char** err);
+
+int frame_best_index(sqlite3_vtab* vtab, sqlite3_index_info* info) {
+  const auto* table = reinterpret_cast<FrameVtab*>(vtab)->table;
+  for (int i = 0; i < info->nConstraint; ++i) {
+    const auto& c = info->aConstraint[i];
+    if (!c.usable || c.op != SQLITE_INDEX_CONSTRAINT_EQ || c.iColumn < 0) continue;
+    const char* collation = sqlite3_vtab_collation(info, i);
+    if (collation != nullptr && sqlite3_stricmp(collation, "BINARY") != 0) continue;
+    info->aConstraintUsage[i].argvIndex = 1;
+    info->aConstraintUsage[i].omit = 0;  // SQLite re-checks the rows the index returns
+    info->idxNum = c.iColumn + 1;
+    info->estimatedCost = 10.0;
+    info->estimatedRows = 10;
+    return SQLITE_OK;
+  }
+  info->idxNum = 0;
+  info->estimatedCost = static_cast<double>(std::max<std::int64_t>(table->rows, 1));
+  info->estimatedRows = std::max<std::int64_t>(table->rows, 1);
+  return SQLITE_OK;
+}
+
+int frame_disconnect(sqlite3_vtab* vtab) {
+  delete reinterpret_cast<FrameVtab*>(vtab);
+  return SQLITE_OK;
+}
+
+int frame_open(sqlite3_vtab* vtab, sqlite3_vtab_cursor** out) {
+  auto* cursor = new FrameCursor;
+  cursor->table = reinterpret_cast<FrameVtab*>(vtab)->table;
+  *out = &cursor->base;
+  return SQLITE_OK;
+}
+
+int frame_close(sqlite3_vtab_cursor* cur) {
+  delete reinterpret_cast<FrameCursor*>(cur);
+  return SQLITE_OK;
+}
+
+int frame_filter(sqlite3_vtab_cursor* cur, int idx_num, const char*, int argc, sqlite3_value** argv) {
+  auto* cursor = reinterpret_cast<FrameCursor*>(cur);
+  cursor->rows = nullptr;
+  cursor->index.reset();
+  cursor->pos = 0;
+  cursor->end = cursor->table->rows;
+  if (idx_num > 0 && argc == 1) {
+    const int column = idx_num - 1;
+    if (sqlite3_value_type(argv[0]) == SQLITE_NULL) {
+      cursor->end = 0;  // nothing equals NULL
+      return SQLITE_OK;
+    }
+    if (const auto key = lookup_key(column_family(*cursor->table, column), argv[0])) {
+      try {
+        cursor->index = column_index(*cursor->table, column);
+      } catch (...) {
+        return SQLITE_NOMEM;
+      }
+      const auto found = cursor->index->find(*key);
+      static const std::vector<std::int64_t> none;
+      cursor->rows = found == cursor->index->end() ? &none : &found->second;
+      cursor->end = static_cast<std::int64_t>(cursor->rows->size());
+    }
+  }
+  return SQLITE_OK;
+}
+
+int frame_next(sqlite3_vtab_cursor* cur) {
+  ++reinterpret_cast<FrameCursor*>(cur)->pos;
+  return SQLITE_OK;
+}
+
+int frame_eof(sqlite3_vtab_cursor* cur) {
+  const auto* cursor = reinterpret_cast<FrameCursor*>(cur);
+  return cursor->pos >= cursor->end ? 1 : 0;
+}
+
+std::int64_t cursor_row(const FrameCursor* cursor) {
+  return cursor->rows == nullptr ? cursor->pos : (*cursor->rows)[static_cast<std::size_t>(cursor->pos)];
+}
+
+int frame_column(sqlite3_vtab_cursor* cur, sqlite3_context* ctx, int column) {
+  const auto* cursor = reinterpret_cast<FrameCursor*>(cur);
+  try {
+    result_cell(ctx, *cursor->table, column, cursor_row(cursor));
+  } catch (...) {
+    sqlite3_result_error_nomem(ctx);
+  }
+  return SQLITE_OK;
+}
+
+int frame_rowid(sqlite3_vtab_cursor* cur, sqlite3_int64* rowid) {
+  *rowid = cursor_row(reinterpret_cast<FrameCursor*>(cur));
+  return SQLITE_OK;
+}
+
+const sqlite3_module kFrameModule = {
+    /* iVersion */ 0, frame_connect, frame_connect, frame_best_index, frame_disconnect, frame_disconnect,
+    frame_open, frame_close, frame_filter, frame_next, frame_eof, frame_column, frame_rowid,
+    nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+
+// The SQLite database of a query and the tables it reads. The tables outlive
+// the database (members are destroyed in reverse order).
+struct SqlWorkspace {
+  std::vector<std::unique_ptr<VTable>> tables{};
+  SqliteDb db{};
+  std::mutex run{};  // one statement at a time on this database
+};
+
+int frame_connect(sqlite3* db, void* aux, int argc, const char* const* argv, sqlite3_vtab** out, char** err) {
+  auto* ws = static_cast<SqlWorkspace*>(aux);
+  if (argc < 4) {
+    *err = sqlite3_mprintf("pluss_frame: missing table index");
+    return SQLITE_ERROR;
+  }
+  const auto index = static_cast<std::size_t>(std::strtoull(argv[3], nullptr, 10));
+  if (index >= ws->tables.size()) {
+    *err = sqlite3_mprintf("pluss_frame: unknown table index");
+    return SQLITE_ERROR;
+  }
+  auto* table = ws->tables[index].get();
+  const int rc = sqlite3_declare_vtab(db, table->schema.c_str());
+  if (rc != SQLITE_OK) return rc;
+  auto* vtab = new FrameVtab;
+  vtab->table = table;
+  *out = &vtab->base;
+  return SQLITE_OK;
+}
+
+
+void load_source(SqlWorkspace& ws,
                  const std::string& source_name,
                  const DataFrame& frame,
                  const std::vector<std::string>& case_aliases,
                  const std::size_t source_index) {
+  sqlite3* db = ws.db.get();
   const auto internal_name = source_internal_table_name(source_index);
-  std::vector<std::string> create_parts;
   const auto feature_names = frame.features();
-  create_parts.reserve(feature_names.size() + 1);
-  for (const auto& feature_name : feature_names) {
-    create_parts.push_back(sql_identifier(feature_name) + " " + sqlite_declared_type(frame.features(feature_name)));
-  }
-  create_parts.push_back(sql_identifier(kInternalCaseColumn) + " TEXT");
-
-  std::string create_sql = "CREATE TEMP TABLE " + sql_identifier(internal_name) + " (";
-  for (std::size_t i = 0; i < create_parts.size(); ++i) {
-    create_sql += create_parts[i];
-    if (i + 1 < create_parts.size()) {
-      create_sql += ", ";
-    }
-  }
-  create_sql += ")";
-  exec_sql(db, create_sql, "DataFrame::sql().execute");
-
-  std::string insert_sql = "INSERT INTO " + sql_identifier(internal_name) + " VALUES (";
-  for (std::size_t i = 0; i < create_parts.size(); ++i) {
-    insert_sql += "?";
-    if (i + 1 < create_parts.size()) {
-      insert_sql += ", ";
-    }
-  }
-  insert_sql += ")";
-
-  sqlite3_stmt* raw_stmt = nullptr;
-  PLUSS_CHECK(sqlite3_prepare_v2(db, insert_sql.c_str(), -1, &raw_stmt, nullptr) == SQLITE_OK,
-              "DataFrame::sql().execute: failed to prepare sqlite insert");
-  SqliteStmt stmt(raw_stmt);
-
-  const auto labels = frame.labels().values();
-  for (std::int64_t row = 0; row < frame.ncases(); ++row) {
-    PLUSS_CHECK(sqlite3_reset(stmt.get()) == SQLITE_OK, "DataFrame::sql().execute: sqlite reset failed");
-    PLUSS_CHECK(sqlite3_clear_bindings(stmt.get()) == SQLITE_OK,
-                "DataFrame::sql().execute: sqlite clear bindings failed");
-    int bind_index = 1;
-    for (const auto& feature_name : feature_names) {
-      bind_shelf_value(stmt.get(), bind_index++, frame.features(feature_name), row);
-    }
-
-    std::string case_text;
-    if (row_is_valid(labels, row)) {
-      switch (labels.kind()) {
-        case ShelfKind::Series:
-          case_text = series_scalar_text(labels.as_series(), row);
-          break;
-        case ShelfKind::Note:
-          case_text = std::string(labels.as_note().at(row));
-          break;
-        case ShelfKind::Timeline:
-          case_text = pluss::tils::OutputEngine::format("{}", labels.as_timeline().ticks()[static_cast<std::size_t>(row)]);
-          break;
-        case ShelfKind::Duration:
-          case_text = pluss::tils::OutputEngine::format(
-              "{}", labels.as_duration().host()[static_cast<std::size_t>(row)]);
-          break;
-      }
-    }
-    bind_sqlite_text(stmt.get(), bind_index, case_text);
-
-    const auto rc = sqlite3_step(stmt.get());
-    PLUSS_CHECK(rc == SQLITE_DONE, "DataFrame::sql().execute: sqlite insert failed");
-  }
+  const auto slot = ws.tables.size();
+  ws.tables.push_back(make_vtable(frame));
+  exec_sql(db,
+           "CREATE VIRTUAL TABLE temp." + sql_identifier(internal_name) + " USING pluss_frame(" + std::to_string(slot) + ")",
+           "DataFrame::sql().execute");
 
   std::string view_sql = "CREATE TEMP VIEW " + sql_identifier(source_name) + " AS SELECT ";
   bool first = true;
@@ -1184,32 +1551,31 @@ DataFrame build_result_frame(std::vector<ColumnCollector> collectors,
   return out;
 }
 
-SqliteDb build_sqlite_workspace(const DataFrame& primary_frame,
-                                const DataFrame::SqlOptions& options) {
+std::shared_ptr<SqlWorkspace> build_sqlite_workspace(const DataFrame& primary_frame,
+                                                     const DataFrame::SqlOptions& options) {
+  auto ws = std::make_shared<SqlWorkspace>();
   sqlite3* raw_db = nullptr;
   PLUSS_CHECK(sqlite3_open(":memory:", &raw_db) == SQLITE_OK,
               "DataFrame::sql().execute: failed to open in-memory sqlite database");
-  SqliteDb db(raw_db);
+  ws->db.reset(raw_db);
+  PLUSS_CHECK(sqlite3_create_module_v2(raw_db, "pluss_frame", &kFrameModule, ws.get(), nullptr) == SQLITE_OK,
+              "DataFrame::sql().execute: failed to register the frame tables");
 
-  exec_sql(db.get(), "PRAGMA temp_store = MEMORY", "DataFrame::sql().execute");
-  exec_sql(db.get(), "PRAGMA synchronous = OFF", "DataFrame::sql().execute");
-  exec_sql(db.get(), "BEGIN", "DataFrame::sql().execute");
+  exec_sql(raw_db, "PRAGMA temp_store = MEMORY", "DataFrame::sql().execute");
 
   std::size_t source_index = 0;
-  load_source(db.get(), std::string(kPrimarySourceName), primary_frame, options.case_axis_aliases, source_index++);
+  load_source(*ws, std::string(kPrimarySourceName), primary_frame, options.case_axis_aliases, source_index++);
   for (const auto& alias : options.primary_source_names) {
-    exec_sql(db.get(),
+    exec_sql(raw_db,
              "CREATE TEMP VIEW " + sql_identifier(alias) + " AS SELECT * FROM " + sql_identifier(kPrimarySourceName),
              "DataFrame::sql().execute");
   }
   for (const auto& binding : options.sources) {
     PLUSS_CHECK(binding.frame != nullptr,
                 "DataFrame::sql().execute: source '" + binding.name + "' is bound to null DataFrame");
-    load_source(db.get(), binding.name, *binding.frame, options.case_axis_aliases, source_index++);
+    load_source(*ws, binding.name, *binding.frame, options.case_axis_aliases, source_index++);
   }
-
-  exec_sql(db.get(), "COMMIT", "DataFrame::sql().execute");
-  return db;
+  return ws;
 }
 
 } // namespace
@@ -1252,7 +1618,11 @@ DataFrameSqlAccessor::DataFrameSqlAccessor(DataFrame frame, DataFrame::SqlOption
     : frame_(std::move(frame)),
       options_(std::move(options)) {}
 
-DataFrame DataFrameSqlAccessor::execute(std::string_view statement) const {
+namespace {
+
+// Runs one statement on a workspace (its tables already registered).
+DataFrame execute_on(SqlWorkspace& ws, const DataFrame::SqlOptions& options_, std::string_view statement) {
+  std::lock_guard<std::mutex> one_at_a_time(ws.run);
   const auto t0 = std::chrono::steady_clock::now();
   const auto rendered = apply_sql_params(statement, options_);
   auto sql = maybe_expand_table_name(rendered, options_);
@@ -1273,19 +1643,19 @@ DataFrame DataFrameSqlAccessor::execute(std::string_view statement) const {
     ::pluss::codem::warn("sql.trace.tokens: " + token_dump);
   }
 
-  auto db = build_sqlite_workspace(frame_, options_);
+  sqlite3* db = ws.db.get();
   TimeoutContext timeout{
       .start = t0,
       .options = &options_,
   };
-  attach_timeout_handler(db.get(), &timeout);
+  attach_timeout_handler(db, &timeout);
 
   if (options_.diagnostics_explain || options_.diagnostics_trace_plan) {
-    ::pluss::codem::warn(format_explain_query_plan(db.get(), sql));
+    ::pluss::codem::warn(format_explain_query_plan(db, sql));
   }
 
   const auto projection_hints = parse_projection_hints(sql);
-  auto collectors = collect_sqlite_rows(db.get(), sql, options_, &timeout);
+  auto collectors = collect_sqlite_rows(db, sql, options_, &timeout);
   auto out = build_result_frame(std::move(collectors), options_, projection_hints);
 
   if (options_.result_mode == DataFrame::SqlOptions::ResultMode::Chunked) {
@@ -1304,6 +1674,12 @@ DataFrame DataFrameSqlAccessor::execute(std::string_view statement) const {
   return out;
 }
 
+} // namespace
+
+DataFrame DataFrameSqlAccessor::execute(std::string_view statement) const {
+  return execute_on(*build_sqlite_workspace(frame_, options_), options_, statement);
+}
+
 DataFrameSqlPrepared DataFrameSqlAccessor::prepare(std::string_view statement) const {
   return DataFrameSqlPrepared(frame_, options_, std::string(statement));
 }
@@ -1313,10 +1689,11 @@ DataFrameSqlPrepared::DataFrameSqlPrepared(DataFrame frame,
                                            std::string statement_template)
     : frame_(std::move(frame)),
       options_(std::move(options)),
-      statement_template_(std::move(statement_template)) {}
+      statement_template_(std::move(statement_template)),
+      workspace_(build_sqlite_workspace(frame_, options_)) {}
 
 DataFrame DataFrameSqlPrepared::execute() const {
-  return DataFrameSqlAccessor(frame_, options_).execute(statement_template_);
+  return execute_on(*std::static_pointer_cast<SqlWorkspace>(workspace_), options_, statement_template_);
 }
 
 DataFrame DataFrameSqlPrepared::execute(
@@ -1325,7 +1702,7 @@ DataFrame DataFrameSqlPrepared::execute(
   for (auto& [k, v] : params) {
     opts.params[k] = std::move(v);
   }
-  return DataFrameSqlAccessor(frame_, std::move(opts)).execute(statement_template_);
+  return execute_on(*std::static_pointer_cast<SqlWorkspace>(workspace_), opts, statement_template_);
 }
 
 DataFrame DataFrameSqlPrepared::execute(
@@ -1338,7 +1715,7 @@ DataFrame DataFrameSqlPrepared::execute(
   for (auto& [k, v] : identifier_params) {
     opts.identifier_params[k] = std::move(v);
   }
-  return DataFrameSqlAccessor(frame_, std::move(opts)).execute(statement_template_);
+  return execute_on(*std::static_pointer_cast<SqlWorkspace>(workspace_), opts, statement_template_);
 }
 
 DataFrameSqlAccessor DataFrame::sql(SqlOptions options) const {

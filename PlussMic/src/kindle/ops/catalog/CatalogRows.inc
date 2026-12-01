@@ -22,10 +22,14 @@ struct RowFrame {
 };
 
 RowFrame catalog_row_frame(const Catalog& catalog, const std::vector<std::string>& keys,
-                           const std::vector<Stream>& streams) {
+                           const std::vector<Stream>& streams, std::optional<bool> by_label = std::nullopt) {
   RowFrame rf;
   rf.labelled = !streams.empty() &&
                 std::all_of(streams.begin(), streams.end(), [](const Stream& s) { return s.has_label(); });
+  if (by_label.has_value()) {
+    PLUSS_CHECK(!*by_label || rf.labelled, "Catalog: label alignment needs every key to have entry labels");
+    rf.labelled = *by_label;
+  }
   TabelizePolicy policy;
   policy.align = Align::Outer;
   policy.align_by = rf.labelled ? AlignBy::Label : AlignBy::Pos;
@@ -50,6 +54,37 @@ RowFrame catalog_row_frame(const Catalog& catalog) {
   streams.reserve(catalog.keys().size());
   for (const auto& key : catalog.keys()) streams.push_back(catalog.keys(key));
   return catalog_row_frame(catalog, catalog.keys(), streams);
+}
+
+// The row frame under a blueprint alignment: Label (every key labelled), Head
+// (positions from the first entry) or Tail (positions from the last entry:
+// rows are counted back from the end). Without one, labels when every key has
+// them, positions from the head otherwise.
+RowFrame catalog_row_frame(const Catalog& catalog, std::optional<pluss::mic::Policy::Matching> alignment) {
+  using pluss::mic::Policy::Matching;
+  if (!alignment) return catalog_row_frame(catalog);
+  std::vector<Stream> streams;
+  streams.reserve(catalog.keys().size());
+  for (const auto& key : catalog.keys()) streams.push_back(catalog.keys(key));
+  if (*alignment != Matching::Tail) return catalog_row_frame(catalog, catalog.keys(), streams, *alignment == Matching::Label);
+  // Tail: align the reversed keys from the head, then reverse the rows back.
+  std::vector<Stream> reversed;
+  std::vector<std::pair<std::string, Stream>> keyed;
+  for (std::size_t k = 0; k < streams.size(); ++k) {
+    std::vector<std::int64_t> back(static_cast<std::size_t>(streams[k].size()));
+    std::iota(back.rbegin(), back.rend(), std::int64_t{0});
+    reversed.push_back(streams[k].clear_label().take(back));
+    keyed.emplace_back(catalog.keys()[k], reversed.back());
+  }
+  const Catalog flipped(std::move(keyed));
+  auto rf = catalog_row_frame(flipped, flipped.keys(), reversed, false);
+  const auto n = rf.frame.ncases();
+  std::vector<std::int64_t> back(static_cast<std::size_t>(n)), positions(static_cast<std::size_t>(n));
+  std::iota(back.rbegin(), back.rend(), std::int64_t{0});
+  std::iota(positions.begin(), positions.end(), std::int64_t{0});
+  rf.frame = rf.frame.take(back).labels().set(pluss::table::Shelf(pluss::make_series(positions)));
+  for (auto& flags : rf.absent) std::reverse(flags.begin(), flags.end());
+  return rf;
 }
 
 // Row positions (in rf.frame) of the rows of `out`, read from its case labels.
@@ -349,4 +384,55 @@ Catalog Catalog::copy() const {
   auto result = Catalog(std::move(out));
   if (!title().empty()) result.title_(title());
   return result;
+}
+
+// Entries by label (F11): DataFrame's case selection on the row frame.
+namespace {
+
+template <typename Select>
+Catalog catalog_loc(const Catalog& catalog, Select&& select) {
+  PLUSS_CHECK(catalog.defined(), "Catalog::loc: undefined handle");
+  if (catalog.empty()) return catalog;
+  const auto rf = catalog_row_frame(catalog);
+  const pluss::table::DataFrame out = select(rf.frame.case_study());
+  return catalog_from_rows(catalog, rf, out);
+}
+
+} // namespace
+
+Catalog Catalog::loc(std::string_view value) const {
+  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(value); });
+}
+Catalog Catalog::loc(std::int64_t value) const {
+  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(value); });
+}
+Catalog Catalog::loc(double value) const {
+  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(value); });
+}
+Catalog Catalog::loc(std::initializer_list<std::string_view> values) const {
+  return loc(pluss::msharp::RangeView::Of<std::string_view>(values));
+}
+Catalog Catalog::loc(pluss::msharp::RangeView::Of<std::string_view> values) const {
+  const std::vector<std::string_view> list(values.begin(), values.end());
+  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(pluss::RangeView<std::string_view>(list)); });
+}
+Catalog Catalog::loc(std::initializer_list<std::int64_t> values) const {
+  return loc(pluss::msharp::RangeView::Of<std::int64_t>(values));
+}
+Catalog Catalog::loc(pluss::msharp::RangeView::Of<std::int64_t> values) const {
+  const std::vector<std::int64_t> list(values.begin(), values.end());
+  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(pluss::RangeView<std::int64_t>(list)); });
+}
+Catalog Catalog::loc(const Stream& values) const {
+  const auto shelf = pluss::table::detail::clear_labels(values.to_shelf());
+  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(shelf); });
+}
+Catalog Catalog::loc(std::string_view start, std::string_view stop) const {
+  return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
+}
+Catalog Catalog::loc(std::int64_t start, std::int64_t stop) const {
+  return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
+}
+Catalog Catalog::loc(double start, double stop) const {
+  return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
 }

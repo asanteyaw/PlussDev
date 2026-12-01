@@ -265,3 +265,131 @@ DataFrame findings, not changed (DataFrame behaviour, needs a decision):
 `DataFrame::transpose` and `DataFrame::tally` return every value as text and
 a null as the text "NULL", so a real null and the string "NULL" are counted
 together by `tally`.
+
+### F7 — SQL (2026-12-01)
+
+Done in `ops/catalog/CatalogSql.inc`, tested in `test_catalog_sql`:
+`sql()`, `sql(CatalogSqlOptions)`, `prep_sql(statement[, options])`, with
+`CatalogSqlAccessor::execute/prepare` and `CatalogSqlPrepared::execute`
+(no parameters, parameters, parameters and identifiers). D5 as agreed: every
+Catalog of a query (the caller and the JOIN `sources`, which are Catalogs) is
+tabelized once by `options.tabelize` (Strict by default, so a ragged Catalog
+raises with the reason; an Outer policy queries the padded rows), DataFrame's
+engine runs the statement, the result is a Catalog (labels only when the
+caller had them). `CatalogSqlOptions::sql` carries every DataFrame SQL option
+(parameters, limits, diagnostics). The caller is `df` or `ct` in SQL. A
+prepared statement keeps its tabelized inputs and outlives the Catalogs.
+
+Found on the way: `Catalog::stamp` hashed the storage address of the renamed
+copies `keys(key)` returns, which a later copy can reuse, so two catalogs
+could share a stamp (and one catalog's stamp could change between calls).
+It now stamps the stored streams.
+
+### F7 follow-up — fast SQL engine and the per-key view (2026-12-01)
+
+DataFrame's SQL engine (`table/sql/DataFrameSql.cpp`) no longer copies every
+row into SQLite on every query. Each frame is a SQLite virtual table that
+reads cells from the column buffers on demand (same value conversions as
+before: the before/after probe of 12 queries over nulls, every kind, joins,
+grouping, case aliases and parameters printed identical results). Equality
+constraints (WHERE x = v, join keys) use a hash index built on first use;
+it may return extra rows because SQLite re-checks them. Prepared statements
+build their database and tables once and keep them.
+
+| 3 columns, `WHERE a = 3` | before | after |
+|---|---|---|
+| 10k rows | 22 ms | 1.3 ms |
+| 100k rows | 156 ms | 4.0 ms |
+| 1M rows | 1.55 s | 37 ms |
+| prepared, 3 runs, 1M rows | 4.6 s | 37 ms |
+
+Joins are linear (1M x 1M on an integer key: 0.9 s; GROUP BY over 1M rows:
+0.26 s).
+
+Catalog SQL offers the Catalog as one table (`df`/`ct`, built only when the
+query names it, by `ragged` when given, else `tabelize`) and each key the
+query names as its own table `(entry, value)` holding only that key's
+entries: the JOIN is the alignment, nothing is padded. A Strict error on a
+ragged Catalog points to the key tables. Prepared statements with identifier
+parameters offer every key. 1M-entry ragged Catalog with 202 keys: filter one
+key 39 ms, join two keys on entry 0.24 s.
+
+### F8 — grouping (2026-12-01)
+
+`ops/catalog/CatalogGroup.inc`, tested in `test_catalog_grouping`.
+`group()`, `group(options)`, `group(options, RaggedPolicy)`; `by(key | keys)`
+returns `CatalogGrouped` with DataFrame's surface: `agg`, `transform`,
+`filter` (Series or Stream), `count ndistinct sum mean median min max std var
+mode` (all keys, one, a list), `yield`, `mode_ties`, plus `split()` (one
+Catalog per group: the old `group().by()` map, which `by()` no longer
+returns; the demo and tests use `split()`).
+
+Rectangular: DataFrame's results exactly (parity on every terminal, sorted
+groups). Ragged: groups come from rows with every group key; each value key
+is reduced over its own rows; results line up by group (labelled by group
+position when a key misses a group). The blueprint policy is applied in
+full: alignment (Head, Tail, Label; default automatic), domain (Longest,
+Shortest, Exact, Anchor), absent (Skip, Null, Fill, ForwardFill,
+BackwardFill, Error), nulls (Skip, Propagate), min_support, materialize
+(Preserve, Pad), loss (Report, Error); each has a test with hand-checked
+numbers. Speed, 3 value keys, 100 groups, 1M rows: DataFrame 66 ms,
+Catalog 64 ms, ragged Catalog 178 ms (specs whose rows coincide share one
+grouping; the rest is a second factorization for the group order).
+
+### F9 — sort builder (2026-12-01)
+
+`ops/catalog/CatalogSort.inc`, tested in `test_catalog_sort_builder`.
+`sort()`, `sort(ascending, nulls_last)`, `sort(RaggedPolicy, ...)` return
+`CatalogSortBuilder`: `by then within` (key, list, ArrangeSpecs), `asc desc
+nulls_first nulls_last`, `order yield head tail`. The chain is replayed on
+DataFrame's builder over the row frame (parity on every form). Ragged:
+domain chooses the rows; absent Skip keeps rows without a sort-key entry
+apart after the others in their own order (Null sorts them as nulls, Fill
+as the fill value, ForwardFill/BackwardFill as the neighbour, Error refuses).
+The legacy `sort(key, ascending)` stays (a `const char*` overload keeps
+`sort("id")` from choosing the builder's bool overload). Two keys, 1M rows:
+DataFrame 141 ms, Catalog 167 ms, ragged 181 ms.
+
+Found on the way: `kindle_model_demo` no longer compiled (`Stream::sum()`
+returns a StreamValue since an earlier commit); fixed with `to_dbl()`.
+
+### F10 — time series (2026-12-01)
+
+`ops/catalog/CatalogTs.inc`, tested in `test_catalog_time_series`.
+`ts()`, `ts(CatalogTsOptions)` (and `keys({...}).ts(...)`) now have
+DataFrame's full time-series surface: returns, log_returns, diff, lag, lead,
+rolling (count, duration, window specs), grouped (options group, a group
+key, a group stream), window (duration: a window accessor with sum mean min
+max count; window specs), weigh, bounded, expanding, ewm, timed (axis key or
+stream), zscore_rolling, fill_gaps, sort, resample (a resampler with mean
+sum min max first last count asfreq ffill bfill nearest; or an op), asfreq,
+insert_gaps, align_to, add sub mul div eq ne lt le gt ge (another Catalog),
+calendar, lag_block, rolling_block. `CatalogTsOptions` names keys (axis,
+group, anchor), as a kindle stack would.
+
+Each value key (the numeric keys, or the selected ones) is its own series.
+Rectangular (the value keys and any axis/group/anchor/time key share rows):
+DataFrame's accessor on the whole frame, so results are DataFrame's (parity
+test on 21 methods). Ragged: each key on its own entries and labels (paired
+with the keys a method reads on the rows they share); nothing is padded.
+Results hold the time-series keys only, as DataFrame's do (the earlier six
+Catalog methods returned every key; Archive's ts delegates and still passes).
+rolling(20) on 3 keys, 1M rows: DataFrame 76 ms, Catalog 73 ms, ragged 81 ms.
+
+### F11 — smaller gaps (2026-12-01)
+
+- `nt().extract(pattern, names)`: one key (as DataFrame's), through the
+  stream's own extract; parity test.
+- `tl().span(other, options | unit)` with `other` a time, a stream or another
+  Catalog (same-named key): each Timeline key on its own entries through
+  DataFrame's span (signed: from each entry to `other`); parity and ragged
+  tests.
+- `view().show`: not a gap (`Catalog::view` returns a Catalog, which shows).
+- `case_study()`: not mirrored under that name. `eloc` covers its positional
+  part (`at`, `slice`); `take`/`filter` cover `take`/`where`; `pick` reads
+  named label levels, which entry labels do not have. The label-based part
+  (`labels(value)`, `labels({values})`, `span(start, stop)`) is
+  `Catalog::loc(...)` (user's choice, matching `Archive::loc`): DataFrame's
+  case selection on the row frame; tested for parity and on a ragged Catalog.
+- For F12: `eloc` and `take` slice each key by its own positions; on a
+  labelled ragged Catalog that is not the same row (D2).

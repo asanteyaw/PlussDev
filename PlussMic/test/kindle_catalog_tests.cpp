@@ -1724,7 +1724,7 @@ void test_catalog_sort_group_missing() {
   const auto sorted_by = base.sort({"city", "id"}, {true, false});
   expect(sorted_by.nentries() == 5, "sort(keys) should preserve row count");
 
-  const auto groups = base.group().by("city");
+  const auto groups = base.group().by("city").split();
   expect(groups.size() == 3, "group_by(city) should produce 3 buckets");
   expect(groups.find("Accra") != groups.end(), "group_by(city) missing Accra");
   expect(groups.at("Accra").nentries() == 2, "Accra group row count mismatch");
@@ -3351,6 +3351,449 @@ void test_catalog_reshape() {
   expect(threw, "transpose of mixed kinds raises");
 }
 
+void test_catalog_sql() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const auto df = DataFrame({
+      {"city", Shelf(text_note({"Accra", "Tema", "Accra", "Kumasi"}))},
+      {"sales", Shelf(pluss::make_series(std::vector<double>{10, 20, 30, 40}))},
+      {"units", Shelf(pluss::make_series(std::vector<std::int64_t>{1, 2, 3, 4}))},
+  });
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    bool ok = got.features() == d.features() && got.ncases() == d.ncases();
+    for (const auto& key : d.features())
+      ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+                     .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}}));
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("sql matches DataFrame: ") + std::string(what));
+  };
+  const std::string q1 = "SELECT city, sales FROM df WHERE sales > 15 ORDER BY sales DESC";
+  same(ct.sql().execute(q1), df.sql().execute(q1), "filter and order");
+  same(ct.sql().execute("SELECT city, sales FROM ct WHERE sales > 15 ORDER BY sales DESC"), df.sql().execute(q1),
+       "the calling Catalog is also `ct`");
+  const std::string q2 = "SELECT city, SUM(sales) AS total FROM df GROUP BY city ORDER BY city";
+  same(ct.sql().execute(q2), df.sql().execute(q2), "group by");
+
+  const auto regions_df = DataFrame({{"city", Shelf(text_note({"Accra", "Tema", "Kumasi"}))},
+                                     {"region", Shelf(text_note({"Greater Accra", "Greater Accra", "Ashanti"}))}});
+  const auto regions = regions_df.kindelize();
+  pluss::kindle::CatalogSqlOptions joined;
+  joined.sources = {{"regions", &regions}};
+  DataFrame::SqlOptions joined_df;
+  joined_df.sources = {{"regions", &regions_df}};
+  const std::string q3 = "SELECT df.city, regions.region, df.sales FROM df JOIN regions ON df.city = regions.city ORDER BY df.sales";
+  same(ct.sql(joined).execute(q3), df.sql(joined_df).execute(q3), "join with a Catalog source");
+
+  const std::string q4 = "SELECT city, sales FROM df WHERE sales >= {low} ORDER BY sales";
+  pluss::kindle::CatalogSqlPrepared prepared = [&] {
+    const auto temporary = df.kindelize();
+    return temporary.prep_sql(q4);  // outlives the Catalog it was prepared from
+  }();
+  const auto df_prepared = df.prep_sql(q4);
+  same(prepared.execute({{"low", 25.0}}), df_prepared.execute({{"low", 25.0}}), "prepared, first run");
+  same(prepared.execute({{"low", 15.0}}), df_prepared.execute({{"low", 15.0}}), "prepared, second run");
+
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20}))}});
+  bool raised = false;
+  try {
+    (void)ragged.sql().execute("SELECT a FROM df");
+  } catch (const pluss::Error&) {
+    raised = true;
+  }
+  expect(raised, "a ragged Catalog raises under the default Strict policy");
+  try {
+    (void)ragged.sql().execute("SELECT a FROM df");
+  } catch (const pluss::Error& e) {
+    expect(e.message().find("Query its keys as tables") != std::string::npos, "the error points to the key tables");
+  }
+
+  // Each key as its own table: only the entries it has, aligned by the query.
+  const auto counts = ragged.sql().execute("SELECT (SELECT COUNT(*) FROM a) AS na, (SELECT COUNT(*) FROM b) AS nb");
+  expect(counts.keys("na").as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>()[0] == 3 &&
+             counts.keys("nb").as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>()[0] == 2,
+         "a key table holds that key's entries, nothing padded");
+  const auto inner = ragged.sql().execute("SELECT a.entry, a.value AS a, b.value AS b FROM a JOIN b ON a.entry = b.entry ORDER BY a.entry");
+  expect(inner.keys("a").as_series().items<double>() == std::vector<double>({1, 2}) &&
+             inner.keys("b").as_series().items<double>() == std::vector<double>({10, 20}),
+         "an inner join on entry keeps the rows both keys have");
+  const auto left = ragged.sql().execute("SELECT a.value AS a, b.value AS b FROM a LEFT JOIN b ON a.entry = b.entry ORDER BY a.entry");
+  expect(left.keys("a").size() == 3 && left.keys("b").isnull().as_series().items<bool>()[2],
+         "a left join is the outer alignment: the missing entry is a null of the result");
+  const auto labelled = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3})).with_label(Shelf(text_note({"p", "q", "r"})))},
+      {"y", Stream(pluss::make_series(std::vector<double>{20, 30})).with_label(Shelf(text_note({"q", "r"})))}});
+  const auto by_label = labelled.sql().execute("SELECT x.entry AS entry, x.value + y.value AS s FROM x JOIN y ON x.entry = y.entry ORDER BY x.entry");
+  expect(note_values(by_label.keys("entry").as_note()) == std::vector<std::string>({"q", "r"}) &&
+             by_label.keys("s").as_series().items<double>() == std::vector<double>({22, 33}),
+         "labelled keys join by their labels");
+  pluss::kindle::CatalogSqlOptions blueprint;
+  blueprint.ragged = pluss::kindle::RaggedPolicy::defaults(pluss::mic::Policy::Operation::Rectangular);
+  expect(ragged.sql(blueprint).execute("SELECT a, b FROM df").keys("a").size() == 3,
+         "the blueprint's ragged policy builds the one-table view");
+  const auto prepared_keys = ragged.prep_sql("SELECT COUNT(*) AS n FROM {@key}");
+  expect(prepared_keys.execute({}, {{"key", "b"}}).keys("n").as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>()[0] == 2,
+         "a prepared statement can name a key through an identifier parameter");
+  pluss::kindle::CatalogSqlOptions outer;
+  outer.tabelize.align = pluss::kindle::Align::Outer;
+  outer.tabelize.align_by = pluss::kindle::AlignBy::Pos;
+  const auto padded = ragged.sql(outer).execute("SELECT a, b FROM df WHERE b IS NULL");
+  expect(padded.keys("a").as_series().items<double>() == std::vector<double>({3}), "an Outer policy queries the padded rows");
+}
+
+void test_catalog_grouping() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::RaggedPolicy;
+  using pluss::kindle::Stream;
+  namespace pol = pluss::mic::Policy;
+  using Names = std::vector<std::string_view>;
+  const auto df = DataFrame({
+      {"city", Shelf(text_note({"Accra", "Tema", "Accra", "Kumasi", "Tema", "Accra"}))},
+      {"sales", Shelf(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50, 60}),
+                      pluss::make_series(std::vector<bool>{true, true, false, true, true, true}))},
+      {"units", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4, 2, 1}))},
+  });
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    bool ok = got.features() == d.features() && got.ncases() == d.ncases();
+    for (const auto& key : d.features())
+      ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+                     .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}}));
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("grouping matches DataFrame: ") + std::string(what));
+  };
+  const auto g = ct.group().by("city");
+  const auto dg = df.group().by({"city"});
+  same(g.sum(), dg.sum(), "sum");
+  same(g.mean(), dg.mean(), "mean");
+  same(g.count(), dg.count(), "count");
+  same(g.count("sales"), dg.count({"sales"}), "count of one key");
+  same(g.median(), dg.median(), "median");
+  same(g.std(), dg.std(), "std");
+  same(g.ndistinct(), dg.ndistinct(), "ndistinct");
+  same(g.min(Names{"units"}), dg.min(Names{"units"}), "min of a list");
+  same(g.agg({{"total", "sales", pluss::table::GroupOp::Sum}, {"n", "units", pluss::table::GroupOp::Count}}),
+       dg.agg({{"total", "sales", pluss::table::GroupOp::Sum}, {"n", "units", pluss::table::GroupOp::Count}}), "agg");
+  same(g.transform({{"avg", "units", pluss::table::GroupOp::Mean}}),
+       dg.transform({{"avg", "units", pluss::table::GroupOp::Mean}}), "transform");
+  same(g.filter(pluss::make_series(std::vector<bool>{true, false, true})),
+       dg.filter(pluss::make_series(std::vector<bool>{true, false, true})), "filter");
+  same(g.yield(), dg.yield(), "yield");
+  same(g.mode_ties("units"), dg.mode_ties("units"), "mode_ties");
+  pluss::table::DataFrame::GroupOptions sorted;
+  sorted.sort = true;
+  same(ct.group(sorted).by("city").sum(), df.group(sorted).by({"city"}).sum(), "sorted groups");
+  expect(g.split().size() == 3 && g.split().at("Accra").keys("units").size() == 3, "split: one Catalog per group");
+
+  // Ragged: city has 5 rows, sales 6, units 4 (head alignment).
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"city", Stream(text_note({"A", "B", "A", "B", "A"}))},
+      {"sales", Stream(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50, 60}))},
+      {"units", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))}});
+  const auto values = [](const Catalog& c, const std::string& key) { return c.keys(key).as_series().to(pluss::codem::ScalarType::Float64).items<double>(); };
+  const auto rg = ragged.group().by("city");
+  const auto sums = rg.sum();
+  expect(values(sums, "sales_sum") == std::vector<double>({90, 60}), "row 5 has no city, so its sale is in no group");
+  expect(values(sums, "units_sum") == std::vector<double>({4, 6}), "units: A has rows 0 and 2 (row 4 is absent), B rows 1 and 3");
+  const auto counts = rg.count();
+  expect(values(counts, "sales_count") == std::vector<double>({3, 2}) && values(counts, "units_count") == std::vector<double>({2, 2}),
+         "count counts each key's own entries: an absent entry is not counted");
+
+  auto policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.absent = pol::Absent::Fill;
+  policy.fill = 100.0;
+  expect(values(ragged.group({}, policy).by("city").sum(), "units_sum") == std::vector<double>({104, 6}),
+         "absent Fill: the missing unit of row 4 counts as 100");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.absent = pol::Absent::ForwardFill;
+  expect(values(ragged.group({}, policy).by("city").sum(), "units_sum") == std::vector<double>({8, 6}),
+         "absent ForwardFill: row 4 takes the last unit, 4");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.absent = pol::Absent::Null;
+  expect(values(ragged.group({}, policy).by("city").count(), "units_count") == std::vector<double>({2, 2}),
+         "absent Null: the entry is a null, still not counted");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.absent = pol::Absent::Error;
+  expect_pluss_error([&] { (void)ragged.group({}, policy).by("city").sum(); }, "absent Error refuses a missing entry");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.domain = pol::Domain::Shortest;
+  expect(values(ragged.group({}, policy).by("city").sum(), "sales_sum") == std::vector<double>({40, 60}),
+         "domain Shortest: only rows 0-3, which every key has");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.domain = pol::Domain::Exact;
+  expect_pluss_error([&] { (void)ragged.group({}, policy).by("city").sum(); }, "domain Exact refuses ragged keys");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.loss = pol::Loss::Error;
+  expect_pluss_error([&] { (void)ragged.group({}, policy).by("city").sum(); }, "loss Error refuses the sale in a row without a city");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.min_support = 3;
+  const auto supported = ragged.group({}, policy).by("city").sum();
+  expect(supported.keys("sales_sum").isnull().as_series().items<bool>() == std::vector<bool>({false, true}),
+         "min_support 3: group B has two sales, so its sum is null");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.alignment = pol::Matching::Tail;
+  // Tail: city fills rows 1-5 of 6, units rows 2-5; sales has every row.
+  expect(values(ragged.group({}, policy).by("city").sum(), "sales_sum") == std::vector<double>({20 + 40 + 60, 30 + 50}),
+         "alignment Tail: rows are counted from the last entry");
+
+  const auto with_nulls = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"city", Stream(text_note({"A", "A", "B"}))},
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 0, 3}), pluss::make_series(std::vector<bool>{true, false, true}))}});
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.nulls = pol::Nulls::Propagate;
+  expect(with_nulls.group({}, policy).by("city").sum().keys("v_sum").isnull().as_series().items<bool>() == std::vector<bool>({true, false}),
+         "nulls Propagate: a null in group A makes its sum null");
+
+  // A key with entries in only some groups: Preserve keeps only those, Pad all.
+  const auto partial = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"city", Stream(text_note({"A", "B", "C"}))},
+      {"v", Stream(pluss::make_series(std::vector<double>{5, 7}))}});
+  const auto kept = partial.group().by("city").sum();
+  expect(kept.keys("city").size() == 3 && kept.keys("v_sum").size() == 2, "Preserve: v has no entry for group C");
+  const auto aligned = kept.tabelize();
+  expect(aligned.ncases() == 3, "the result keys line up by group");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.materialize = pol::Materialize::Pad;
+  const auto padded = partial.group({}, policy).by("city").sum();
+  expect(padded.keys("v_sum").size() == 3 && padded.keys("v_sum").isnull().as_series().items<bool>()[2], "Pad: group C gets a null");
+  const auto parts = ragged.group().by("city").split();
+  expect(parts.at("A").keys("units").size() == 2 && parts.at("A").keys("sales").size() == 3, "split keeps each key's own entries");
+}
+
+void test_catalog_sort_builder() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::RaggedPolicy;
+  using pluss::kindle::Stream;
+  namespace pol = pluss::mic::Policy;
+  const auto df = DataFrame({
+      {"city", Shelf(text_note({"Tema", "Accra", "Tema", "Accra", "Kumasi"}))},
+      {"sales", Shelf(pluss::make_series(std::vector<double>{20, 10, 50, 30, 40}),
+                      pluss::make_series(std::vector<bool>{true, true, true, false, true}))},
+      {"units", Shelf(pluss::make_series(std::vector<double>{2, 1, 2, 3, 1}))},
+  });
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    bool ok = got.features() == d.features() && got.ncases() == d.ncases();
+    for (const auto& key : d.features())
+      ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+                     .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}}));
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("sort builder matches DataFrame: ") + std::string(what));
+  };
+  same(ct.sort().by("sales").yield(), df.sort().by("sales").yield(), "by one key");
+  same(ct.sort().by("sales").desc().yield(), df.sort().by("sales").desc().yield(), "desc");
+  same(ct.sort().by("sales").nulls_first().yield(), df.sort().by("sales").nulls_first().yield(), "nulls_first");
+  same(ct.sort().by("units").then("sales").desc().yield(), df.sort().by("units").then("sales").desc().yield(), "then");
+  same(ct.sort().by({"city", "units"}).yield(), df.sort().by({"city", "units"}).yield(), "two keys");
+  same(ct.sort().by("units").within("city").yield(), df.sort().by("units").within("city").yield(), "within");
+  same(ct.sort(false).by("units").yield(), df.sort(false).by("units").yield(), "descending builder");
+  const std::vector<DataFrame::ArrangeSpec> specs{{"city", true, true}, {"sales", false, true}};
+  same(ct.sort().by(pluss::msharp::RangeView::Of<DataFrame::ArrangeSpec>(specs)).yield(),
+       df.sort().by(pluss::msharp::RangeView::Of<DataFrame::ArrangeSpec>(specs)).yield(), "arrange specs");
+  same(ct.sort().by("sales").head(2), df.sort().by("sales").head(2), "head");
+  same(ct.sort().by("sales").tail(2), df.sort().by("sales").tail(2), "tail");
+  expect(ct.sort().by("sales").order().as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>() ==
+             df.sort().by("sales").order().as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>(),
+         "order matches DataFrame");
+  expect(ct.sort("units").keys("units").size() == 5, "the legacy sort(key) still sorts by a key");
+
+  // Ragged: v has rows 0-4, w rows 0-2.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{5, 1, 4, 2, 3}))},
+      {"w", Stream(pluss::make_series(std::vector<double>{30, 10, 20}))}});
+  const auto values = [](const Catalog& c, const std::string& key) { return c.keys(key).as_series().items<double>(); };
+  const auto by_w = ragged.sort().by("w").yield();
+  expect(values(by_w, "w") == std::vector<double>({10, 20, 30}) && values(by_w, "v") == std::vector<double>({1, 4, 5, 2, 3}),
+         "Skip: rows 3 and 4 have no w, so they follow in their own order");
+  expect(values(ragged.sort().by("v").yield(), "w") == std::vector<double>({10, 20, 30}),
+         "sorting by v moves each w entry with its row: rows 1, 2, 0 by v (1, 4, 5)");
+  auto policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.absent = pol::Absent::Null;
+  expect(values(ragged.sort(policy).by("w").nulls_first().yield(), "v") == std::vector<double>({2, 3, 1, 4, 5}),
+         "Null: a missing w sorts as a null, here first");
+  policy.absent = pol::Absent::Fill;
+  policy.fill = 15.0;
+  expect(values(ragged.sort(policy).by("w").yield(), "v") == std::vector<double>({1, 2, 3, 4, 5}),
+         "Fill 15: rows 3 and 4 sort between w = 10 and w = 20");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.absent = pol::Absent::Error;
+  expect_pluss_error([&] { (void)ragged.sort(policy).by("w").yield(); }, "Error refuses a missing sort-key entry");
+  policy = RaggedPolicy::defaults(pol::Operation::Reduce);
+  policy.domain = pol::Domain::Shortest;
+  const auto shortest = ragged.sort(policy).by("v").yield();
+  expect(values(shortest, "v") == std::vector<double>({1, 4, 5}) && shortest.keys("w").size() == 3,
+         "Shortest: only the rows both keys have take part");
+  expect(ragged.sort().by("w").head(2).keys("v").size() == 2, "head takes the first rows of the order");
+}
+
+pluss::Timeline days(std::vector<std::string_view> iso) {
+  const std::array<std::int64_t, 1> shape{static_cast<std::int64_t>(iso.size())};
+  return pluss::codeh::ops_internal::timeline_from_utf8(std::span<const std::string_view>(iso.data(), iso.size()),
+                                                        std::span<const std::int64_t>(shape.data(), shape.size()));
+}
+
+void test_catalog_time_series() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  using WS = pluss::table::WindowStatistic;
+  const std::vector<std::string_view> iso{"2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z", "2024-01-03T00:00:00Z",
+                                          "2024-01-04T00:00:00Z", "2024-01-05T00:00:00Z", "2024-01-06T00:00:00Z"};
+  const auto axis = Shelf(days(iso));
+  const auto df = DataFrame({
+      {"a", Shelf(pluss::make_series(std::vector<double>{1, 3, 2, 5, 4, 6}))},
+      {"b", Shelf(pluss::make_series(std::vector<double>{10, 0, 30, 40, 0, 60}),
+                  pluss::make_series(std::vector<bool>{true, false, true, true, false, true}))},
+      {"g", Shelf(text_note({"x", "y", "x", "y", "x", "y"}))},
+  }, axis);
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    bool ok = got.ncases() == d.ncases();
+    for (const auto& key : d.features())
+      ok = ok && got.get(key).has_value() &&
+           DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+               .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}}));
+    ok = ok && got.features().size() == d.features().size();
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("time series match DataFrame: ") + std::string(what));
+  };
+  const auto ab = std::vector<std::string_view>{"a", "b"};
+  const auto cts = ct.keys(ab).ts();
+  const auto dts = df.features(ab).ts();
+  same(cts.returns(), dts.returns(), "returns");
+  same(cts.lag(2), dts.lag(2), "lag");
+  same(cts.rolling(3), dts.rolling(3), "rolling by count");
+  same(cts.rolling("2D", WS::Sum), dts.rolling("2D", WS::Sum), "rolling by duration");
+  same(cts.expanding(WS::Std), dts.expanding(WS::Std), "expanding");
+  same(cts.ewm(0.5), dts.ewm(0.5), "ewm");
+  same(cts.weigh(std::vector<double>{0.25, 0.75}), dts.weigh(std::vector<double>{0.25, 0.75}), "weigh");
+  same(cts.zscore_rolling(3), dts.zscore_rolling(3), "zscore_rolling");
+  same(cts.fill_gaps(), dts.fill_gaps(), "fill_gaps");
+  same(cts.lag_block(std::vector<std::int64_t>{1, 2}), dts.lag_block(std::vector<std::int64_t>{1, 2}), "lag_block");
+  same(cts.rolling_block(std::vector<std::int64_t>{2, 3}), dts.rolling_block(std::vector<std::int64_t>{2, 3}), "rolling_block");
+  same(ct.ts().grouped("g", 2, WS::Sum), df.ts().grouped("g", 2, WS::Sum), "grouped by a key");
+  same(ct.ts({.group = "g"}).window("2D").sum("a"),
+       df.ts(pluss::table::TsOptions{.group = pluss::table::TsGroup(df.features("g"))}).window("2D").sum("a"),
+       "grouped time window");
+  same(cts.resample("2D").sum(), dts.resample("2D").sum(), "resample on the axis");
+  same(cts.asfreq("12H"), dts.asfreq("12H"), "asfreq");
+  same(cts.sort(false), dts.sort(false), "sort");
+  same(cts.calendar(), dts.calendar(), "calendar");
+  same(cts.add(ct.keys(ab)), dts.add(df.features(ab)), "add");
+  const std::vector<DataFrame::WindowSpec> specs{{"a_mean", "a", pluss::table::ShelfWindowOp::RollingMean, 2, 1}};
+  same(cts.window(specs), dts.window(specs), "window specs");
+
+  // Ragged: b has only the 1st, 3rd, 4th and 6th days; each key runs on its own.
+  const auto b_days = Shelf(days({iso[0], iso[2], iso[3], iso[5]}));
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 3, 2, 5, 4, 6})).with_label(axis)},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 30, 40, 60})).with_label(b_days)}});
+  const auto values = [](const Catalog& c, const std::string& key) { return c.keys(key).as_series().items<double>(); };
+  const auto rolled = ragged.ts().rolling(2, WS::Sum);
+  expect(rolled.keys("b").size() == 4 && values(rolled, "b")[1] == 40 && values(rolled, "b")[3] == 100,
+         "rolling by count runs over b's own four entries (10+30, 40+60)");
+  const auto by_time = ragged.ts().rolling("2D", WS::Sum);
+  expect(values(by_time, "b") == std::vector<double>({10, 30, 70, 60}),
+         "rolling 2 days follows b's own dates: 3rd+4th = 70, the 6th has no neighbour within two days");
+  const auto bins = ragged.ts().resample("2D").sum();
+  expect(values(bins, "b") == std::vector<double>({10, 70, 60}) && values(bins, "a") == std::vector<double>({4, 7, 10}),
+         "resample: each key fills the two-day bins from its own entries");
+  const std::vector<DataFrame::WindowSpec> b_specs{{"b_mean", "b", pluss::table::ShelfWindowOp::RollingMean, 2, 1}};
+  const auto spec_out = ragged.ts().window(b_specs);
+  expect(values(spec_out, "b_mean") == std::vector<double>({10, 20, 35, 50}) && spec_out.keys("a").size() == 6 &&
+             values(spec_out, "a") == std::vector<double>({1, 3, 2, 5, 4, 6}),
+         "window specs: b's spec runs on b's entries, a has none and is kept as it is");
+  const auto diffs = ragged.ts().diff();
+  expect(diffs.keys("b").size() == 4 && values(diffs, "b")[2] == 10, "diff of b steps over its own entries (40 - 30)");
+}
+
+void test_catalog_extract_and_span() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    bool ok = got.ncases() == d.ncases() && got.features().size() == d.features().size();
+    for (const auto& key : d.features())
+      ok = ok && got.get(key).has_value() &&
+           DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+               .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}}));
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("matches DataFrame: ") + std::string(what));
+  };
+  const auto df = DataFrame({{"code", Shelf(text_note({"AB-12", "CD-34", "EF-56"}))},
+                             {"when", Shelf(days({"2024-01-01T00:00:00Z", "2024-01-03T00:00:00Z", "2024-01-06T00:00:00Z"}))}});
+  const auto ct = df.kindelize();
+  const std::vector<std::string_view> names{"letters", "digits"};
+  same(ct.keys({"code"}).nt().extract("([A-Z]+)-([0-9]+)", names),
+       df.features({"code"}).nt().extract("([A-Z]+)-([0-9]+)", names), "nt().extract");
+  expect_pluss_error([&] { (void)ct.nt().extract("(.)"); }, "extract needs exactly one key");
+  const auto start = days({"2024-01-01T00:00:00Z"});
+  same(ct.keys({"when"}).tl().span(start, pluss::table::TimeUnit::Days),
+       df.features({"when"}).tl().span(start, pluss::table::TimeUnit::Days), "tl().span to one time");
+
+  // Ragged: each key's span is over its own entries.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"start", Stream(days({"2024-01-02T00:00:00Z", "2024-01-04T00:00:00Z"}))},
+      {"stop", Stream(days({"2024-01-05T00:00:00Z", "2024-01-05T00:00:00Z", "2024-01-09T00:00:00Z"}))}});
+  const auto spans = ragged.tl().span(start, pluss::table::TimeUnit::Days);
+  expect(spans.keys("start").size() == 2 && spans.keys("stop").size() == 3 &&
+             spans.keys("stop").as_series().to(pluss::codem::ScalarType::Float64).items<double>() == std::vector<double>({-4, -4, -8}),
+         "span: each key on its own entries (from each stop back to the 1st: 4, 4 and 8 days, signed)");
+}
+
+void test_catalog_loc() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const auto df = DataFrame({{"v", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+                             {"w", Shelf(pluss::make_series(std::vector<double>{10, 20, 30, 40}))}})
+                      .labels().set(text_note({"p", "q", "r", "s"}));
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    bool ok = got.ncases() == d.ncases() && got.features() == d.features();
+    for (const auto& key : d.features())
+      ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+                     .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}}));
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("loc matches DataFrame's case selection: ") + std::string(what));
+  };
+  same(ct.loc("q"), df.case_study().labels("q"), "one label");
+  same(ct.loc({"s", "p"}), df.case_study().labels({"s", "p"}), "several labels");
+  same(ct.loc("q", "s"), df.case_study().span("q", "s"), "from one label to another");
+  same(ct.loc(Stream(text_note({"r"}))), df.case_study().labels(Shelf(text_note({"r"}))), "labels as a stream");
+  const auto unlabelled = DataFrame({{"v", Shelf(pluss::make_series(std::vector<double>{5, 6, 7}))}}).kindelize();
+  expect(unlabelled.loc(1).keys("v").as_series().items<double>() == std::vector<double>({6}),
+         "an integer label (a default position label) selects that row");
+
+  // Ragged, labelled: w has only q and s.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4})).with_label(Shelf(text_note({"p", "q", "r", "s"})))},
+      {"w", Stream(pluss::make_series(std::vector<double>{20, 40})).with_label(Shelf(text_note({"q", "s"})))}});
+  const auto at_r = ragged.loc("r");
+  expect(at_r.keys("v").size() == 1 && at_r.keys("w").size() == 0, "row r: v has an entry, w has none");
+  const auto from_q = ragged.loc("q", "s");
+  expect(from_q.keys("v").as_series().items<double>() == std::vector<double>({2, 3, 4}) &&
+             from_q.keys("w").as_series().items<double>() == std::vector<double>({20, 40}),
+         "rows q to s: each key keeps its own entries in them");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -3393,6 +3836,12 @@ int main(int argc, char** argv) {
     test_catalog_rows();
     test_catalog_labels();
     test_catalog_reshape();
+    test_catalog_sql();
+    test_catalog_grouping();
+    test_catalog_sort_builder();
+    test_catalog_time_series();
+    test_catalog_extract_and_span();
+    test_catalog_loc();
     test_catalog_stream_math_parity();
     test_catalog_observation_states();
     test_catalog_sort_group_missing();
