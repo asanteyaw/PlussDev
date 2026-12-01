@@ -5,12 +5,13 @@
 It is started by the PlussII extension for VS Code with the environment of a PlussII kernel (from its kernel.json) and
 answers requests one JSON line at a time on its standard input:
 
-    {"id": 7, "earlier": ["cell text", ...], "cell": "cell text"}
+    {"id": 7, "earlier": ["cell text", ...], "cell": "cell text"}       (earlier: the notebook's other cells)
     -> {"id": 7, "diagnostics": [{"line": 3, "column": 12, "severity": "error", "message": "use of undeclared identifier 'x'"}]}
 
-Lines and columns count from 1. The cell is read the way the kernel runs it: after the cells above it (each without a
-final bare expression, which only shows a value), with its own last bare expression shown, against the same prelude and
-compiler options. A name a cell defines again is not reported: running a cell again is how a notebook is used, and the
+Lines and columns count from 1. The cell is read the way the kernel runs it: after the other cells (each without a final
+bare expression, which only shows a value), with its own last bare expression shown, against the same prelude and
+compiler options. The editor sends the notebook's other cells, below this one as well as above: what a kernel knows is
+what has run, and a cell further down may have. A name a cell defines again is not reported: running a cell again is how a notebook is used, and the
 kernel renames such a name when it runs. The prelude is compiled once and kept, so a request takes a fraction of the time
 the first one does.
 """

@@ -1,8 +1,10 @@
 // PlussII Notebook: underline the errors of a C++ cell while it is typed, without running it.
 //
-// For a notebook whose kernel is a PlussII kernel, each C++ cell is sent, with the cells above it, to cell_check.py, the
-// checker that comes with that kernel (it uses the kernel's own compiler setup), and what it reports is shown as the
-// editor's problems. One checker runs per kernel and stays up, so only the first check waits for the prelude to compile.
+// For a notebook whose kernel is a PlussII kernel, each C++ cell is sent, with the notebook's other C++ cells, to
+// cell_check.py, the checker that comes with that kernel (it uses the kernel's own compiler setup), and what it reports
+// is shown as the editor's problems. A name any other cell defines is known, above the cell or below it: as in any
+// notebook, what counts is what has run, and a cell further down may well have. One checker runs per kernel and stays
+// up, so only the first check waits for the prelude to compile.
 const vscode = require("vscode");
 const childProcess = require("child_process");
 const fs = require("fs");
@@ -124,7 +126,10 @@ async function checkCell(notebook, cell) {
   if (!isCppCell(cell)) return;
   const checker = checkerFor(notebook);
   if (!checker) return;
-  const earlier = notebook.getCells().slice(0, cell.index).filter(isCppCell).map((c) => c.document.getText());
+  // The cells above first, then those below, so the names of both are known when this one is read.
+  const cells = notebook.getCells();
+  const others = cells.slice(0, cell.index).concat(cells.slice(cell.index + 1));
+  const earlier = others.filter(isCppCell).map((c) => c.document.getText());
   const version = cell.document.version;
   const found = await checker.check(earlier, cell.document.getText());
   if (cell.document.version !== version) return;  // typed on since: a newer check is coming
@@ -140,17 +145,18 @@ async function checkCell(notebook, cell) {
   }));
 }
 
-function schedule(notebook, cell) {
+function schedule(notebook, cell, later) {
   const key = cell.document.uri.toString();
   clearTimeout(timers.get(key));
   const delay = vscode.workspace.getConfiguration("plussNotebook").get("checkDelayMs", 500);
-  timers.set(key, setTimeout(() => { timers.delete(key); checkCell(notebook, cell); }, delay));
+  timers.set(key, setTimeout(() => { timers.delete(key); checkCell(notebook, cell); }, later ? 3 * delay : delay));
 }
 
-// A cell's errors can depend on the cells above it, so a change is followed by a check of it and of the cells below.
-function scheduleFrom(notebook, index) {
-  for (const cell of notebook.getCells().slice(index)) {
-    if (isCppCell(cell)) schedule(notebook, cell);
+// A cell's errors can depend on any other cell, so a change is followed by a check of every cell: the one changed
+// first, the others once typing has paused a little longer.
+function scheduleAll(notebook, changed) {
+  for (const cell of notebook.getCells()) {
+    if (isCppCell(cell)) schedule(notebook, cell, changed !== undefined && cell.index !== changed);
   }
 }
 
@@ -162,18 +168,18 @@ function activate(context) {
     const changed = event.document.uri.toString();
     for (const notebook of vscode.workspace.notebookDocuments) {
       const cell = notebook.getCells().find((c) => c.document.uri.toString() === changed);
-      if (cell) scheduleFrom(notebook, cell.index);
+      if (cell) scheduleAll(notebook, cell.index);
     }
   }));
-  context.subscriptions.push(vscode.workspace.onDidOpenNotebookDocument((notebook) => scheduleFrom(notebook, 0)));
+  context.subscriptions.push(vscode.workspace.onDidOpenNotebookDocument((notebook) => scheduleAll(notebook)));
   context.subscriptions.push(vscode.workspace.onDidChangeNotebookDocument((event) => {
     // A kernel chosen for the notebook (its metadata changed) or cells added or removed: check again.
-    if (event.metadata || event.contentChanges.length > 0) scheduleFrom(event.notebook, 0);
+    if (event.metadata || event.contentChanges.length > 0) scheduleAll(event.notebook);
   }));
   context.subscriptions.push(vscode.workspace.onDidCloseNotebookDocument((notebook) => {
     for (const cell of notebook.getCells()) problems.delete(cell.document.uri);
   }));
-  for (const notebook of vscode.workspace.notebookDocuments) scheduleFrom(notebook, 0);
+  for (const notebook of vscode.workspace.notebookDocuments) scheduleAll(notebook);
   context.subscriptions.push({ dispose: () => { for (const checker of checkers.values()) checker.dispose(); } });
 }
 
