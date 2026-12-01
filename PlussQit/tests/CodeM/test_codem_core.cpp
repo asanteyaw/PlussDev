@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include "CodeM/core/SeriesBody.h"
+#include "pluss/codem/series_factory.h"  // pluss::series::zeros / empty: the public factories
 
 using pluss::codem::Series;
 using pluss::codem::ScalarType;
