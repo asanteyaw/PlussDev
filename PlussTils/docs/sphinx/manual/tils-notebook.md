@@ -151,7 +151,7 @@ pluss kernel remove transient-mps
 pluss kernel purge
 ```
 
-`list` shows the kernels with their names and the download each one runs. `remove` unregisters a kernel and deletes its shared library. It leaves the download and your notebooks alone. `purge` does the same for every PlussII kernel: it lists them and asks before it removes any (`--yes` removes them without asking). `pluss kernel check --name transient-mps` checks one of them.
+`list` shows each kernel's name and the path of the download it runs. `remove` unregisters a kernel and deletes its shared library. It leaves the download and your notebooks alone. `purge` does the same for every PlussII kernel: it lists them and asks before it removes any (`--yes` removes them without asking). `pluss kernel check --name transient-mps` checks one of them.
 
 ### VS Code: suggestions as you type
 

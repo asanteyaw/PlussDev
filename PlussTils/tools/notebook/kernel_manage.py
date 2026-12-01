@@ -5,7 +5,7 @@
     pluss kernel purge [--yes]
 
 Several PlussII kernels can be installed side by side, each under its own name (see `pluss kernel install --name`).
-`list` shows each one with what editors call it and the download it runs; `remove` unregisters one and deletes the shared
+`list` shows each one's name and the path of the download it runs; `remove` unregisters one and deletes the shared
 library it was given, and touches nothing else (not the download, not the notebooks). `purge` removes every PlussII
 kernel the same way, after asking (--yes answers for you).
 """
@@ -33,12 +33,16 @@ def list_kernels():
     if not kernels:
         print("No PlussII kernel is installed. Run  pluss kernel install  (add --name to choose its name).")
         return 0
-    rows = [("name", "shown as", "download")]
-    rows += [(name, spec.display_name, installer.download_of(spec) or "(unknown)") for name, spec in kernels]
-    widths = [max(len(row[i]) for row in rows) for i in range(2)]
-    for row in rows:
-        print("  %-*s   %-*s   %s" % (widths[0], row[0], widths[1], row[1], row[2]))
+    print_kernels(kernels)
     return 0
+
+
+def print_kernels(kernels):
+    """Each kernel's name and the path of the download it runs."""
+    rows = [("name", "path")] + [(name, installer.download_of(spec) or "(unknown)") for name, spec in kernels]
+    width = max(len(row[0]) for row in rows)
+    for row in rows:
+        print("  %-*s   %s" % (width, row[0], row[1]))
 
 
 def remove_kernel(name):
@@ -51,7 +55,7 @@ def remove_kernel(name):
     from jupyter_client.kernelspec import KernelSpecManager
     library = (kernels[name].env or {}).get("PLUSS_LIBRARY", "")
     KernelSpecManager().remove_kernel_spec(name)
-    print("removed the kernel '%s' (%s)" % (name, kernels[name].display_name))
+    print("removed the kernel '%s'" % name)
     # Only the folder this installer made for the kernel's library goes; a library anywhere else was not ours to make.
     own_folder = os.path.dirname(installer.kernel_library(name))
     if library and os.path.dirname(library) == own_folder and os.path.isdir(own_folder):
@@ -66,8 +70,7 @@ def purge_kernels(yes):
         print("No PlussII kernel is installed: nothing to remove.")
         return 0
     print("These PlussII kernels will be removed:")
-    for name, spec in kernels:
-        print("  %s   (%s)" % (name, spec.display_name))
+    print_kernels(kernels)
     if not yes:
         if not sys.stdin.isatty():
             print("Not removed: there is no one to ask. Run  pluss kernel purge --yes  to remove them without asking.")
