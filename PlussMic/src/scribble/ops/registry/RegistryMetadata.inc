@@ -3,8 +3,8 @@
 
 namespace {
 
-// A field's ptype is its Slot's: a null is one of a scribble field's kinds, so cells of one kind with nulls are
-// "Mixed". The dtype is the one dtype its non-null cells share ("mixed" when they differ).
+// A field's ptype is its Slot's: nulls are missing values inside the field's one kind, and only cells of differing
+// kinds are "Mixed". The dtype is the one dtype its non-null cells share ("mixed" when they differ).
 std::string field_ptype(const Slot& slot) { return slot.ptype(); }
 
 std::string field_dtype(const Slot& slot) {

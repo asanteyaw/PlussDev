@@ -133,7 +133,7 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
   return SlotProfile{
       .kind = *seen_kind,
       .has_null = has_null,
-      .stream_compatible = !has_null && scalar_like && one_dtype};
+      .stream_compatible = scalar_like && one_dtype};  // nulls are a Stream's validity mask
 }
 
 std::string slot_kind_name(SlotKind kind) {
@@ -776,7 +776,7 @@ public:
     profile_cache_ = SlotProfile{
         .kind = all_null ? SlotKind::Null : slot_kind,
         .has_null = has_null,
-        .stream_compatible = !has_null};
+        .stream_compatible = !all_null};
     // A plain CPU column already is the Shelf view of this Slot. Keep it and
     // pack the per-cell buffers only when a cell-level operation needs them,
     // so a Shelf result becomes a Slot without copying it.
@@ -908,22 +908,30 @@ public:
       profile.has_null = added_kind == SlotKind::Null;
       profile.stream_compatible = added_kind != SlotKind::Null;
     } else if (added_kind == SlotKind::Null) {
-      profile.has_null = true;
-      profile.stream_compatible = false;
+      profile.has_null = true;  // a missing value: the slot keeps its kind and stays a Stream
     } else if (profile.kind == SlotKind::Null) {
-      profile.kind = added_kind;
-      profile.stream_compatible = false;
+      profile.kind = added_kind;  // the first value among nulls decides the kind
+      profile.stream_compatible = true;
     } else if (profile.kind != added_kind) {
       profile.kind = SlotKind::Mixed;
       profile.stream_compatible = false;
     } else if (added_kind == SlotKind::Series && profile.stream_compatible) {
+      // The dtype of the slot's first value (cells before it may be null).
       const auto dtype = std::get<pluss::Series>(value).scalar_type();
       if (packed_) {
-        const auto first_tag = static_cast<std::uint8_t>(packed_->refs.front() >> 56);
-        profile.stream_compatible = first_tag == static_cast<std::uint8_t>(dtype);
+        for (const auto ref : packed_->refs) {
+          const auto tag = static_cast<std::uint8_t>(ref >> 56);
+          if (tag == kNullTag) continue;
+          profile.stream_compatible = tag == static_cast<std::uint8_t>(dtype);
+          break;
+        }
       } else {
-        const auto& first = std::get<pluss::Series>(values_cache_->front());
-        profile.stream_compatible = first.scalar_type() == dtype;
+        for (const auto& cell : *values_cache_) {
+          if (const auto* first = std::get_if<pluss::Series>(&cell)) {
+            profile.stream_compatible = first->scalar_type() == dtype;
+            break;
+          }
+        }
       }
     }
     if (packed_) {
@@ -1163,7 +1171,7 @@ public:
     if (mixed) profile_cache_ = SlotProfile{.kind = SlotKind::Mixed, .has_null = has_null, .stream_compatible = false};
     else if (!kind) profile_cache_ = SlotProfile{.kind = SlotKind::Null, .has_null = true, .stream_compatible = false};
     else if (numeric_tags > 1) profile_cache_ = SlotProfile{.kind = SlotKind::Series, .has_null = has_null, .stream_compatible = false};
-    else profile_cache_ = SlotProfile{.kind = *kind, .has_null = has_null, .stream_compatible = !has_null};
+    else profile_cache_ = SlotProfile{.kind = *kind, .has_null = has_null, .stream_compatible = true};
   }
 
   // A packed copy holding the given cells, in the given order.

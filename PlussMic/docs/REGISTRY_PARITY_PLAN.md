@@ -188,8 +188,11 @@ In `ops/registry/RegistryMetadata.inc`, all through the bookkeeping layer.
 
 - `height width length` (Catalog's size words), `title`/`title_` (kept by
   copies), `info`, `info_string`, `scribbelize` (identity).
-- `ptypes`: each field's Slot ptype (a null is one of a scribble field's
-  kinds, so one kind with nulls is "Mixed", user's ruling). `dtypes`:
+- `ptypes`: each field's Slot ptype. A null is a missing value inside one
+  kind, so Series cells with nulls are "Series"; only cells of differing kinds
+  are "Mixed" (user's ruling, 2026-12-01; an earlier note here had it wrong).
+  A one-kind field with nulls is also Stream-compatible (nulls are the
+  Stream's validity mask), so it takes the Catalog path. `dtypes`:
   `ptype<dtype>` with the dtype the non-null cells share, else `mixed`. Both
   are Slots in `fields()` order (DR6).
 - `count_kinds`: a Registry, one state per field labelled by name; Slot's

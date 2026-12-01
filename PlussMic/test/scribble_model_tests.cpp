@@ -579,7 +579,10 @@ void test_slot_methods() {
       as_series_i64(3),
   });
   expect(nullable.kind() == SlotKind::Series, "nullable homogeneous Slot kind should ignore nulls");
-  expect_throw([&]() { (void)nullable.kindelize(); }, "nullable Slot should reject kindelize");
+  // Nulls are missing values within the one kind: the slot is a Stream, its nulls the Stream's nulls.
+  const auto nullable_stream = nullable.kindelize();
+  expect(nullable_stream.size() == 4 && nullable_stream.nnull() == 1 && nullable.ptype() == "Series",
+         "a nullable one-kind Slot kindelizes, keeping its null");
   const auto null_mask = nullable.isnull();
   const auto present_mask = nullable.notnull();
   const auto invalid_mask = nullable.invalid();
@@ -1487,7 +1490,10 @@ void test_slot_value_cells() {
   // A whole column converts implicitly, as to a Shelf or a Stream; a null is part of the slot's ptype.
   const Slot column = pluss::make_series(std::vector<double>{1, 2, 3});
   expect(column.size() == 3 && column.ptype() == "Series", "a Series column is a Series Slot");
-  expect(Slot({as_series_f64(1), pluss::series::null}).ptype() == "Mixed", "one kind with a null is Mixed");
+  // A null is a missing value within one kind: a Series slot with a null is a Series slot, and still a Stream.
+  const Slot gappy({as_series_f64(1), pluss::series::null, as_series_f64(3)});
+  expect(gappy.ptype() == "Series" && gappy.kindelize().size() == 3 && gappy.kindelize().nnull() == 1,
+         "one kind with nulls is that kind");
 
   // Callbacks receive and return SlotValue.
   const auto doubled = Slot({as_series_f64(1), as_series_f64(2), pluss::series::null}).map([](const SlotValue& v) -> SlotValue {

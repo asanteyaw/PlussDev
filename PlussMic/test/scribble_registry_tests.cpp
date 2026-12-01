@@ -192,14 +192,14 @@ void test_metadata_and_labels() {
          "height, width and length match Catalog");
   expect(rg.title("t").title() == "t" && rg.title().empty(), "title is kept by copies, not shared");
 
-  // ptypes follow Slot: a null is part of a field's kinds.
+  // ptypes follow Slot: a null is a missing value within a field's one kind; only differing kinds are Mixed.
   Registry kinds({{"n", Slot({num(1), num(2)})}, {"nn", Slot({num(1), pluss::series::null})}, {"m", Slot({num(1), txt("a")})}});
   const auto pt = texts(kinds.ptypes());
   expect(pt[0] == kinds.fields("n").ptype() && pt[1] == kinds.fields("nn").ptype() && pt[2] == kinds.fields("m").ptype(),
          "ptypes is each field's Slot ptype");
-  expect(pt[1] != pt[0], "a field with a null reports its null in the ptype");
+  expect(pt[0] == "Series" && pt[1] == "Series" && pt[2] == "Mixed", "nulls stay in the kind; differing kinds are Mixed");
   const auto dt = texts(kinds.dtypes());
-  expect(dt[0] == pt[0] + "<float64>" && dt[2] == pt[2] + "<mixed>", "dtypes is ptype<dtype>");
+  expect(dt[0] == "Series<float64>" && dt[1] == "Series<float64>" && dt[2] == "Mixed<mixed>", "dtypes is ptype<dtype>");
 
   // count_kinds: one state per field, labelled by the field name; mixed fields count too.
   const Registry nonfinite({{"a", Slot({num(1), num(std::numeric_limits<double>::quiet_NaN()), pluss::series::null})},

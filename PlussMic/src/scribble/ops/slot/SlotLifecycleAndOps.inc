@@ -129,7 +129,7 @@ std::string Slot::ptype() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   const auto& profile = slot_profile(impl_ref_());
   if (profile.kind == SlotKind::Null) return "null";
-  if (profile.has_null && profile.kind != SlotKind::Empty) return "Mixed";
+  // A null is a missing value inside any one kind: Series cells with nulls are a Series slot, not a mixed one.
   return slot_kind_name(profile.kind);
 }
 
