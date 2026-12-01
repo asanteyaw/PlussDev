@@ -100,6 +100,7 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
   std::optional<pluss::codem::ScalarType> series_dtype;
   bool has_null = false;
   bool scalar_like = true;
+  bool one_dtype = true;  // number cells of differing dtypes are one kind but not one Stream
 
   for (const auto& value : values) {
     const auto value_kind = slot_kind_of_value(value);
@@ -119,7 +120,7 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
       if (!series_dtype.has_value()) {
         series_dtype = s.scalar_type();
       } else if (*series_dtype != s.scalar_type()) {
-        return SlotProfile{.kind = SlotKind::Series, .has_null = has_null, .stream_compatible = false};
+        one_dtype = false;  // keep scanning: a later cell of another kind still makes the slot Mixed
       }
     }
   }
@@ -131,7 +132,7 @@ SlotProfile analyze_slot(const std::vector<detail::SlotCell>& values) {
   return SlotProfile{
       .kind = *seen_kind,
       .has_null = has_null,
-      .stream_compatible = !has_null && scalar_like};
+      .stream_compatible = !has_null && scalar_like && one_dtype};
 }
 
 std::string slot_kind_name(SlotKind kind) {

@@ -104,7 +104,8 @@ inline const Kinds duration_only{Mixed::Only, SlotKind::Duration};
 
 } // namespace Policy
 
-// One Slot cell: null or one Series, Note, Timeline or Duration value. It is what a cell is going in (Slot({...}),
+// One Slot cell: null or one Series, Note, Timeline or Duration value (the Pluss types; a cell never holds a native
+// C++ value, and a null is part of its Slot's ptype). It is what a cell is going in (Slot({...}),
 // push, callbacks) and coming out (value(), reductions, callbacks). Reading it as the wrong kind, or reading a null
 // as a value, raises pluss::Error naming the kind it holds.
 class SlotValue {
@@ -115,13 +116,6 @@ public:
   SlotValue(pluss::Note value);      // NOLINT(google-explicit-constructor)
   SlotValue(pluss::Timeline value);  // NOLINT(google-explicit-constructor)
   SlotValue(pluss::Duration value);  // NOLINT(google-explicit-constructor)
-  SlotValue(const char* text);       // NOLINT(google-explicit-constructor)
-  SlotValue(std::string_view text);  // NOLINT(google-explicit-constructor)
-  SlotValue(const std::string& text);  // NOLINT(google-explicit-constructor)
-  // A number cell keeps the number's own dtype (bool, an integer width, float or double).
-  template <typename T>
-    requires std::is_arithmetic_v<T>
-  SlotValue(T value) : SlotValue(number(value)) {}  // NOLINT(google-explicit-constructor)
   // Internal: a stored cell.
   explicit SlotValue(detail::SlotCell cell);
 
@@ -142,18 +136,6 @@ private:
   friend class Registry;
   friend struct detail::SlotKindAccess;
   friend struct detail::RegistryAccess;
-  template <typename T>
-  static pluss::Series number(T value) {
-    if constexpr (std::is_same_v<T, bool>) return number_bool(value);
-    else if constexpr (std::is_floating_point_v<T>) return sizeof(T) <= sizeof(float) ? number_f32(static_cast<float>(value)) : number_f64(static_cast<double>(value));
-    else if constexpr (std::is_signed_v<T>) return number_signed(static_cast<std::int64_t>(value), sizeof(T));
-    else return number_unsigned(static_cast<std::uint64_t>(value), sizeof(T));
-  }
-  static pluss::Series number_bool(bool value);
-  static pluss::Series number_f32(float value);
-  static pluss::Series number_f64(double value);
-  static pluss::Series number_signed(std::int64_t value, std::size_t width);
-  static pluss::Series number_unsigned(std::uint64_t value, std::size_t width);
   const detail::SlotCell& cell() const;
 
   std::optional<detail::SlotCell> value_{};
@@ -162,6 +144,13 @@ private:
 class Slot {
 public:
   Slot();
+  // A whole Pluss column as a Slot of one kind, as Shelf takes one (a Slot has no case labels):
+  // Slot(pluss::make_series({1, 2, 3})), with an optional validity mask marking null cells.
+  Slot(const pluss::Series& data, std::optional<pluss::Series> validity_mask = std::nullopt);
+  Slot(const pluss::Note& data, std::optional<pluss::Series> validity_mask = std::nullopt);
+  Slot(const pluss::Timeline& data, std::optional<pluss::Series> validity_mask = std::nullopt);
+  Slot(const pluss::Duration& data, std::optional<pluss::Series> validity_mask = std::nullopt);
+  // Cells one by one, each its own Pluss value or null: Slot({series_cell, note_cell, pluss::series::null}).
   explicit Slot(std::vector<SlotValue> cells);
   Slot(std::initializer_list<SlotValue> cells);
   static Slot from_shelf(const pluss::table::Shelf& shelf);

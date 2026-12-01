@@ -35,8 +35,8 @@ void expect_pluss_error(Fn&& fn, std::string_view msg) {
   fail(msg);
 }
 
-pluss::scribble::SlotValue num(double v) { return v; }
-pluss::scribble::SlotValue txt(std::string v) { return v; }
+pluss::scribble::SlotValue num(double v) { return pluss::make_series(std::vector<double>{v}, {1}); }
+pluss::scribble::SlotValue txt(std::string v) { return pluss::make_note(v); }
 // One cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
 pluss::scribble::SlotValue cell(const Slot& slot, std::int64_t i) { return slot.slice(i, i + 1).value(); }
 

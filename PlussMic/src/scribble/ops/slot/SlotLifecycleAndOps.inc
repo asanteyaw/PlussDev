@@ -10,6 +10,14 @@ std::vector<detail::SlotCell> Slot::cells_of(std::span<const SlotValue> cells) {
   }
   return out;
 }
+Slot::Slot(const pluss::Series& data, std::optional<pluss::Series> validity_mask)
+    : Slot(from_shelf(pluss::table::Shelf(data, std::move(validity_mask)))) {}
+Slot::Slot(const pluss::Note& data, std::optional<pluss::Series> validity_mask)
+    : Slot(from_shelf(pluss::table::Shelf(data, std::move(validity_mask)))) {}
+Slot::Slot(const pluss::Timeline& data, std::optional<pluss::Series> validity_mask)
+    : Slot(from_shelf(pluss::table::Shelf(data, std::move(validity_mask)))) {}
+Slot::Slot(const pluss::Duration& data, std::optional<pluss::Series> validity_mask)
+    : Slot(from_shelf(pluss::table::Shelf(data, std::move(validity_mask)))) {}
 Slot::Slot(std::vector<SlotValue> cells) : Slot(cells_of(cells)) {}
 Slot::Slot(std::initializer_list<SlotValue> cells)
     : Slot(cells_of(std::span<const SlotValue>(cells.begin(), cells.size()))) {}
@@ -109,41 +117,6 @@ SlotValue::SlotValue(pluss::Series value) : SlotValue(detail::SlotCell{std::move
 SlotValue::SlotValue(pluss::Note value) : SlotValue(detail::SlotCell{std::move(value)}) {}
 SlotValue::SlotValue(pluss::Timeline value) : SlotValue(detail::SlotCell{std::move(value)}) {}
 SlotValue::SlotValue(pluss::Duration value) : SlotValue(detail::SlotCell{std::move(value)}) {}
-SlotValue::SlotValue(std::string_view text) : SlotValue(pluss::make_note(text)) {}
-SlotValue::SlotValue(const char* text) : SlotValue(std::string_view{text != nullptr ? text : ""}) {}
-SlotValue::SlotValue(const std::string& text) : SlotValue(std::string_view{text}) {}
-
-namespace {
-// One-cell Series of `dtype` holding `value` (the cell shape every Slot number has).
-template <typename T>
-pluss::Series slot_number_cell(T value, pluss::codem::ScalarType dtype) {
-  auto out = pluss::series::zeros({1}, dtype);
-  *reinterpret_cast<T*>(out.raw_data()) = value;
-  return out;
-}
-}  // namespace
-
-pluss::Series SlotValue::number_bool(bool value) { return slot_number_cell(value, pluss::codem::ScalarType::Bool); }
-pluss::Series SlotValue::number_f32(float value) { return slot_number_cell(value, pluss::codem::ScalarType::Float32); }
-pluss::Series SlotValue::number_f64(double value) { return slot_number_cell(value, pluss::codem::ScalarType::Float64); }
-pluss::Series SlotValue::number_signed(std::int64_t value, std::size_t width) {
-  using pluss::codem::ScalarType;
-  switch (width) {
-    case sizeof(std::int8_t): return slot_number_cell(static_cast<std::int8_t>(value), ScalarType::Int8);
-    case sizeof(std::int16_t): return slot_number_cell(static_cast<std::int16_t>(value), ScalarType::Int16);
-    case sizeof(std::int32_t): return slot_number_cell(static_cast<std::int32_t>(value), ScalarType::Int32);
-    default: return slot_number_cell(value, ScalarType::Int64);
-  }
-}
-pluss::Series SlotValue::number_unsigned(std::uint64_t value, std::size_t width) {
-  using pluss::codem::ScalarType;
-  switch (width) {
-    case sizeof(std::uint8_t): return slot_number_cell(static_cast<std::uint8_t>(value), ScalarType::UInt8);
-    case sizeof(std::uint16_t): return slot_number_cell(static_cast<std::uint16_t>(value), ScalarType::UInt16);
-    case sizeof(std::uint32_t): return slot_number_cell(static_cast<std::uint32_t>(value), ScalarType::UInt32);
-    default: return slot_number_cell(value, ScalarType::UInt64);
-  }
-}
 bool SlotValue::defined() const noexcept { return value_.has_value(); }
 bool SlotValue::is_null() const { return std::holds_alternative<std::monostate>(cell()); }
 SlotKind SlotValue::kind() const { return slot_kind_of_value(cell()); }

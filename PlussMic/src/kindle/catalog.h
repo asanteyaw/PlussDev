@@ -37,7 +37,12 @@ class Registry;
 
 namespace pluss::kindle {
 
+struct KeyToken;
+
+// A key and its stream, made only by the key literal ("ages"_k = stream), so a plain {"ages", values} pair builds a
+// Catalog exactly as it builds a DataFrame.
 struct NamedStream {
+  NamedStream(const KeyToken& token, Stream stream);
   std::string_view key{};
   Stream value{};
 };
@@ -45,9 +50,11 @@ struct NamedStream {
 struct KeyToken {
   std::string_view key{};
 
-  NamedStream operator=(const Stream& value) const { return NamedStream{key, value}; }
-  NamedStream operator=(Stream&& value) const { return NamedStream{key, std::move(value)}; }
+  NamedStream operator=(const Stream& value) const { return NamedStream{*this, value}; }
+  NamedStream operator=(Stream&& value) const { return NamedStream{*this, std::move(value)}; }
 };
+
+inline NamedStream::NamedStream(const KeyToken& token, Stream stream) : key(token.key), value(std::move(stream)) {}
 
 namespace literals {
 constexpr KeyToken operator""_k(const char* s, std::size_t n) noexcept {

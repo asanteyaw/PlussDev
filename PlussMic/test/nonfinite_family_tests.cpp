@@ -208,7 +208,7 @@ void test_slot_registry_axel() {
   expect(slot.dropnull().size() == 4, "Slot::dropnull keeps Series cells, even with NaN inside");
 
   // Note, Timeline and Duration cells can hold neither NaN nor infinity: they are never flagged, dropped or changed.
-  const Slot texts({pluss::make_note("a")});
+  const Slot texts(pluss::make_note({"a"}));  // a one-value Note column
   expect(texts.dropnan().size() == 1 && texts.dropinf().size() == 1, "Note cells are never dropped by dropnan/dropinf");
   expect((slot_cell(texts.fillnan(0.0), 0)).as_note().numel() == 1, "fillnan leaves Note cells unchanged");
 

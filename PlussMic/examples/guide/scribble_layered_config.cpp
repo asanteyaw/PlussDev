@@ -11,8 +11,8 @@ using pluss::scribble::Registry;
 using pluss::scribble::Slot;
 using Value = pluss::scribble::SlotValue;
 
-static Slot text(const char *v) { return Slot({v}); }
-static Slot number(double v) { return Slot({v}); }
+static Slot text(const char *v) { return pluss::make_note({v}); }
+static Slot number(double v) { return pluss::make_series({v}); }
 
 int main() {
   Registry defaults({{"timeout", number(30)}, {"retries", number(3)}, {"region", text("eu")}, {"log", text("info")}});

@@ -638,8 +638,10 @@ void test_slot_methods() {
              numeric_nonfinite.nposinf() == 1,
          "numeric Slot state counters must not double count a cell");
   expect_pluss_error([&]() {
-    (void)Slot({pluss::make_series({1.0, 2.0})});
+    (void)Slot({pluss::make_series({1.0, 2.0}), pluss::series::null});  // a list of cells: the first holds two values
   }, "Slot should reject a multi-value cell");
+  // One Pluss value alone is a whole column (as Shelf takes it), so a two-value Series is two cells.
+  expect(Slot({pluss::make_series({1.0, 2.0})}).size() == 2, "a single Pluss column is the Slot's cells");
   expect_pluss_error([&]() {
     auto copy = mixed_cells;
     copy.push_(pluss::make_series({1.0, 2.0}));
@@ -1459,20 +1461,22 @@ void test_slot_shelf_view_cache() {
          "write-back shares untouched buffers without changing the source");
 }
 
-// SlotValue is the one public cell: made from numbers (their own dtype), text, Pluss values and pluss::series::null;
-// read with named, checked methods; wrong reads raise pluss::Error. Slot has no indexed access (as Shelf, Stream).
+// SlotValue is the one public cell: a Pluss value (Series, Note, Timeline, Duration) or pluss::series::null, read with
+// named, checked methods; wrong reads raise pluss::Error. Slot has no indexed access (as Shelf, Stream). A whole Pluss
+// column converts to a Slot as it does to a Shelf or a Stream.
 void test_slot_value_cells() {
   using pluss::scribble::SlotValue;
   using pluss::codem::ScalarType;
-  const Slot cells({1.5, std::int64_t{7}, true, "two", pluss::series::null, pluss::make_timeline({"2024-01-01T00:00:00Z"})});
-  expect(cells.size() == 6, "SlotValue cells: one per value");
+  const Slot cells({as_series_f64(1.5), as_series_i64(7), as_series_bool(true), as_note("two"), pluss::series::null,
+                    pluss::make_timeline({"2024-01-01T00:00:00Z"})});
+  expect(cells.size() == 6 && cells.ptype() == "Mixed", "SlotValue cells: one per value; mixed kinds are Mixed");
   const auto pick = [&](std::int64_t i) { return cells.slice(i, i + 1).value(); };
-  expect(pick(0).as_series().scalar_type() == ScalarType::Float64 && pick(0).to_dbl() == 1.5, "a double is a Float64 cell");
-  expect(pick(1).as_series().scalar_type() == ScalarType::Int64 && pick(1).to_int() == 7, "an int64 is an Int64 cell");
-  expect(pick(2).as_series().scalar_type() == ScalarType::Bool, "a bool is a Bool cell");
-  expect(pick(3).kind() == SlotKind::Note && pick(3).to_str() == "two", "text is a Note cell");
+  expect(pick(0).as_series().scalar_type() == ScalarType::Float64 && pick(0).to_dbl() == 1.5, "a Float64 cell");
+  expect(pick(1).as_series().scalar_type() == ScalarType::Int64 && pick(1).to_int() == 7, "an Int64 cell");
+  expect(pick(2).as_series().scalar_type() == ScalarType::Bool, "a Bool cell");
+  expect(pick(3).kind() == SlotKind::Note && pick(3).to_str() == "two", "a Note cell");
   expect(pick(4).is_null() && pick(4).defined(), "pluss::series::null is a null cell");
-  expect(pick(5).kind() == SlotKind::Timeline, "a Timeline value is a Timeline cell");
+  expect(pick(5).kind() == SlotKind::Timeline, "a Timeline cell");
   expect(!SlotValue{}.defined(), "a default SlotValue is undefined, not null");
 
   expect_pluss_error([&] { (void)pick(3).as_series(); }, "a wrong-kind read raises pluss::Error");
@@ -1480,8 +1484,15 @@ void test_slot_value_cells() {
   expect_pluss_error([&] { (void)cells.value(); }, "value() on a longer Slot raises pluss::Error");
   expect_pluss_error([&] { (void)Slot({SlotValue{}}); }, "an undefined cell is refused");
 
+  // A whole column converts implicitly, as to a Shelf or a Stream; a null is part of the slot's ptype.
+  const Slot column = pluss::make_series(std::vector<double>{1, 2, 3});
+  expect(column.size() == 3 && column.ptype() == "Series", "a Series column is a Series Slot");
+  expect(Slot({as_series_f64(1), pluss::series::null}).ptype() == "Mixed", "one kind with a null is Mixed");
+
   // Callbacks receive and return SlotValue.
-  const auto doubled = Slot({1.0, 2.0, pluss::series::null}).map([](const SlotValue& v) -> SlotValue { return v.to_dbl() * 2; });
+  const auto doubled = Slot({as_series_f64(1), as_series_f64(2), pluss::series::null}).map([](const SlotValue& v) -> SlotValue {
+    return pluss::make_series(std::vector<double>{v.to_dbl() * 2}, {1});
+  });
   expect(doubled.slice(1, 2).value().to_dbl() == 4.0 && doubled.slice(2, 3).value().is_null(), "map gives and takes SlotValue");
   const auto kept = cells.filter([](const SlotValue& v) { return !v.is_null() && v.kind() == SlotKind::Series; });
   expect(kept.size() == 3, "filter's predicate reads SlotValue");
@@ -1490,6 +1501,12 @@ void test_slot_value_cells() {
   const auto filled = Slot({pluss::duration::nanos(std::vector<std::int64_t>{5}), pluss::series::null}).fillnull(pluss::duration::nanos(0));
   expect(filled.tabelize().size() == 2 && filled.slice(1, 2).value().kind() == SlotKind::Duration,
          "a scalar Duration fill becomes a one-value cell");
+
+  // Registry and Catalog take Pluss columns directly, as DataFrame does.
+  const pluss::scribble::Registry rg({{"ages", pluss::make_series({23, 45, 24})}, {"names", pluss::make_note({"Ama", "Kofi"})}});
+  expect(rg.fields("ages").size() == 3 && rg.fields("names").size() == 2, "Registry from Pluss columns");
+  const pluss::kindle::Catalog ct({{"ages", pluss::make_series({23, 45, 24})}, {"names", pluss::make_note({"Ama", "Kofi"})}});
+  expect(ct.keys("ages").size() == 3 && ct.keys("names").size() == 2, "Catalog from Pluss columns");
 }
 
 void test_slot_kind_policy_accessors() {

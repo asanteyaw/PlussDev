@@ -3071,7 +3071,7 @@ void test_fill_values() {
   expect(ct.fillinf(pluss::make_series(9.0)).keys("x").as_series().items<double>()[1] == 9.0, "Catalog fillinf(Series)");
 
   const auto slot = pluss::scribble::Slot({pluss::make_series(inf), pluss::make_series(2.0)});
-  expect(slot.fillinf(pluss::make_series(4.0)).value(0).to_dbl() == 4.0, "Slot fillinf(Series)");
+  expect(slot.fillinf(pluss::make_series(4.0)).head(1).value().to_dbl() == 4.0, "Slot fillinf(Series)");
 }
 
 // F4: Catalog with Catalog (D1) - DataFrame parity on rectangles, absence
