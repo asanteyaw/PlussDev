@@ -15,6 +15,7 @@ The command finds everything from where it sits, so it works wherever the downlo
 | Command | What it does |
 |---|---|
 | `pluss run program.cpp [more.cpp ...] [-- arguments]` | builds each program (a file with `int main()`) against this PlussII and runs them one after another; the `.cpp` beside each local header a program includes is built with it |
+| `pluss run --parallel a.cpp b.cpp` | builds the programs, then runs them at the same time; each one's output is printed whole, in the order named, under its name and exit code |
 | `pluss run --report file.cpp` | runs the program and also writes `file-report.html`: everything it printed, and every table and plot it showed, in order, with its source (`--report=page.html` names the page) |
 | `pluss check file.cpp [--json]` | builds without running and lists the compiler's and linker's errors (`--json` as data; `-` reads the code from standard input) |
 | `pluss new name` | creates a project folder with a `CMakeLists.txt`, a `main.cpp`, a CMake preset that points at this download, a `.gitignore` and a short README |
@@ -134,6 +135,16 @@ pluss: stats.cpp has no int main(), so it is not a program. pluss run builds and
 ```
 
 Editing any of these files, `util/geo.cpp` included, rebuilds the programs that use it on their next run.
+
+With `--parallel` the programs are built first and then run at the same time. Their output is kept apart and printed whole, in the order they were named, so lines of two programs never mix; `pluss` ends with the exit code of the first program that failed, after all of them have run.
+
+```text
+$ pluss run app1.cpp app2.cpp --parallel
+== app1.cpp (exit code 0)
+app1 spread: 8 args:0
+== app2.cpp (exit code 0)
+app2 disc: 12
+```
 
 ## Example 4: Check a program and report a run
 

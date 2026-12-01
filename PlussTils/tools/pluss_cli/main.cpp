@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <atomic>
 #include <vector>
 
 #if defined(_WIN32)
@@ -50,6 +51,12 @@ namespace fs = std::filesystem;
 namespace {
 
 // ---- running other programs ---------------------------------------------------------------------
+
+// A file name for one captured run: programs run at the same time (pluss run --parallel) must not share one.
+std::string capture_name(unsigned long process) {
+  static std::atomic<unsigned> next{0};
+  return "pluss_cli_" + std::to_string(process) + "_" + std::to_string(next++) + ".log";
+}
 
 struct Outcome {
   int code{-1};
@@ -103,7 +110,7 @@ Outcome run_program(const std::vector<std::string>& args, bool capture) {
   HANDLE log = INVALID_HANDLE_VALUE;
   fs::path log_path;
   if (capture) {
-    log_path = fs::temp_directory_path() / ("pluss_cli_" + std::to_string(GetCurrentProcessId()) + ".log");
+    log_path = fs::temp_directory_path() / capture_name(GetCurrentProcessId());
     SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
     log = CreateFileW(log_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     startup.dwFlags |= STARTF_USESTDHANDLES;
@@ -144,7 +151,7 @@ Outcome run_program(const std::vector<std::string>& args, bool capture) {
   posix_spawn_file_actions_init(&actions);
   fs::path log_path;
   if (capture) {
-    log_path = fs::temp_directory_path() / ("pluss_cli_" + std::to_string(getpid()) + ".log");
+    log_path = fs::temp_directory_path() / capture_name(static_cast<unsigned long>(getpid()));
     posix_spawn_file_actions_addopen(&actions, 1, log_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
     posix_spawn_file_actions_adddup2(&actions, 1, 2);
   }
@@ -270,6 +277,7 @@ void usage() {
             << "      --verbose               show the build output\n"
             << "      --clean                 discard the cached build first\n"
             << "      --report[=page.html]    also write one page of everything it printed and showed (tables, plots)\n"
+            << "      --parallel              run the programs at the same time (outputs printed whole, in order)\n"
             << "  pluss check file.cpp [--json]                      build without running; list errors (- reads stdin)\n"
             << "  pluss new name                                     start a project in a new folder\n"
             << "  pluss kernel install [options]                     add the PlussII C++ kernel to Jupyter and VS Code\n"
@@ -764,6 +772,58 @@ std::string report_page(const BuildRequest& request, const std::vector<Shown>& p
   return page + "</body></html>\n";
 }
 
+// pluss run --parallel: every program is built first (one after another: they share one build, which uses every core
+// already), and if all build, they run at the same time. Each one's output is kept apart and printed whole, in the order
+// the programs were named, so lines of two programs never mix. The exit code is the first program's that failed.
+int run_parallel(const fs::path& prefix, const BuildRequest& request, bool report) {
+  std::vector<BuildRequest> programs;
+  std::vector<std::vector<std::string>> commands;
+  for (const auto& main_file : request.sources) {
+    BuildRequest one = program_request(request, main_file);
+    const Built built = build_program(prefix, one, /*capture=*/!one.verbose);
+    if (built.stage != "done") {
+      const std::string advice = built.stage == "configure" ? std::string() : link_advice(built.output, main_file);
+      if (!advice.empty()) std::cerr << "pluss: " << advice << "\n";
+      else std::cerr << built.output << "\npluss: the build of " << main_file.filename().string() << " failed; nothing was run.\n";
+      return 1;
+    }
+    std::vector<std::string> command{built.binary->string()};
+    for (const auto& arg : request.program_args) command.push_back(arg);
+    programs.push_back(std::move(one));
+    commands.push_back(std::move(command));
+  }
+  if (report) set_variable("PLUSS_NOTEBOOK", "1");
+  std::vector<Outcome> outcomes(commands.size());
+  {
+    std::vector<std::thread> running;
+    for (std::size_t i = 0; i < commands.size(); ++i) {
+      running.emplace_back([&, i] { outcomes[i] = run_program(commands[i], /*capture=*/true); });
+    }
+    for (auto& thread : running) thread.join();
+  }
+  int code = 0;
+  for (std::size_t i = 0; i < outcomes.size(); ++i) {
+    const auto& main_file = request.sources[i];
+    std::cout << "== " << main_file.filename().string() << " (exit code " << outcomes[i].code << ")\n";
+    const auto parts = split_shown(outcomes[i].output);
+    std::size_t shown = 0;
+    for (const auto& part : parts) {
+      if (part.mime.empty()) std::cout << part.body;
+      else ++shown;
+    }
+    if (!outcomes[i].output.empty() && outcomes[i].output.back() != '\n') std::cout << "\n";
+    std::cout.flush();
+    if (report) {
+      const fs::path page = fs::absolute(main_file.stem().string() + "-report.html");
+      std::ofstream(page, std::ios::binary) << report_page(programs[i], parts, outcomes[i].code);
+      std::cerr << "pluss: wrote the report to " << page.string() << " (" << shown
+                << (shown == 1 ? " table or plot" : " tables and plots") << ")\n";
+    }
+    if (code == 0 && outcomes[i].code != 0) code = outcomes[i].code;
+  }
+  return code;
+}
+
 int command_run(const std::vector<std::string>& args) {
   const fs::path prefix = sdk_prefix();
   if (prefix.empty()) {
@@ -771,7 +831,9 @@ int command_run(const std::vector<std::string>& args) {
     return 2;
   }
   std::optional<fs::path> report;
+  bool parallel = false;
   const auto request = read_request("run", args, [&](const std::string& arg) {
+    if (arg == "--parallel") return parallel = true;
     if (arg == "--report") {
       report = fs::path();  // named after the program, in the current folder
       return true;
@@ -787,6 +849,7 @@ int command_run(const std::vector<std::string>& args) {
     std::cerr << "pluss run: --report=page.html names one page; with several programs use --report (one page each)\n";
     return 2;
   }
+  if (parallel && request->sources.size() > 1) return run_parallel(prefix, *request, report.has_value());
   // Each file named is a program of its own: built and run one after another, stopping at the first that fails.
   for (const auto& main_file : request->sources) {
     const BuildRequest one = program_request(*request, main_file);
