@@ -1004,8 +1004,10 @@ pluss::Series catalog_matrix_series_from_rows(const std::vector<std::vector<doub
 
 } // namespace
 
+// The key's stream, named after the key, as DataFrame::features(name) names its column: it prints its name, and a
+// catalog or frame it goes into takes that name.
 Stream Catalog::keys(std::string_view key) const {
-  return at(key);
+  return at(key).name(std::string(key));
 }
 
 Catalog Catalog::keys(std::span<const std::string_view> field_names) const {
