@@ -239,10 +239,13 @@ void test_notebook_table_is_a_plain_fragment() {
          "a notebook table is a fragment: no page and no scripts");
   expect(!has(html, "min-height") && !has(html, "100vh"), "a notebook table has no height of its own");
   expect(has(html, "class=\"pluss-table\""), "its styles are scoped to the table");
-  expect(has(html, "class=\"null\"><span class=\"sign\"></span>NULL"), "a missing value is marked, in line with the values");
+  expect(has(html, "class=\"null\" style=\"text-align:left!important\"><span class=\"sign\"></span>NULL"),
+         "a missing value is marked, in line with the values");
+  expect(!has(html, "<td>") && !has(html, "<th>"),
+         "every cell says it is left-aligned itself, which a notebook's own table style cannot outrank");
   expect(has(html, "&hellip;"), "a long frame is cut to its first and last rows");
   expect(has(html, "200 cases"), "the footer says how many cases there are in all");
-  expect(!has(html, "<td>100</td>"), "the cut rows are not written out");
+  expect(has(html, "</span>0</td>") && !has(html, "</span>100</td>"), "the cut rows are not written out");
 }
 
 // In a notebook a shelf is text, as in the terminal; a catalog is a ragged HTML grid, blank where a key has no entry.
@@ -264,7 +267,7 @@ void test_notebook_shows_each_type_in_its_own_shape() {
   expect(has(shelf_text, "101") && has(shelf_text, "103") && !has(shelf_text, "pluss-mime") && !has(shelf_text, "<table"),
          "a shelf prints its values as text");
   expect(has(catalog_text, "pluss-mime text/html") && has(catalog_text, "<table"), "a catalog is an HTML table");
-  expect(has(catalog_text, "<th>a<div class=\"meter\">") && !has(catalog_text, "a &middot; 3") && !has(catalog_text, "a \u00b7 3"),
+  expect(has(catalog_text, "left!important\">a<div class=\"meter\">") && !has(catalog_text, "a &middot; 3") && !has(catalog_text, "a \u00b7 3"),
          "whose headers are the key's name alone, its length shown by the bar under it");
   expect(has(catalog_text, "<td></td>"), "and whose missing entries are blank");
   const auto signs = DataFrame({{"v", Shelf(pluss::make_series(std::vector<double>{-2.5, 3.0}))}});

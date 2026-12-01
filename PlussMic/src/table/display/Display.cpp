@@ -4050,7 +4050,7 @@ constexpr const char* kNotebookStyle =
     "--pluss-hover:rgba(128,128,128,.18);--pluss-null:#d6453d;--pluss-muted:rgba(128,128,128,.9);"
     "display:block;overflow-x:auto;margin:.25em 0}"
     ".pluss-table table{border-collapse:collapse;border:none;font-size:.92em;font-variant-numeric:tabular-nums}"
-    ".pluss-table th,.pluss-table td{padding:.45em .7em;border:none;text-align:left;white-space:nowrap;vertical-align:middle}"
+    ".pluss-table th,.pluss-table td{padding:.45em .7em;border:none;white-space:nowrap;vertical-align:middle}"
     // A number column keeps a slot for the minus sign in front of every value, so values start in one line and a
     // negative one's sign stands just left of it.
     ".pluss-table .sign{display:inline-block;width:.45em;text-align:right}"
@@ -4059,7 +4059,7 @@ constexpr const char* kNotebookStyle =
     ".pluss-table tbody tr:nth-child(even){background:var(--pluss-stripe)}"
     ".pluss-table tbody tr:hover{background:var(--pluss-hover)}"
     ".pluss-table .null{font-weight:700;color:var(--pluss-null)}"
-    ".pluss-table .gap td{text-align:center;color:var(--pluss-muted)}"
+    ".pluss-table .gap td{color:var(--pluss-muted)}"
     ".pluss-table .foot{margin-top:.3em;color:var(--pluss-muted);font-size:.85em}"
     // The bar under a ragged column's name: a faint track as wide as the header, filled for the column's share.
     ".pluss-table .meter{height:.25em;margin-top:.35em;border-radius:.125em;background:var(--pluss-stripe);overflow:hidden}"
@@ -4071,10 +4071,15 @@ constexpr const char* kNotebookStyle =
 std::string notebook_model_html_(const pluss::view::VirtualTableModel& model, const std::string& footer) {
   const std::int64_t rows = model.row_count();
   const std::int64_t columns = model.column_count();
-  std::string html = std::string("<div class=\"pluss-table\"><style>") + kNotebookStyle + "</style><table><thead><tr><th>" +
+  // A notebook's page styles tables too, and can outrank a style sheet (VS Code right-aligns every cell); an alignment
+  // written on the cell itself is the one nothing outranks.
+  const std::string th = "<th style=\"text-align:left!important\">";
+  const std::string td = "<td style=\"text-align:left!important\">";
+  const std::string td_null = "<td class=\"null\" style=\"text-align:left!important\">";
+  std::string html = std::string("<div class=\"pluss-table\"><style>") + kNotebookStyle + "</style><table><thead><tr>" + th +
                      escape_html_(model.row_header()) + "</th>";
   for (std::int64_t c = 0; c < columns; ++c) {
-    html += "<th>" + escape_html_(model.column_name(c));
+    html += th + escape_html_(model.column_name(c));
     // A model can carry a share under each column's name (a ragged column's length against the longest), drawn as the
     // window draws it: a thin bar under the name.
     if (const double meter = model.column_meter(c); meter >= 0.0) {
@@ -4095,13 +4100,13 @@ std::string notebook_model_html_(const pluss::view::VirtualTableModel& model, co
            escape_html_(negative ? text.substr(1) : text);
   };
   const auto write_row = [&](const std::int64_t row) {
-    html += "<tr><th>" + escape_html_(model.row_label(row)) + "</th>";
+    html += "<tr>" + th + escape_html_(model.row_label(row)) + "</th>";
     for (std::int64_t c = 0; c < columns; ++c) {
       const auto cell = model.cell(row, c);
       if (cell.absent) {
         html += "<td></td>";  // the column has no entry here: nothing is drawn, and it is not a NULL
       } else {
-        html += std::string(cell.missing ? "<td class=\"null\">" : "<td>") + value_html(cell.text, c) + "</td>";
+        html += (cell.missing ? td_null : td) + value_html(cell.text, c) + "</td>";
       }
     }
     html += "</tr>";
@@ -4109,7 +4114,8 @@ std::string notebook_model_html_(const pluss::view::VirtualTableModel& model, co
   for (std::int64_t row = 0; row < rows; ++row) {
     if (cut && row >= kNotebookEdgeRows && row < rows - kNotebookEdgeRows) {
       if (row == kNotebookEdgeRows) {
-        html += "<tr class=\"gap\"><td colspan=\"" + std::to_string(columns + 1) + "\">&hellip;</td></tr>";
+        html += "<tr class=\"gap\"><td colspan=\"" + std::to_string(columns + 1) +
+                "\" style=\"text-align:center!important\">&hellip;</td></tr>";
       }
       continue;
     }
