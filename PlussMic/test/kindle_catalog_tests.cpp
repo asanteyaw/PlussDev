@@ -1861,8 +1861,9 @@ void test_catalog_and_archive_lvalue_name_ranges() {
   const auto casted = base.keys(keys).cast().note();
   expect(casted.keys("id").kind() == StreamKind::Note, "Catalog lvalue cast should delegate to selected keys");
 
+  // An Atlas stacks frames over the same observations: both frames cover cases 0-2 (the checks below count keys only).
   const auto f0 = make_base_frame().slice(0, 3);
-  const auto f1 = make_base_frame().slice(2, 5);
+  const auto f1 = make_base_frame().slice(0, 3);
   const auto labels = pluss::table::Shelf(
       pluss::make_note(std::vector<std::string>{"batch_a", "batch_b"}, std::array<std::int64_t, 1>{2}));
   const pluss::table::Atlas atlas({f0, f1}, labels);
@@ -2073,8 +2074,9 @@ void test_catalog_mutation_tabelize_io() {
 
 void test_archive_to_table_bridge() {
   const auto base = make_base_frame();
-  const auto f0 = base.slice(0, 3);
-  const auto f1 = base.slice(2, 5);
+  // An Atlas stacks frames over the same observations: f0 and f1 hold different rows' values, both labelled as cases 0-2.
+  const auto f0 = base.slice(0, 3).labels().reset(DataFrame::ResetLabelOptions{.drop = true});
+  const auto f1 = base.slice(2, 5).labels().reset(DataFrame::ResetLabelOptions{.drop = true});
   const auto labels = pluss::table::Shelf(
       pluss::make_note(std::vector<std::string>{"batch_a", "batch_b"}, std::array<std::int64_t, 1>{2}));
   const pluss::table::Atlas atlas({f0, f1}, labels);
