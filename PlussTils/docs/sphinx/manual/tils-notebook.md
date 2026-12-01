@@ -137,10 +137,10 @@ Start Jupyter (`jupyter lab`) or open a notebook in VS Code and choose the kerne
 
 ### Several kernels side by side
 
-Like the environments of other languages, you can install as many kernels as you want, each under a name of your own: one per download, say, or a Steady and a Transient. `--name` is the kernel's name (letters, digits, `.`, `_` and `-`), and it is also what Jupyter and VS Code show for it. Without it the kernel is called `pluss`.
+Like the environments of other languages, you can install as many kernels as you want, each under a name of your own: one per download, say, or a Steady and a Transient. The name comes after `install` (letters, digits, `.`, `_` and `-`; `--name` before it means the same), and it is also what Jupyter and VS Code show for it. Without a name the kernel is called `pluss`.
 
 ```text
-./pluss kernel install --name transient-mps
+./pluss kernel install transient-mps
 ```
 
 Each kernel has its own shared library, so installing one never replaces another. Each notebook remembers which kernel it uses.
@@ -148,12 +148,12 @@ Each kernel has its own shared library, so installing one never replaces another
 ```text
 pluss kernel list
 pluss kernel rename transient-mps nightly
-pluss kernel remove nightly
+pluss kernel remove nightly old-steady
 pluss kernel clean
 pluss kernel purge
 ```
 
-`list` shows each kernel's name and the path of the download it runs. A kernel that cannot start is marked: `(missing)` when its download has been moved or deleted, `(library missing)` when its shared library is gone. `rename` gives a kernel another name without building anything again; a notebook that used the old name asks for its kernel when it is opened again. `remove` unregisters a kernel and deletes its shared library. It leaves the download and your notebooks alone. `clean` removes what is left behind: the kernels marked in `list` and the library folders no kernel uses. `purge` removes every PlussII kernel. `clean` and `purge` list what they would remove and ask first (`--yes` removes without asking). `pluss kernel check --name transient-mps` checks one of them.
+`list` shows each kernel's name and the path of the download it runs. A kernel that cannot start is marked: `(missing)` when its download has been moved or deleted, `(library missing)` when its shared library is gone. `rename` gives a kernel another name without building anything again; a notebook that used the old name asks for its kernel when it is opened again. `remove` unregisters the kernels named (one or several, separated by spaces) and deletes their shared libraries; if one of the names is not installed, nothing is removed. It leaves the download and your notebooks alone. `clean` removes what is left behind: the kernels marked in `list` and the library folders no kernel uses. `purge` removes every PlussII kernel. `clean` and `purge` list what they would remove and ask first (`--yes` removes without asking). `pluss kernel check --name transient-mps` checks one of them.
 
 ### VS Code: suggestions as you type
 

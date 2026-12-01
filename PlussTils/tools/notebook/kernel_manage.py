@@ -2,11 +2,11 @@
 
     pluss kernel list
     pluss kernel rename old new
-    pluss kernel remove name
+    pluss kernel remove name [name ...]
     pluss kernel clean [--yes]
     pluss kernel purge [--yes]
 
-Several PlussII kernels can be installed side by side, each under its own name (see `pluss kernel install --name`).
+Several PlussII kernels can be installed side by side, each under its own name (see `pluss kernel install name`).
 `list` shows each one's name and the path of the download it runs, marking a kernel that cannot start; `rename` gives
 a kernel another name without building anything again; `remove` unregisters one and deletes the shared library it was
 given, and touches nothing else (not the download, not the notebooks). `clean` removes what is left behind: kernels whose
@@ -37,7 +37,7 @@ def need_jupyter():
 def list_kernels():
     kernels = installer.pluss_kernels()
     if not kernels:
-        print("No PlussII kernel is installed. Run  pluss kernel install  (add --name to choose its name).")
+        print("No PlussII kernel is installed. Run  pluss kernel install  (add a name to choose one: pluss kernel install my_env).")
         return 0
     print_kernels(kernels)
     return 0
@@ -106,6 +106,31 @@ def remove_kernel(name):
     return 0
 
 
+def kernel_names(words):
+    """The names as typed: separated by spaces, or written as {a,b,c} (the shell usually spreads that into a b c itself;
+    quoted, it arrives as one word and is split here)."""
+    names = []
+    for word in words:
+        names += [part.strip() for part in word.strip().strip("{}").split(",") if part.strip()]
+    return [name.lower() for name in dict.fromkeys(names)]
+
+
+def remove_kernels(names):
+    """Removes each kernel named. Every name is checked first: one that is not installed removes nothing at all."""
+    kernels = dict(installer.pluss_kernels())
+    unknown = [name for name in names if name not in kernels]
+    if unknown:
+        known = ", ".join(sorted(kernels)) or "none"
+        which = "No PlussII kernel is called '%s'" % unknown[0] if len(unknown) == 1 else \
+            "No PlussII kernels are called %s" % ", ".join("'%s'" % name for name in unknown)
+        print("%s (installed: %s). Nothing was removed." % (which, known))
+        return 1
+    failed = 0
+    for name in names:
+        failed += remove_kernel(name) != 0
+    return 1 if failed else 0
+
+
 def purge_kernels(yes):
     kernels = installer.pluss_kernels()
     if not kernels:
@@ -113,9 +138,11 @@ def purge_kernels(yes):
         return 0
     print("These PlussII kernels will be removed:")
     print_kernels(kernels)
-    plural = "" if len(kernels) == 1 else "s"
-    if not yes and not confirm("Are you sure you want to remove all %d kernel%s?" % (len(kernels), plural),
-                               "pluss kernel purge"):
+    if len(kernels) == 1:
+        question = "Are you sure you want to remove the kernel '%s'?" % kernels[0][0]
+    else:
+        question = "Are you sure you want to remove all %d kernels?" % len(kernels)
+    if not yes and not confirm(question, "pluss kernel purge"):
         return 0 if sys.stdin.isatty() else 1
     failed = 0
     for name, _ in kernels:
@@ -146,7 +173,7 @@ def clean_kernels(yes):
         print("These library folders belong to no kernel:")
         for path in left:
             print("  " + path)
-    if not yes and not confirm("Remove them?", "pluss kernel clean"):
+    if not yes and not confirm("Remove it?" if len(broken) + len(left) == 1 else "Remove them?", "pluss kernel clean"):
         return 0 if sys.stdin.isatty() else 1
     failed = 0
     for name, _ in broken:
@@ -216,10 +243,12 @@ def main():
     parser = argparse.ArgumentParser(description="List, rename and remove the PlussII notebook kernels.")
     parser.add_argument("--prefix", default=None, help=argparse.SUPPRESS)  # passed by the pluss command; not needed here
     parser.add_argument("action", choices=["list", "rename", "remove", "clean", "purge"])
-    parser.add_argument("name", nargs="?", help="the kernel to remove or rename")
-    parser.add_argument("new_name", nargs="?", help="rename: the kernel's new name")
+    parser.add_argument("names", nargs="*", help="remove: the kernels to remove; rename: the kernel and its new name")
     parser.add_argument("--yes", action="store_true", help="clean or purge without asking")
     args = parser.parse_args()
+    names = kernel_names(args.names)
+    if args.action in ("list", "purge", "clean") and names:
+        parser.error("%s takes no kernel names" % args.action)
     need_jupyter()
     if args.action == "list":
         return list_kernels()
@@ -228,12 +257,12 @@ def main():
     if args.action == "clean":
         return clean_kernels(args.yes)
     if args.action == "rename":
-        if not args.name or not args.new_name:
+        if len(names) != 2:
             parser.error("rename needs the kernel's name and its new name: pluss kernel rename old new")
-        return rename_kernel(args.name, args.new_name)
-    if not args.name:
-        parser.error("remove needs the kernel's name (see pluss kernel list)")
-    return remove_kernel(args.name)
+        return rename_kernel(*names)
+    if not names:
+        parser.error("remove needs the kernel's name, or several: pluss kernel remove a b c (see pluss kernel list)")
+    return remove_kernels(names)
 
 
 if __name__ == "__main__":

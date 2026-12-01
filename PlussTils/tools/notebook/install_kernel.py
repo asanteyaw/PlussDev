@@ -1,6 +1,6 @@
 """Install the PlussII kernel for Jupyter (prototype).
 
-    pluss kernel install [--name name]
+    pluss kernel install [name]          (or --name name)
 
 Several kernels can be installed side by side, each under its own name (from different downloads, say), each with its
 own shared library. The name is also what Jupyter and VS Code show for the kernel; `pluss kernel list` shows them and `pluss kernel remove name` removes one.
@@ -205,9 +205,12 @@ def main():
     parser.add_argument("--extra-flags", default="-DACCELERATE_NEW_LAPACK" if sys.platform == "darwin" else "")
     parser.add_argument("--user", action="store_true", help="install for the current user (default)")
     parser.add_argument("--yes", action="store_true", help="also add the VS Code setting that turns on completions, without asking")
-    parser.add_argument("--name", default=KERNEL_NAME, help="the kernel's name, which Jupyter and VS Code also show; to keep several side by side (default: %s)" % KERNEL_NAME)
+    parser.add_argument("name", nargs="?", default=None, help="the kernel's name, which Jupyter and VS Code also show; to keep several side by side (default: %s)" % KERNEL_NAME)
+    parser.add_argument("--name", dest="flag_name", default=None, help="the same as giving the name on its own")
     args = parser.parse_args()
-    args.name = args.name.lower()
+    if args.name and args.flag_name and args.name.lower() != args.flag_name.lower():
+        sys.exit("Two names were given ('%s' and --name '%s'): give one." % (args.name, args.flag_name))
+    args.name = (args.name or args.flag_name or KERNEL_NAME).lower()
     if not NAME_PATTERN.match(args.name):
         sys.exit("'%s' cannot be a kernel's name: use letters, digits, '.', '_' and '-', starting with a letter or a digit." % args.name)
     if args.sysroot is None:

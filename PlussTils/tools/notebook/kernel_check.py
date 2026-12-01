@@ -205,7 +205,7 @@ def check_kernel(report, prefix, name=KERNEL_NAME):
     except NoSuchKernel:
         others = [other for other, _ in installer.pluss_kernels()]
         report.bad("no PlussII kernel is called '%s'%s" % (name, " (installed: %s)" % ", ".join(others) if others else ""),
-                   "run  pluss kernel install%s" % ("" if name == KERNEL_NAME else " --name " + name))
+                   "run  pluss kernel install%s" % ("" if name == KERNEL_NAME else " " + name))
         return None
     report.ok("the kernel '%s' is installed (%s)" % (name, spec.resource_dir))
     env = spec.env or {}
