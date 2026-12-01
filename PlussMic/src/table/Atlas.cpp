@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "CodeM/core/Errors.h"
+#include "MSharp/Parallel.h"
 #include "scribble/Axel.h"
 #include "kindle/Archive.h"
 #include "table/display/Display.h"

@@ -3,6 +3,10 @@ namespace detail {
 class AtlasImpl final : public pluss::msharp::RefCounted {
 public:
   AtlasImpl(std::vector<DataFrame> frames, std::optional<Shelf> axis0_labels);
+  AtlasImpl(std::vector<DataFrame> frames, std::optional<Shelf> axis0_labels,
+            std::int64_t nrows, std::int64_t ncols, std::vector<std::string> names);
+  pluss::msharp::intrusive_ptr<AtlasImpl> reframe(
+      std::vector<DataFrame> frames, std::optional<Shelf> axis0_labels) const;
   void validate_();
 
   std::vector<DataFrame> frames_;
@@ -51,17 +55,31 @@ void validate_axis0_labels(const std::optional<Shelf>& labels, std::int64_t dept
   PLUSS_CHECK(labels->size() == depth, "Atlas: axis0 labels length must equal depth");
 }
 
-void validate_schema_compat(const DataFrame& ref, const DataFrame& cur) {
-  PLUSS_CHECK(ref.ncases() == cur.ncases(), "Atlas: all frames must have identical row count (strict cube)");
-  PLUSS_CHECK(ref.nfeatures() == cur.nfeatures(), "Atlas: all frames must have identical feature count");
-  PLUSS_CHECK(ref.features() == cur.features(), "Atlas: all frames must have identical column names/order");
+struct AtlasColumnType {
+  ShelfKind kind;
+  std::string dtype;
+};
 
-  const auto& ref_names = ref.features();
-  for (const auto& name : ref_names) {
-    const auto ref_col = ref.features(name);
+void validate_schema_compat(const DataFrame& ref, const DataFrame& cur, std::int64_t nrows,
+                            const std::vector<std::string>& names,
+                            const std::vector<AtlasColumnType>& types) {
+  PLUSS_CHECK(cur.ncases() == nrows, "Atlas: all frames must have identical row count (strict cube)");
+  PLUSS_CHECK(cur.nfeatures() == static_cast<std::int64_t>(names.size()),
+              "Atlas: all frames must have identical feature count");
+  PLUSS_CHECK(cur.features() == names, "Atlas: all frames must have identical column names/order");
+  const auto reference_labels = ref.labels().values();
+  const auto current_labels = cur.labels().values();
+  PLUSS_CHECK(reference_labels.kind() == current_labels.kind() &&
+                  reference_labels.dtype() == current_labels.dtype(),
+              "Atlas: case label kinds must match across frames");
+  PLUSS_CHECK(reference_labels.eq(current_labels).all(false).to_int() != 0,
+              "Atlas: case labels must identify the same observations in the same order");
+
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    const auto& name = names[i];
     const auto cur_col = cur.features(name);
-    PLUSS_CHECK(ref_col.kind() == cur_col.kind(), "Atlas: column kind mismatch across frames");
-    PLUSS_CHECK(ref_col.dtype() == cur_col.dtype(), "Atlas: column dtype mismatch across frames");
+    PLUSS_CHECK(types[i].kind == cur_col.kind(), "Atlas: column kind mismatch across frames");
+    PLUSS_CHECK(types[i].dtype == cur_col.dtype(), "Atlas: column dtype mismatch across frames");
   }
 }
 
@@ -137,6 +155,22 @@ detail::AtlasImpl::AtlasImpl(std::vector<DataFrame> frames, std::optional<Shelf>
   validate_();
 }
 
+detail::AtlasImpl::AtlasImpl(std::vector<DataFrame> frames, std::optional<Shelf> axis0_labels,
+                             std::int64_t nrows, std::int64_t ncols,
+                             std::vector<std::string> names)
+    : frames_(std::move(frames)), axis0_labels_(std::move(axis0_labels)),
+      nrows_(frames_.empty() ? 0 : nrows), ncols_(frames_.empty() ? 0 : ncols),
+      names_(frames_.empty() ? std::vector<std::string>{} : std::move(names)) {
+  validate_axis0_labels(axis0_labels_, static_cast<std::int64_t>(frames_.size()));
+}
+
+pluss::msharp::intrusive_ptr<detail::AtlasImpl> detail::AtlasImpl::reframe(
+    std::vector<DataFrame> frames, std::optional<Shelf> axis0_labels) const {
+  // Only call for subsets, permutations, or relabeling of these validated frames.
+  return pluss::msharp::make_intrusive<AtlasImpl>(
+      std::move(frames), std::move(axis0_labels), nrows_, ncols_, names_);
+}
+
 void detail::AtlasImpl::validate_() {
   if (frames_.empty()) {
     nrows_ = 0;
@@ -152,9 +186,16 @@ void detail::AtlasImpl::validate_() {
   ncols_ = ref.nfeatures();
   names_ = ref.features();
 
-  for (std::size_t i = 0; i < frames_.size(); ++i) {
+  std::vector<AtlasColumnType> types;
+  types.reserve(names_.size());
+  for (const auto& name : names_) {
+    const auto column = ref.features(name);
+    types.push_back({column.kind(), column.dtype()});
+  }
+
+  for (std::size_t i = 1; i < frames_.size(); ++i) {
     PLUSS_CHECK(frames_[i].defined(), "Atlas: frame[" + std::to_string(i) + "] is undefined");
-    validate_schema_compat(ref, frames_[i]);
+    validate_schema_compat(ref, frames_[i], nrows_, names_, types);
   }
   validate_axis0_labels(axis0_labels_, static_cast<std::int64_t>(frames_.size()));
 }

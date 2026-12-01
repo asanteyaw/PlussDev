@@ -1,0 +1,111 @@
+#include <cstdint>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "pluss/pluss.h"
+
+namespace {
+void require(bool value, const char* message) {
+  if (!value) throw std::runtime_error(message);
+}
+
+template <class F>
+void require_pluss_error(F&& fn, const char* message) {
+  try {
+    fn();
+  } catch (const pluss::Error&) {
+    return;
+  }
+  throw std::runtime_error(message);
+}
+} // namespace
+
+int main() {
+  try {
+    using pluss::table::Atlas;
+    using pluss::table::DataFrame;
+    using pluss::table::Shelf;
+    const auto first = DataFrame({{"value", Shelf(pluss::make_series(std::vector<double>{1, 2}))}});
+    const auto second = DataFrame({{"value", Shelf(pluss::make_series(std::vector<double>{3, 4}))}});
+    const auto labels = Shelf(pluss::make_note({"day one", "day two"}));
+    const Atlas dense({first, second}, labels);
+
+    require(dense.slice_frames(1, 2).frame(0).features("value").as_series().host<double>()[0] == 3,
+            "validated Atlas slice changed its data");
+    require(dense.slice_frames(1, 2).axis0_labels()->size() == 1,
+            "validated Atlas slice lost its depth label");
+    require(dense.sort_depth(false).frame(0).features("value").as_series().host<double>()[0] == 3,
+            "validated Atlas sort changed its frame order");
+    require(dense.relabel_depth(labels).depth() == 2, "validated Atlas relabel failed");
+    require(dense.sum_depth().features("value").as_series().host<double>()[0] == 4,
+            "Atlas depth sum changed a cell");
+    require(dense.mean_depth().features("value").as_series().host<double>()[1] == 3,
+            "Atlas depth mean changed a cell");
+    auto valid = pluss::series::zeros({2}, pluss::codem::ScalarType::Bool);
+    auto* valid_bits = reinterpret_cast<bool*>(valid.raw_data());
+    valid_bits[0] = true;
+    const Atlas nullable({DataFrame({{"value", Shelf(pluss::make_series(std::vector<double>{1, 2}), valid)}}), second});
+    require(nullable.sum_depth().features("value").as_series().host<double>()[1] == 4,
+            "Atlas depth sum did not skip a null");
+    require(nullable.sum_depth(false).features("value").isnull().as_series().host<bool>()[1],
+            "Atlas depth sum did not propagate a null");
+    require(nullable.mean_depth().features("value").as_series().host<double>()[1] == 4,
+            "Atlas depth mean used nulls in its divisor");
+    require_pluss_error([&] { (void)Atlas({DataFrame({{"text", Shelf(pluss::make_note({"a"}))}})}).sum_depth(); },
+                        "Atlas numeric depth sum accepted text");
+    require_pluss_error([&] { (void)dense.relabel_depth(Shelf(pluss::make_note({"only one"}))); },
+                        "Atlas accepted a short depth label");
+    require_pluss_error([&] {
+      (void)Atlas({first, DataFrame({{"other", Shelf(pluss::make_series(std::vector<double>{3, 4}))}})});
+    }, "Atlas accepted a changed schema");
+    const auto case_a = Shelf(pluss::make_note({"contract A", "contract B"}));
+    const auto case_b = Shelf(pluss::make_note({"contract B", "contract A"}));
+    const auto labeled_first = DataFrame({{"value", Shelf(pluss::make_series(std::vector<double>{1, 2}))}}, case_a);
+    const auto labeled_second = DataFrame({{"value", Shelf(pluss::make_series(std::vector<double>{3, 4}))}}, case_a);
+    require(Atlas({labeled_first, labeled_second}).sum_depth().labels().values().eq(case_a).all(false).to_int() != 0,
+            "Atlas depth sum lost case identity");
+    require_pluss_error([&] {
+      (void)Atlas({labeled_first,
+                   DataFrame({{"value", Shelf(pluss::make_series(std::vector<double>{3, 4}))}}, case_b)});
+    }, "Atlas accepted mismatched case identities");
+
+    const auto direct_axel = dense.scribbelize();
+    const auto via_archive = dense.kindelize().scribbelize();
+    require(direct_axel.depth() == via_archive.depth(), "direct Atlas to Axel changed depth");
+    require(direct_axel.labels().has_value(), "direct Atlas to Axel lost depth labels");
+    require(direct_axel.registry(1).fields("value").size() == 2,
+            "direct Atlas to Axel changed a field");
+    const auto roundtrip = direct_axel.tabelize();
+    require(roundtrip.depth() == 2 && roundtrip.axis0_labels()->size() == 2,
+            "direct Axel to Atlas lost depth labels");
+    require(roundtrip.frame(1).features("value").as_series().host<double>()[1] == 4,
+            "direct Axel to Atlas changed a cell");
+
+    // A panel can have a rectangular cross-section on each date and still
+    // change its contract universe or available fields between dates.
+    const auto later = DataFrame({
+        {"value", Shelf(pluss::make_series(std::vector<double>{5, 6, 7}))},
+        {"volume", Shelf(pluss::make_series(std::vector<double>{8, 9, 10}))},
+    });
+    const auto panel = pluss::kindle::Archive({first.kindelize(), later.kindelize()});
+    require(panel.depth() == 2 && panel.minrecords() == 2 && panel.maxrecords() == 3,
+            "Archive did not preserve changing cross-section sizes");
+    require(panel.minkeys() == 1 && panel.maxkeys() == 2,
+            "Archive did not preserve changing fields");
+    require_pluss_error([&] { (void)panel.tabelize(); },
+                        "Atlas accepted a panel with changing cross-sections");
+
+    const auto mixed = panel.scribbelize();
+    require(mixed.registry(0).nfields() == 1 && mixed.registry(1).nfields() == 2,
+            "Axel did not preserve the panel fields");
+    const auto reduced = mixed.aggregate_depth(
+        [](const std::vector<pluss::scribble::Registry>& slices) { return slices.front(); });
+    require(reduced.nfields() == 1, "Axel depth reduction did not return a Registry");
+    std::cout << "3D stack contracts passed\n";
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

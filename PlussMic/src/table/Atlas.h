@@ -116,6 +116,10 @@ public:
       const std::function<ShelfValue(const ShelfValue&)>& fn) const;
   Atlas flow(const std::function<Atlas(const Atlas&)>& fn) const;
   DataFrame aggregate_depth(const std::function<DataFrame(const std::vector<DataFrame>&)>& fn) const;
+  // Reduce corresponding numeric cells across the dense depth axis. Nulls are
+  // skipped by default; an all-null cell remains null in the result.
+  DataFrame sum_depth(bool skipnull = true) const;
+  DataFrame mean_depth(bool skipnull = true) const;
   pluss::kindle::Archive kindelize() const;
   pluss::kindle::Archive kindelize(const pluss::kindle::KindelizePolicy& policy) const;
   pluss::scribble::Axel scribbelize() const;

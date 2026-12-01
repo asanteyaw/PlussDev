@@ -67,6 +67,7 @@ public:
   Axel tail(std::int64_t n = 5) const;
   Axel slice(std::int64_t start, std::int64_t stop) const;
   Axel map(const std::function<Registry(const Registry&)>& fn) const;
+  Registry aggregate_depth(const std::function<Registry(const std::vector<Registry>&)>& fn) const;
   Axel drop(std::span<const std::string_view> fields) const;
   Axel drop(std::initializer_list<std::string_view> fields) const;
   template <pluss::detail::StringViewNameRange NameRange>

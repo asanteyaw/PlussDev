@@ -104,6 +104,15 @@ Axel Axel::map(const std::function<Registry(const Registry&)>& fn) const {
   return Axel(std::move(out), labels());
 }
 
+Registry Axel::aggregate_depth(
+    const std::function<Registry(const std::vector<Registry>&)>& fn) const {
+  PLUSS_CHECK(defined(), "Axel::aggregate_depth: axel undefined");
+  PLUSS_CHECK(static_cast<bool>(fn), "Axel::aggregate_depth: reducer function is empty");
+  auto result = fn(registries());
+  PLUSS_CHECK(result.defined(), "Axel::aggregate_depth: reducer returned undefined Registry");
+  return result;
+}
+
 Axel Axel::drop(std::span<const std::string_view> fields) const {
   return map([&](const Registry& reg) { return reg.drop(fields); });
 }
@@ -274,5 +283,12 @@ pluss::table::Atlas Axel::tabelize() const {
 
 pluss::table::Atlas Axel::tabelize(const pluss::kindle::TabelizePolicy& policy) const {
   PLUSS_CHECK(defined(), "Axel::tabelize: axel undefined");
-  return kindelize().tabelize(policy);
+  std::vector<pluss::table::DataFrame> frames;
+  frames.reserve(static_cast<std::size_t>(depth()));
+  for (const auto& current : registries()) {
+    frames.push_back(current.tabelize(policy));
+  }
+  std::optional<pluss::table::Shelf> depth_labels;
+  if (labels().has_value()) depth_labels = labels()->tabelize();
+  return pluss::table::Atlas(std::move(frames), std::move(depth_labels));
 }

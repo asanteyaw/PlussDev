@@ -93,7 +93,7 @@ Atlas AtlasLabelAccessor::range() const {
 }
 
 Atlas AtlasLabelAccessor::reset() const {
-  return Atlas(atlas_.impl_ref_().frames_, std::nullopt);
+  return Atlas(atlas_.impl_ref_().reframe(atlas_.impl_ref_().frames_, std::nullopt));
 }
 
 Atlas AtlasLabelAccessor::sort(bool ascending, bool nulls_last) const {
@@ -509,7 +509,7 @@ Atlas Atlas::slice_frames(std::int64_t start, std::int64_t stop) const {
   if (src.axis0_labels_.has_value()) {
     out_labels = src.axis0_labels_->slice(s, e);
   }
-  return Atlas(std::move(out_frames), std::move(out_labels));
+  return Atlas(src.reframe(std::move(out_frames), std::move(out_labels)));
 }
 
 Atlas Atlas::sort_depth(bool ascending, bool nulls_last) const {
@@ -537,11 +537,11 @@ Atlas Atlas::sort_depth(bool ascending, bool nulls_last) const {
   if (src.axis0_labels_.has_value()) {
     out_labels = src.axis0_labels_->take(idx);
   }
-  return Atlas(std::move(out_frames), std::move(out_labels));
+  return Atlas(src.reframe(std::move(out_frames), std::move(out_labels)));
 }
 
 Atlas Atlas::relabel_depth(const Shelf& labels) const {
-  return Atlas(impl_ref_().frames_, labels);
+  return Atlas(impl_ref_().reframe(impl_ref_().frames_, labels));
 }
 
 Atlas Atlas::align_depth(const Shelf& labels) const {
@@ -568,7 +568,7 @@ Atlas Atlas::align_depth(const Shelf& labels) const {
     take_idx.push_back(i);
   }
   auto out_labels = labels.take(take_idx);
-  return Atlas(std::move(out_frames), out_labels);
+  return Atlas(src.reframe(std::move(out_frames), std::move(out_labels)));
 }
 
 Atlas Atlas::isnan() const {
@@ -730,6 +730,113 @@ DataFrame Atlas::aggregate_depth(
   return fn(src.frames_);
 }
 
+namespace {
+DataFrame reduce_numeric_depth_(const Atlas& atlas, bool skipnull, bool mean) {
+  PLUSS_CHECK(atlas.depth() > 0, "Atlas depth reduction requires at least one frame");
+  const auto rows = atlas.ncases();
+  std::vector<std::pair<std::string, Shelf>> columns;
+  columns.reserve(static_cast<std::size_t>(atlas.nfeatures()));
+  for (const auto& name : atlas.column_names()) {
+    std::vector<double> values(static_cast<std::size_t>(rows), 0.0);
+    // A strict, all-valid Float64 cube needs no per-cell validity or support
+    // bookkeeping. Keep that common case as a tight contiguous reduction.
+    std::vector<const double*> dense_columns;
+    dense_columns.reserve(static_cast<std::size_t>(atlas.depth()));
+    bool dense_float64 = true;
+    for (const auto& frame : atlas.frames()) {
+      const auto column = frame.features(name);
+      if (column.kind() != ShelfKind::Series || detail::has_mask(column)) {
+        dense_float64 = false;
+        break;
+      }
+      const auto& series = column.as_series();
+      if (series.platform() != pluss::codem::Platform::CPU ||
+          series.scalar_type() != pluss::codem::ScalarType::Float64 ||
+          !series.is_contiguous()) {
+        dense_float64 = false;
+        break;
+      }
+      dense_columns.push_back(reinterpret_cast<const double*>(series.raw_data()));
+    }
+    if (dense_float64) {
+      const auto accumulate_rows = [&](std::int64_t begin, std::int64_t end) {
+        for (const auto* data : dense_columns) {
+          for (std::int64_t row = begin; row < end; ++row) values[static_cast<std::size_t>(row)] += data[row];
+        }
+      };
+      if (atlas.depth() * rows >= (1 << 18)) {
+        pluss::msharp::parallel_for(0, rows, 1024, accumulate_rows);
+      } else {
+        accumulate_rows(0, rows);
+      }
+      if (mean) {
+        const auto inverse_depth = 1.0 / static_cast<double>(atlas.depth());
+        for (auto& value : values) value *= inverse_depth;
+      }
+      columns.emplace_back(name, Shelf(pluss::make_series(std::move(values), {rows})));
+      continue;
+    }
+    std::vector<std::int64_t> counts(static_cast<std::size_t>(rows), 0);
+    std::vector<bool> blocked(static_cast<std::size_t>(rows), false);
+    for (const auto& frame : atlas.frames()) {
+      const auto column = frame.features(name);
+      PLUSS_CHECK(column.kind() == ShelfKind::Series,
+                  "Atlas depth reduction requires numeric Series columns");
+      auto series = column.as_series();
+      const auto dtype = pluss::codem::dtype_of(series.scalar_type());
+      PLUSS_CHECK(dtype.is_floating() || dtype.is_integral(),
+                  "Atlas depth reduction requires real numeric columns");
+      if (series.platform() != pluss::codem::Platform::CPU ||
+          series.scalar_type() != pluss::codem::ScalarType::Float64) {
+        series = series.to(pluss::codem::Platform::CPU, pluss::codem::ScalarType::Float64);
+      }
+      if (!series.is_contiguous()) series = series.contiguous();
+      const auto* data = reinterpret_cast<const double*>(series.raw_data());
+      const bool has_nulls = detail::has_mask(column);
+      for (std::int64_t row = 0; row < rows; ++row) {
+        const auto index = static_cast<std::size_t>(row);
+        if (has_nulls && !detail::valid_at(column, row)) {
+          if (!skipnull) blocked[index] = true;
+          continue;
+        }
+        values[index] += data[row];
+        ++counts[index];
+      }
+    }
+    bool all_valid = true;
+    for (std::int64_t row = 0; row < rows; ++row) {
+      const auto index = static_cast<std::size_t>(row);
+      if (counts[index] == 0 || blocked[index]) {
+        all_valid = false;
+      } else if (mean) {
+        values[index] /= static_cast<double>(counts[index]);
+      }
+    }
+    auto result = pluss::make_series(std::move(values), {rows});
+    if (all_valid) {
+      columns.emplace_back(name, Shelf(result));
+    } else {
+      auto validity = pluss::series::zeros({rows}, pluss::codem::ScalarType::Bool);
+      auto* mask = reinterpret_cast<bool*>(validity.raw_data());
+      for (std::int64_t row = 0; row < rows; ++row) {
+        const auto index = static_cast<std::size_t>(row);
+        mask[row] = counts[index] != 0 && !blocked[index];
+      }
+      columns.emplace_back(name, Shelf(result, validity));
+    }
+  }
+  return DataFrame(std::move(columns), atlas.frames().front().labels().values());
+}
+} // namespace
+
+DataFrame Atlas::sum_depth(bool skipnull) const {
+  return reduce_numeric_depth_(*this, skipnull, false);
+}
+
+DataFrame Atlas::mean_depth(bool skipnull) const {
+  return reduce_numeric_depth_(*this, skipnull, true);
+}
+
 pluss::kindle::Archive Atlas::kindelize() const {
   return kindelize(pluss::kindle::KindelizePolicy{});
 }
@@ -755,5 +862,12 @@ pluss::scribble::Axel Atlas::scribbelize() const {
 
 pluss::scribble::Axel Atlas::scribbelize(const pluss::kindle::KindelizePolicy& policy) const {
   PLUSS_CHECK(defined(), "Atlas::scribbelize requires a defined Atlas");
-  return kindelize(policy).scribbelize();
+  std::vector<pluss::scribble::Registry> registries;
+  registries.reserve(static_cast<std::size_t>(depth()));
+  for (const auto& current : impl_ref_().frames_) {
+    registries.push_back(current.scribbelize(policy));
+  }
+  std::optional<pluss::scribble::Slot> labels;
+  if (axis0_labels().has_value()) labels = axis0_labels()->scribbelize();
+  return pluss::scribble::Axel(std::move(registries), std::move(labels));
 }

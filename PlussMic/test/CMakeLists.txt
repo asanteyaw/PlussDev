@@ -67,6 +67,12 @@ add_executable(plussmic_scribble_gap_benchmark
 add_executable(plussmic_slot_storage_benchmark EXCLUDE_FROM_ALL
   ${CMAKE_CURRENT_SOURCE_DIR}/slot_storage_benchmark.cpp
 )
+add_executable(plussmic_stack_benchmark EXCLUDE_FROM_ALL
+  ${CMAKE_CURRENT_SOURCE_DIR}/stack_benchmark.cpp
+)
+add_executable(plussmic_stack_contract_tests
+  ${CMAKE_CURRENT_SOURCE_DIR}/stack_contract_tests.cpp
+)
 
 target_link_libraries(plussmic_table_csv_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_atlas_view_smoke PRIVATE PlussMic)
@@ -88,6 +94,8 @@ target_link_libraries(plussmic_bi_serve_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_table_gap_benchmark PRIVATE PlussMic)
 target_link_libraries(plussmic_scribble_gap_benchmark PRIVATE PlussMic)
 target_link_libraries(plussmic_slot_storage_benchmark PRIVATE PlussMic)
+target_link_libraries(plussmic_stack_benchmark PRIVATE PlussMic)
+target_link_libraries(plussmic_stack_contract_tests PRIVATE PlussMic)
 if (WIN32)
   target_link_libraries(plussmic_slot_storage_benchmark PRIVATE psapi)
 endif()
@@ -127,6 +135,7 @@ add_test(NAME plussmic_nonfinite_family COMMAND plussmic_nonfinite_family_tests)
 add_test(NAME plussmic_kindle_catalog COMMAND plussmic_kindle_catalog_tests)
 add_test(NAME plussmic_bundle_locus COMMAND plussmic_bundle_locus_tests)
 add_test(NAME plussmic_scribble_model COMMAND plussmic_scribble_model_tests)
+add_test(NAME plussmic_stack_contract COMMAND plussmic_stack_contract_tests)
 add_test(NAME plussmic_scribble_registry COMMAND plussmic_scribble_registry_tests)
 add_test(NAME plussmic_table_dataframe_plot_api COMMAND plussmic_table_dataframe_plot_api_tests)
 add_test(NAME plussmic_table_ts_accessor COMMAND plussmic_table_ts_accessor_tests)
