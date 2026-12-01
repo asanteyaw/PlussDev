@@ -145,9 +145,32 @@ export function createDocsCatalog(readText, { baseUrl = 'https://plussible.org',
     }
     scored.sort((a, b) => b.score - a.score || a.entry.name.length - b.entry.name.length || a.entry.name.localeCompare(b.entry.name));
     const count = Math.max(1, Math.min(20, Math.trunc(limit)));
+    // Nothing by that name: the documented names closest to it (the same class, a method name that shares its start),
+    // so a guessed name such as DataFrame::groupby leads to the one that exists.
+    let suggestions;
+    if (!scored.length) {
+      const parts = wanted.split('::');
+      const member = parts.at(-1);
+      const owner = parts.length > 1 ? parts.slice(0, -1).join('::') : '';
+      const stem = member.slice(0, Math.max(3, Math.min(5, member.length - 2)));
+      suggestions = index.entries
+        .filter(entry => !space || entry.space === space)
+        .map(entry => {
+          const title = normalize(entry.name).replace(/^pluss::/, '');
+          const last = title.split('::').at(-1);
+          let score = last.startsWith(stem) ? 2 : last.includes(stem) ? 1 : 0;
+          if (score && owner && title.startsWith(owner + '::')) score += 2;
+          return { name: entry.name, score };
+        })
+        .filter(item => item.score)
+        .sort((a, b) => b.score - a.score || a.name.length - b.name.length)
+        .slice(0, 8)
+        .map(item => item.name);
+    }
     return {
       revision: current.revision,
       found: scored.length,
+      ...(suggestions ? { suggestions } : {}),
       results: scored.slice(0, count).map(({ entry }) => ({
         name: entry.name,
         signatures: entry.signatures,

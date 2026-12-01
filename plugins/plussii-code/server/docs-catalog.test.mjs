@@ -56,6 +56,7 @@ test('looks up exact signatures from the API index', async () => {
   assert.equal((await lookups.lookup('pluss::series::arange')).results[0].slug, 'qit/api/series_factory/arange');
   assert.equal((await lookups.lookup('DataFrame head')).results[0].name, 'DataFrame::head');
   assert.equal((await lookups.lookup('no_such_name')).found, 0);
+  assert.deepEqual((await lookups.lookup('DataFrame::header')).suggestions, ['DataFrame::head', 'Catalog::head']);
 });
 
 test('refresh checks the small revision marker before downloading the index again', async () => {
