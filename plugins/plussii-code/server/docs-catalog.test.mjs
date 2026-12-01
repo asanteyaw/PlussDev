@@ -36,6 +36,28 @@ test('reads only selected pages and pins the revision', async () => {
   await assert.rejects(catalog.read('qit/api/series/mean', { revision: 'obsolete' }), /unavailable/);
 });
 
+test('looks up exact signatures from the API index', async () => {
+  const index = JSON.stringify({ revision: 'r1', entries: [
+    { name: 'Catalog::head', slug: 'mic/api/catalog/head', space: 'mic', signatures: ['Catalog Catalog::head(std::int64_t n = 5) const'], summary: 'Keeps the first n rows.' },
+    { name: 'DataFrame::head', slug: 'mic/api/dataframe/head', space: 'mic', signatures: ['DataFrame DataFrame::head(std::int64_t n = 5) const'], summary: 'First rows.' },
+    { name: 'pluss::series::arange', slug: 'qit/api/series_factory/arange', space: 'qit', signatures: ['Series pluss::series::arange(std::int64_t end)'], summary: 'A progression.' },
+  ] });
+  const lookups = createDocsCatalog(async name => {
+    if (name === 'docs-source-revision.txt') return 'r1';
+    if (name === 'docs-manifest.json') return '[]';
+    if (name === 'docs-api-index.json') return index;
+    throw new Error(name);
+  });
+  const exact = await lookups.lookup('Catalog::head');
+  assert.equal(exact.results[0].name, 'Catalog::head');
+  assert.match(exact.results[0].signatures[0], /std::int64_t n = 5/);
+  const bare = await lookups.lookup('head');
+  assert.deepEqual(bare.results.map(entry => entry.name).sort(), ['Catalog::head', 'DataFrame::head']);
+  assert.equal((await lookups.lookup('pluss::series::arange')).results[0].slug, 'qit/api/series_factory/arange');
+  assert.equal((await lookups.lookup('DataFrame head')).results[0].name, 'DataFrame::head');
+  assert.equal((await lookups.lookup('no_such_name')).found, 0);
+});
+
 test('refresh checks the small revision marker before downloading the index again', async () => {
   let revision = 'first';
   const requested = [];

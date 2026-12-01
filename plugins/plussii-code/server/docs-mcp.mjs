@@ -41,6 +41,18 @@ export function createPlussiiDocsHandler(readText, options = {}) {
       try { return result(await catalog.read(slug, { revision, offset, maxChars })); }
       catch (error) { return failure(error); }
     });
+    server.registerTool('lookup_api', {
+      description: 'Look up a PlussII function, method or type by name (such as "Catalog::head", "Series::item" or "arange") and get its exact signatures and a one-line summary. Use it to confirm that a call exists, and with which parameters, before writing it; then read_doc the slug for examples. No result means the name is not documented: do not use it.',
+      inputSchema: z.object({
+        name: z.string().min(2).max(160),
+        space: z.string().optional(),
+        limit: z.number().int().min(1).max(20).optional(),
+        revision: z.string().optional(),
+      }),
+    }, async ({ name, space, limit, revision }) => {
+      try { return result(await catalog.lookup(name, { space, limit, revision })); }
+      catch (error) { return failure(error); }
+    });
     return server;
   }, { responseMode: 'json' });
 }

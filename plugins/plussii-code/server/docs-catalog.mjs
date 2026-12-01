@@ -116,5 +116,48 @@ export function createDocsCatalog(readText, { baseUrl = 'https://plussible.org',
     };
   }
 
-  return { status, search, read };
+  // The API index (docs-api-index.json, built by tools/build_api_index.py beside the manifest): every documented
+  // function, method and type with its exact signatures, read once per docs revision.
+  let apiIndex;
+  async function loadApi(current) {
+    if (apiIndex?.revision === current.revision) return apiIndex;
+    const parsed = JSON.parse(await readText('docs-api-index.json'));
+    if (!Array.isArray(parsed?.entries)) throw new Error('Published API index is invalid');
+    apiIndex = { revision: current.revision, built: parsed.revision, entries: parsed.entries };
+    return apiIndex;
+  }
+
+  // Whether a name exists and with which signatures: "Catalog::head", "head", "pluss::series::arange", "DataFrame
+  // features". An exact name comes first, then names that end with it, then names and signatures that contain it.
+  async function lookup(name, { space, limit = 5, revision } = {}) {
+    const current = await load();
+    requireRevision(current.revision, revision);
+    const index = await loadApi(current);
+    const wanted = normalize(name).trim().replace(/\s+/g, '::').replace(/^pluss::/, '');
+    if (wanted.length < 2) throw new Error('Give a function, method or type name, such as Catalog::head');
+    const scored = [];
+    for (const entry of index.entries) {
+      if (space && entry.space !== space) continue;
+      const title = normalize(entry.name).replace(/^pluss::/, '');
+      let score = title === wanted ? 100 : title.endsWith('::' + wanted) ? 60 : title.includes(wanted) ? 30 : 0;
+      if (!score && entry.signatures.some(signature => normalize(signature).includes(wanted))) score = 10;
+      if (score) scored.push({ entry, score });
+    }
+    scored.sort((a, b) => b.score - a.score || a.entry.name.length - b.entry.name.length || a.entry.name.localeCompare(b.entry.name));
+    const count = Math.max(1, Math.min(20, Math.trunc(limit)));
+    return {
+      revision: current.revision,
+      found: scored.length,
+      results: scored.slice(0, count).map(({ entry }) => ({
+        name: entry.name,
+        signatures: entry.signatures,
+        summary: entry.summary,
+        slug: entry.slug,
+        space: entry.space,
+        url: `${baseUrl}/docs/${entry.slug}`,
+      })),
+    };
+  }
+
+  return { status, search, read, lookup };
 }
