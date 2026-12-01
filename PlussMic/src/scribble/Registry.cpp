@@ -1,4 +1,5 @@
 #include "scribble/registry.h"
+#include "scribble/RegistryAccess.h"
 #include "scribble/SlotDisplay.h"
 #include "table/display/Display.h"
 
@@ -237,15 +238,22 @@ public:
       keys_.push_back(std::move(k));
       slots_.push_back(s.unname());  // the field's name is the registry's; the slot's label stays behind
     }
+    labels_.resize(slots_.size());
   }
 
+  // Field i's state labels (absent when the field has none), parallel to slots_.
+  std::vector<std::optional<pluss::table::Shelf>> labels_{};
   std::vector<std::string> keys_{};
   std::vector<Slot> slots_{};
   std::unordered_map<std::string, std::int64_t> name_to_pos_{};
+  // The policies the registry carries (rg.ragged(p), rg.kinds(k)); every result carries them on.
+  std::optional<pluss::mic::Policy::Ragged> ragged_{};
+  std::optional<Policy::Kinds> kinds_{};
 };
 } // namespace detail
 
 
+#include "scribble/ops/registry/RegistryRouter.inc"
 #include "scribble/ops/registry/RegistryLifecycleAndOps.inc"
 #include "scribble/ops/registry/RegistryAccessors.inc"
 #include "scribble/ops/registry/RegistryInteropAndRender.inc"

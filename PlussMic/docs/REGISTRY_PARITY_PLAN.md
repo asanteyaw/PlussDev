@@ -1,0 +1,174 @@
+# Registry parity with Catalog and DataFrame: plan
+
+Status: PLAN (2026-12-01). Registry is the 2D scribble type: **fields** are
+columns, **states** are rows, each field a Slot (mixed cell kinds, explicit
+nulls), fields may differ in length. Follows `ARCHITECTURE_BLUEPRINT.md`
+(storage and delegation, domains, policy vocabulary, acceptance gates),
+`POLICY_AUDIT.md` (operation-family checks, decision register) and
+`PARITY_AUDIT.md` (level 2), and reuses everything `CATALOG_PARITY_PLAN.md`
+settled. Registry invents no second ragged model.
+
+## The checklist every pass is checked against
+
+Each pass (R0 to R12) ends with a row in the *Pass ledger* below that answers
+every item. A "no" blocks the pass.
+
+| # | Source | Check |
+|---|---|---|
+| C1 | Blueprint, storage and delegation | Registry does its **mixed-kind and structural bookkeeping first**, then delegates: compatible work to **Catalog** (and through it DataFrame/Stream/Shelf), work Catalog cannot represent to **batches of Slot operations** (Slot's own Kinds policy, its grouped Shelf batch/scatter). No per-cell 2D loop, no copy of Catalog or Slot kernels. |
+| C2 | Blueprint, delegation | No public `kindelize()`/`tabelize()` round trip just to reuse a kernel: the internal Catalog view shares typed payloads (Slot's Shelf view); the way back shares them too. Each new conversion path is measured (identity, ragged, mixed). |
+| C3 | Blueprint, return contract | Results stay scribble: 2D→2D is Registry, an axis reduction is a **Slot** (`Axis::State` default, consumes states, Slot over fields; `Axis::Field` consumes fields, Slot over states), a 1D scalar is SlotValue, an expansion of a Slot is a Registry, of a Registry an Axel. Only `tabelize` returns a DataFrame and only `kindelize` a Catalog. |
+| C4 | Blueprint, four questions | Value, null and absent stay distinct: a state a field does not reach is **absent**, an existing null cell is **null**, NaN and infinity are values. Absence never materializes without an opt-in. |
+| C5 | Blueprint, five contracts | Each method declares (in its pass notes) domain and row identity, value/null/absent/nonfinite participation, kind and result kind, output shape, errors (`pluss::Error` only). |
+| C6 | Blueprint, domains | Row identity is Catalog's D2: a row is a state position from the head, or a state label when every field has labels. Row ops move whole rows; a field without the state stays absent there (sparse domains, no null padding). |
+| C7 | Blueprint, policy vocabulary | One policy system, the Catalog one: `mic::Policy::Ragged` resolved as *passed > carried (`rg.ragged(p)`) > the method kind's defaults*, and **no default pads**. `tabelize()` is the user's explicit opt-in (pads nulls; takes fill values). Fill values are `mic::FillValue`, Registry-wide or per field. |
+| C8 | Parity audit, Slot drift | Kind questions use the scribble-only `scribble::Policy::Kinds` (Strict default: a mixed field raises where kinds matter; Only; ByKind; Others). Registry carries one like the ragged policy (`rg.kinds(k)`), same resolution order. Never a silent text-to-number conversion. Equality needs no kinds policy (another kind is not equal). |
+| C9 | Policy audit, family checks | The operation family's own row in `POLICY_AUDIT.md` is answered (Kleene logic, scan null rule, window basis, group/join key nulls, heterogeneous transpose, duplicate labels rejected, ...). |
+| C10 | Parity audit, the rule | Same names and signatures as DataFrame/Catalog; drift only where nature forces it, recorded below with its reason. Registry vocabulary: fields/states (`fieldaxis`, `nstate`, `sloc`); `labels()` manages **state labels**. |
+| C11 | Acceptance gates | Tests: rectangular one-kind Registry equals the Catalog (and DataFrame) result; ragged rules; mixed-field rules; null vs absent vs NaN; copy-on-write isolation. Targeted test binaries only, through `build-cppenv-tests`. A representative timing next to Catalog's. |
+| C12 | Maintainer rules | Throw `pluss::Error` only; method names one word (two at most); reuse first, one place; no hardcoded fallbacks or clamps; docs after all upgrades. |
+
+## Where Registry stands (2026-12-01)
+
+393-line header. It has construction/IO, field selection (`fields`,
+`fieldaxis`, `drop`, `rename`), per-field `head/tail/slice/sloc/take`
+(each field cut by its own positions, so on ragged fields not the same rows),
+`sample` (refuses ragged), `abs clip log exp`, the null/nonfinite predicates
+and fills, `distinct freq ndistinct`, cell edits (`set push keep morph take
+concat`), `cast()`, `nt()`, `tl()`, `kindelize`, `tabelize`, `show`.
+
+Missing against Catalog (top level, about 150 names): every reduction (`sum`
+... `describe`, no `scribble::Axis` yet), arithmetic and comparison (scalar
+and Registry-with-Registry), cumulative/rank/scan/shift/interp, row ops
+(`arrange top bottom filter sort drop_duplicates mask put view zoom split`),
+reshape (`assign insert transpose pivot stack melt tally ...`), `sql`,
+`group`, `ts`, `join/merge`, `labels`, `loc`, `ragged()`, `equals copy`,
+metadata (`dtypes ptypes title info_string height width`).
+
+Structural gaps found while reading:
+
+- **No state labels.** RegistryImpl stores names and Slots only;
+  `Catalog::scribbelize` (via `Stream::scribbelize`) and `Registry::kindelize`
+  drop entry labels. A labelled Catalog loses its row identity in Registry.
+- **No carried policy**, no per-field kinds profile, so nothing to resolve.
+- `kindelize()` requires every field to be one kind; there is no partial
+  (typed fields through Catalog, mixed fields through Slot) route.
+
+## R0 — the bookkeeping layer (before any method)
+
+This is the "additional bookkeeping before delegating" the blueprint asks for,
+built once and used by every later pass.
+
+1. **State labels.** RegistryImpl gains one optional label Shelf per field
+   (Catalog's per-stream label, by nature). `Catalog::scribbelize` and
+   `Registry::kindelize` carry them both ways without copying payloads.
+   `labels()` (R1) reads and edits them.
+2. **Field profile.** For each field: its kinds (from Slot's packed tags, no
+   cell materialization), dtype when one kind, null count, length, labelled.
+   Classifies the field as *typed* (one kind plus nulls: Catalog-representable)
+   or *mixed*. Cached on the immutable impl (copy-on-write makes the cache
+   safe; any `_` mutation drops it).
+3. **Carried policies.** `ragged(policy)`, `ragged()`, `ragged(std::nullopt)`
+   and `kinds(policy)`, `kinds()`, `kinds(std::nullopt)`; results carry both
+   (one `carry` helper, used at every result site, as Catalog's
+   `carry_policy`).
+4. **The router** (internal, one place):
+   - *All fields typed* → build the Catalog view (Slot's Shelf view + label →
+     Stream, no copy), pass the carried ragged policy, run the Catalog method,
+     bring the result back (Stream → Slot shares the Shelf; labels to the
+     label store), re-carry policies.
+   - *Some fields mixed, per-field operation* → typed fields go through the
+     Catalog view in one call; each mixed field goes through its Slot method
+     with the resolved Kinds policy; results are reassembled in field order.
+   - *Row-coherent operation* (selection, order, grouping, reshape, joins):
+     the **position proxy**. Each field is represented in the Catalog view by
+     an Int64 Stream of its own positions carrying its labels; typed fields
+     the operation reads (sort keys, group keys, predicates) are included as
+     themselves; a mixed field the operation reads is replaced by a typed
+     proxy that Slot computes under the Kinds policy (ByKind rank for order,
+     the Only-kind cells for a value read, kind tags for kind-aware equality).
+     Catalog's policy-aware row engine runs once; each field is then gathered
+     with `Slot::take` on the positions that came back (a null position is an
+     absent cell materialized by the policy; a fill value enters the Slot as
+     a cell of any kind). Catalog's alignment, domain, absent, materialize,
+     loss and fills therefore apply to Registry unchanged, and mixed cells
+     never pass through a typed column.
+5. **Measurements.** Catalog view build and the way back on rectangular
+   typed, ragged typed and mixed Registries (100k states x 11 fields), next
+   to the F0 table.
+
+## Families and order (mirrors Catalog's F1–F12)
+
+| Pass | Family | Notes specific to Registry |
+|---|---|---|
+| R1 | Metadata, `labels()` | `dtypes`/`ptypes` give a Slot per field; a mixed field reports `mixed` (dtype per cell stays `Slot::dtype`). `height width length title info_string count_kinds`. `labels()` = state labels with Catalog's surface. |
+| R2 | Per-field elementwise | Arithmetic/comparison with a scalar, `cum*`, `rank`, `scan`, `shift`, `interp`, `replace`, `round`, `pow`, `fillnull_`. Typed fields: Catalog. Mixed fields: Slot with Kinds (Strict raises, naming the field; `series_only` computes the numbers and keeps the rest per Others). Nonnumeric typed fields pass through as in Catalog. |
+| R3 | Reductions | Add `scribble::Axis { State, Field }`. `Axis::State` (default): each field reduced alone → Slot over fields (a SlotValue per field, kinds may differ: `min` of a text field is text). `Axis::Field` (across fields) → Slot over states, Catalog's agreed baseline (outer, head, valid cells only; absent contributes nothing); mixed fields contribute per the Kinds policy. `describe percentiles mode corr covar` → Registry. |
+| R4 | Registry with Registry | Catalog's D1 through the router: fields by name, states by label or head position, absence preserved by default. Mixed operands use Slot's binary rules (equality across kinds is false, arithmetic follows Kinds). |
+| R5 | Row-coherent selection and order | Position proxy. Fix existing `head/tail/slice/take/sloc/sample` to D2 rows (today per-field positions; `sample` refuses ragged). `filter` predicates may read mixed fields through Kinds. |
+| R6 | Structure and reshape | `transpose` **allows mixed kinds** (agreed earlier: a Registry field is a Slot), so it is native: states become fields, absence moves with the cell. `stack melt pivot pivot_table tally contingency assign insert place reorder extend unify align aggregate factor flow fold unsqueeze (Axel)`. |
+| R7 | SQL | Catalog's design: one-table view and per-field tables `(state, value)`. A mixed field has no SQL column type; it is offered under the Kinds policy (Only → that kind's cells, others null) or refused by name. |
+| R8 | Grouping | Position proxy for group keys (mixed group keys: kind is part of the key, as equality is kind-aware); value fields reduced as in R3. |
+| R9 | Sort builder | Position proxy; mixed sort keys need `by_kind` (Strict raises, naming the field). |
+| R10 | Time series | Timeline-axis work on typed fields via Catalog; a mixed field joins via `timeline_only`/`series_only`. |
+| R11 | Small gaps | `loc` (labels), `nt().extract`, `tl().span`, `split` (four forms), `copy`, `equals`. |
+| R12 | Audit | Return rule, D2 rows, every policy family per method (the Catalog audit table extended with a Kinds column), docs gate. |
+
+## Decisions
+
+- **DR1 (taken from the blueprint, not new).** Registry reuses Catalog's
+  D1–D5, the policy system and opt-in padding unchanged; it adds only kind
+  bookkeeping.
+- **DR2 (user, earlier).** `Registry::transpose` does not raise on mixed
+  kinds.
+- **DR3 (proposed).** Registry carries a Kinds policy next to the ragged one
+  (`rg.kinds(scribble::Policy::by_kind)`), so a whole pipeline on a mixed
+  Registry need not repeat it per call. Per-call overloads take it as the
+  last argument, as Slot's do.
+- **DR4 (proposed).** Row identity when only some fields are labelled: as
+  Catalog (labels only when every field has them; otherwise positions).
+
+## Pass ledger
+
+| Pass | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | C11 | C12 | Notes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| R0 | yes | yes | yes | yes | yes | yes | yes | yes | n/a | yes | yes | yes | see R0 notes |
+
+### R0 notes (2026-12-01)
+
+All bookkeeping lives in `detail::RegistryAccess` (`scribble/RegistryAccess.h`,
+`ops/registry/RegistryRouter.inc`); methods call it and build nothing by hand.
+
+- `make`/`fields`/`carry`: build a Registry from fields (name, Slot, labels)
+  carrying the source's policies; read one back.
+- `each` (structural edits), `values` (cell transforms that keep positions:
+  labels stay; a changed length on a labelled field raises), `reshaped` (a new
+  domain: labels dropped), `filtered` (drops: labels leave with their cells),
+  `cells` (one field at positions), `grow` (push/concat: a labelled field
+  refuses, the new states have no labels).
+- `ragged`/`kinds`: passed > carried > defaults.
+- `catalog`/`registry`: the Catalog view and back; payloads shared, labels and
+  the ragged policy carried.
+- `rows`: the router. Typed registries run the Catalog operation on the view;
+  mixed ones run it on position proxies (each field's positions and labels),
+  then `gather` takes each field's cells. Absent Fill is applied by the
+  registry (a fill cell of any kind, a number in the field's dtype); Null,
+  ForwardFill, BackwardFill come out of Catalog's engine unchanged;
+  Interpolate on a registry with mixed fields raises with the reason.
+- Storage: RegistryImpl gained per-field state labels and the two carried
+  policies; copy-on-write now copies them (it used to keep names and slots only).
+- Rewired through the helpers: `fields(list)`, `drop`, `rename`, `map`,
+  `combine`, `clear`, `prune`, `abs clip log exp`, the predicates and fills,
+  the drop family, `distinct freq ndistinct`, `set`, `push`, `keep`, `take`,
+  `concat`, `kindelize`, `Catalog::scribbelize`. As the router's proof, `head`,
+  `tail`, `slice`, `sloc`, `take`, `sample` now follow D2 rows (they cut each
+  field by its own positions before; `sample` refused ragged registries).
+- Public additions: `ragged(policy)`, `ragged()`, `ragged(std::nullopt)`,
+  `kinds(policy)`, `kinds()`, `kinds(std::nullopt)`.
+- Tests: new `plussmic_scribble_registry_tests` (`test_bookkeeping`,
+  `test_router_rows`). Existing scribble, catalog, nonfinite, temporal,
+  axis-match, display-filter and locus suites pass.
+- Measured (100,000 states x 11 fields, best of seven, local build):
+  `kindelize` 0.009 ms, there and back 0.03 ms; `head(10)` rectangular
+  0.10 ms (Catalog 0.05), ragged 1.6 ms, with one mixed field 3.0 ms
+  (proxies + Catalog's row engine + gather).

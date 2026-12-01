@@ -4,6 +4,7 @@
 #include <ostream>
 
 #include "scribble/registry.h"
+#include "scribble/RegistryAccess.h"
 #include "loader/Loader.h"
 #include "kindle/display/Display.h"
 #include "kindle/display/GridModel.h"
@@ -46,12 +47,10 @@ pluss::table::DataFrame catalog_to_io_frame(const Catalog& catalog) {
 
 pluss::scribble::Registry Catalog::scribbelize() const {
   PLUSS_CHECK(defined(), "Catalog::scribbelize: catalog undefined");
-  std::vector<std::pair<std::string, pluss::scribble::Slot>> out;
-  out.reserve(static_cast<std::size_t>(nkeys()));
-  for (const auto& key : keys()) {
-    out.emplace_back(key, keys(key).scribbelize());
-  }
-  return pluss::scribble::Registry(std::move(out));
+  // Payloads shared, entry labels become state labels, the carried policy carries on.
+  auto out = pluss::scribble::detail::RegistryAccess::registry(*this, pluss::scribble::Registry{});
+  if (auto policy = ragged()) out = out.ragged(*policy);
+  return out;
 }
 
 void Catalog::display() const {

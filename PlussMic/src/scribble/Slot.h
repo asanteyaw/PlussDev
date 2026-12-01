@@ -27,6 +27,7 @@ namespace pluss::scribble {
 namespace detail {
 class SlotImpl;
 struct SlotKindAccess;
+struct RegistryAccess;
 }
 
 class SlotCastAccessor;
@@ -495,6 +496,7 @@ public:
 private:
   friend class Registry;
   friend struct detail::SlotKindAccess;
+  friend struct detail::RegistryAccess;
   friend class SlotCastAccessor;
   explicit Slot(pluss::msharp::intrusive_ptr<detail::SlotImpl> impl);
   bool streamable() const;

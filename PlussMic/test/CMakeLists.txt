@@ -25,6 +25,9 @@ add_executable(plussmic_bundle_locus_tests
 add_executable(plussmic_scribble_model_tests
   ${CMAKE_CURRENT_SOURCE_DIR}/scribble_model_tests.cpp
 )
+add_executable(plussmic_scribble_registry_tests
+  ${CMAKE_CURRENT_SOURCE_DIR}/scribble_registry_tests.cpp
+)
 add_executable(plussmic_table_dataframe_plot_api_tests
   ${CMAKE_CURRENT_SOURCE_DIR}/table_dataframe_plot_api_tests.cpp
 )
@@ -71,6 +74,7 @@ target_link_libraries(plussmic_dataframe_summary_view_smoke PRIVATE PlussMic)
 target_link_libraries(plussmic_kindle_catalog_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_bundle_locus_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_scribble_model_tests PRIVATE PlussMic)
+target_link_libraries(plussmic_scribble_registry_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_table_dataframe_plot_api_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_table_ts_accessor_tests PRIVATE PlussMic)
 target_link_libraries(plussmic_table_ts_unsorted_axis_tests PRIVATE PlussMic)
@@ -123,6 +127,7 @@ add_test(NAME plussmic_nonfinite_family COMMAND plussmic_nonfinite_family_tests)
 add_test(NAME plussmic_kindle_catalog COMMAND plussmic_kindle_catalog_tests)
 add_test(NAME plussmic_bundle_locus COMMAND plussmic_bundle_locus_tests)
 add_test(NAME plussmic_scribble_model COMMAND plussmic_scribble_model_tests)
+add_test(NAME plussmic_scribble_registry COMMAND plussmic_scribble_registry_tests)
 add_test(NAME plussmic_table_dataframe_plot_api COMMAND plussmic_table_dataframe_plot_api_tests)
 add_test(NAME plussmic_table_ts_accessor COMMAND plussmic_table_ts_accessor_tests)
 add_test(NAME plussmic_table_ts_unsorted_axis COMMAND plussmic_table_ts_unsorted_axis_tests)

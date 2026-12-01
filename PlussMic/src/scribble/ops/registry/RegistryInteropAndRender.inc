@@ -1,11 +1,5 @@
 pluss::kindle::Catalog Registry::kindelize() const {
-  ensure_streamable("Registry::kindelize");
-  std::vector<std::pair<std::string, pluss::kindle::Stream>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i].kindelize());
-  }
-  return pluss::kindle::Catalog(std::move(out));
+  return detail::RegistryAccess::catalog(*this, "Registry::kindelize");
 }
 
 pluss::table::DataFrame Registry::tabelize() const {
@@ -186,7 +180,11 @@ detail::RegistryImpl& Registry::mut_impl_() {
     for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
       copied.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i]);
     }
-    impl_ = pluss::msharp::make_intrusive<detail::RegistryImpl>(std::move(copied));
+    auto fresh = pluss::msharp::make_intrusive<detail::RegistryImpl>(std::move(copied));
+    fresh->labels_ = impl_ref_().labels_;
+    fresh->ragged_ = impl_ref_().ragged_;
+    fresh->kinds_ = impl_ref_().kinds_;
+    impl_ = std::move(fresh);
   }
   return *impl_;
 }

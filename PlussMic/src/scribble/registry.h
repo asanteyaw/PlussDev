@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/FillValue.h"
+#include "common/Policy.h"
 
 #include <cstdint>
 #include <functional>
@@ -36,6 +37,7 @@ namespace pluss::scribble {
 
 namespace detail {
 class RegistryImpl;
+struct RegistryAccess;
 }
 
 class RegistryFieldAxisAccessor;
@@ -108,6 +110,17 @@ public:
     return pluss::detail::with_name_span(keys, [&](auto names) { return has_any(names); });
   }
   std::optional<Slot> get(std::string_view key) const;
+
+  // The ragged policy the registry carries (as a catalog carries one): every method that lines fields up uses
+  // the policy passed to it, else this one, else its own defaults; results carry it on. ragged(std::nullopt) drops it.
+  Registry ragged(const pluss::mic::Policy::Ragged& policy) const;
+  Registry ragged(std::nullopt_t) const;
+  std::optional<pluss::mic::Policy::Ragged> ragged() const;
+  // The kinds policy the registry carries: how methods treat a field whose cells hold more than one kind
+  // (Strict, the default, raises). Resolved and carried like ragged().
+  Registry kinds(const Policy::Kinds& policy) const;
+  Registry kinds(std::nullopt_t) const;
+  std::optional<Policy::Kinds> kinds() const;
 
   // Registry-level delegation over slots.
   Registry head(std::int64_t n = 5) const;
@@ -235,6 +248,7 @@ public:
   const_iterator end() const;
 
 private:
+  friend struct detail::RegistryAccess;
   explicit Registry(pluss::msharp::intrusive_ptr<detail::RegistryImpl> impl);
   std::int64_t nslots() const;
   const std::vector<std::string>& keys() const;

@@ -17,13 +17,17 @@ Registry project_registry_fields(const Registry& registry,
                                  const std::vector<std::string>& names,
                                  std::string_view where) {
   PLUSS_CHECK(registry.defined(), "Registry: undefined handle");
-  std::vector<std::pair<std::string, Slot>> out;
+  auto all = detail::RegistryAccess::fields(registry);
+  std::unordered_map<std::string, std::size_t> at;
+  for (std::size_t i = 0; i < all.size(); ++i) at.emplace(all[i].name, i);
+  std::vector<detail::RegistryField> out;
   out.reserve(names.size());
   for (const auto& name : names) {
-    PLUSS_CHECK(registry.has(name), std::string(where) + ": unknown field '" + name + "'");
-    out.emplace_back(name, registry.fields(name));
+    const auto it = at.find(name);
+    PLUSS_CHECK(it != at.end(), std::string(where) + ": unknown field '" + name + "'");
+    out.push_back(all[it->second]);
   }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::make(std::move(out), registry);
 }
 
 } // namespace
@@ -315,37 +319,21 @@ void Registry::ensure_streamable(std::string_view where) const {
 }
 
 Registry Registry::head(std::int64_t n) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  const auto clipped = std::max<std::int64_t>(0, n);
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i].head(clipped));
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::rows(*this, std::nullopt,
+                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.head(n); },
+                                      "Registry::head");
 }
 
 Registry Registry::tail(std::int64_t n) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  const auto clipped = std::max<std::int64_t>(0, n);
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i].tail(clipped));
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::rows(*this, std::nullopt,
+                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.tail(n); },
+                                      "Registry::tail");
 }
 
 Registry Registry::slice(std::int64_t start, std::int64_t stop) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto& sl = impl_ref_().slots_[i];
-    const auto [s, e] = normalize_slice(start, stop, sl.size());
-    out.emplace_back(impl_ref_().keys_[i], sl.slice(s, e));
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::rows(*this, std::nullopt,
+                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.slice(start, stop); },
+                                      "Registry::slice");
 }
 
 Registry Registry::sloc(std::int64_t state) const {
@@ -357,13 +345,9 @@ Registry Registry::sloc(std::int64_t start, std::int64_t stop) const {
 }
 
 Registry Registry::take(std::span<const std::int64_t> indices) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i].take(indices));
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::rows(*this, std::nullopt,
+                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.take(indices); },
+                                      "Registry::take");
 }
 
 Registry Registry::take(const std::vector<std::int64_t>& indices) const {
@@ -371,25 +355,9 @@ Registry Registry::take(const std::vector<std::int64_t>& indices) const {
 }
 
 Registry Registry::sample(std::int64_t n, std::optional<std::uint64_t> random_state) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  PLUSS_CHECK(n >= 0, "Registry::sample: n must be >= 0");
-  if (empty()) {
-    return *this;
-  }
-
-  const auto nrows = impl_ref_().slots_.front().size();
-  for (std::size_t i = 1; i < impl_ref_().slots_.size(); ++i) {
-    PLUSS_CHECK(impl_ref_().slots_[i].size() == nrows,
-                "Registry::sample: requires aligned slot lengths");
-  }
-
-  const auto clipped = std::clamp<std::int64_t>(n, 0, nrows);
-  std::vector<std::int64_t> idx(static_cast<std::size_t>(nrows));
-  std::iota(idx.begin(), idx.end(), static_cast<std::int64_t>(0));
-  std::mt19937_64 rng(random_state.value_or(static_cast<std::uint64_t>(std::random_device{}())));
-  std::shuffle(idx.begin(), idx.end(), rng);
-  idx.resize(static_cast<std::size_t>(clipped));
-  return take(idx);
+  return detail::RegistryAccess::rows(*this, std::nullopt,
+                                      [&](const pluss::kindle::Catalog& c, const auto&) { return c.sample(n, random_state); },
+                                      "Registry::sample");
 }
 
 Registry Registry::drop(std::span<const std::string_view> keys_drop) const {
@@ -399,15 +367,10 @@ Registry Registry::drop(std::span<const std::string_view> keys_drop) const {
   for (const auto& n : names) {
     PLUSS_CHECK(has(n), "Registry::drop: unknown key '" + n + "'");
   }
-
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    if (drop_set.find(impl_ref_().keys_[i]) == drop_set.end()) {
-      out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i]);
-    }
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::each(*this, [&](detail::RegistryField f) -> std::optional<detail::RegistryField> {
+    if (drop_set.contains(f.name)) return std::nullopt;
+    return f;
+  });
 }
 
 Registry Registry::drop(std::initializer_list<std::string_view> keys_drop) const {
@@ -421,15 +384,10 @@ Registry Registry::drop(const std::vector<std::string>& keys_drop) const {
   for (const auto& n : names) {
     PLUSS_CHECK(has(n), "Registry::drop: unknown key '" + n + "'");
   }
-
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    if (drop_set.find(impl_ref_().keys_[i]) == drop_set.end()) {
-      out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i]);
-    }
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::each(*this, [&](detail::RegistryField f) -> std::optional<detail::RegistryField> {
+    if (drop_set.contains(f.name)) return std::nullopt;
+    return f;
+  });
 }
 
 Registry Registry::drop(std::string_view key) const {
@@ -454,24 +412,16 @@ Registry Registry::rename(std::initializer_list<std::pair<std::string_view, std:
 Registry Registry::rename(const std::unordered_map<std::string, std::string>& mapping) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   if (mapping.empty()) return *this;
-
   for (const auto& [from, to] : mapping) {
     PLUSS_CHECK(has(from), "Registry::rename: unknown key '" + from + "'");
     PLUSS_CHECK(!trim_copy(to).empty(), "Registry::rename: target key cannot be empty");
   }
-
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
   std::unordered_set<std::string> seen;
-  seen.reserve(static_cast<std::size_t>(nslots()) * 2);
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto& old_key = impl_ref_().keys_[i];
-    const auto it = mapping.find(old_key);
-    const std::string key = it == mapping.end() ? old_key : trim_copy(it->second);
-    PLUSS_CHECK(seen.insert(key).second, "Registry::rename: duplicate target key '" + key + "'");
-    out.emplace_back(key, impl_ref_().slots_[i]);
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::each(*this, [&](detail::RegistryField f) -> std::optional<detail::RegistryField> {
+    if (const auto it = mapping.find(f.name); it != mapping.end()) f.name = trim_copy(it->second);
+    PLUSS_CHECK(seen.insert(f.name).second, "Registry::rename: duplicate target key '" + f.name + "'");
+    return f;
+  });
 }
 
 Registry Registry::rename(std::string_view from, std::string_view to) const {
@@ -486,14 +436,11 @@ Registry& Registry::rename_(std::string_view from, std::string_view to) {
 Registry Registry::map(const std::function<Slot(const Slot&)>& fn) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   PLUSS_CHECK(static_cast<bool>(fn), "Registry::map: fn is empty");
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    auto transformed = fn(impl_ref_().slots_[i]);
+  return detail::RegistryAccess::reshaped(*this, [&](const Slot& s) {
+    auto transformed = fn(s);
     PLUSS_CHECK(transformed.defined(), "Registry::map: function returned undefined Slot");
-    out.emplace_back(impl_ref_().keys_[i], std::move(transformed));
-  }
-  return Registry(std::move(out));
+    return transformed;
+  });
 }
 
 Registry& Registry::map_(const std::function<Slot(const Slot&)>& fn) {
@@ -528,35 +475,25 @@ std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> R
 Registry Registry::combine(const Registry& other, std::string suffix) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   PLUSS_CHECK(other.defined(), "Registry::combine: other registry undefined");
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots() + other.nslots()));
+  auto out = detail::RegistryAccess::fields(*this);
   std::unordered_set<std::string> used;
-  used.reserve(static_cast<std::size_t>(nslots() + other.nslots()) * 2);
-
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    used.insert(impl_ref_().keys_[i]);
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i]);
-  }
-
-  for (std::size_t i = 0; i < other.impl_ref_().keys_.size(); ++i) {
-    const auto& base = other.impl_ref_().keys_[i];
-    std::string name = base;
-    if (used.find(name) != used.end()) {
-      name = base + suffix;
+  for (const auto& f : out) used.insert(f.name);
+  for (auto f : detail::RegistryAccess::fields(other)) {
+    const auto base = f.name;
+    if (used.contains(f.name)) {
+      f.name = base + suffix;
       std::size_t k = 2;
-      while (used.find(name) != used.end()) {
-        name = base + suffix + "_" + std::to_string(k++);
-      }
+      while (used.contains(f.name)) f.name = base + suffix + "_" + std::to_string(k++);
     }
-    used.insert(name);
-    out.emplace_back(std::move(name), other.impl_ref_().slots_[i]);
+    used.insert(f.name);
+    out.push_back(std::move(f));
   }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::make(std::move(out), *this);
 }
 
 Registry Registry::clear() const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
-  return Registry(std::vector<std::pair<std::string, Slot>>{});
+  return detail::RegistryAccess::make({}, *this);
 }
 
 Registry& Registry::clear_() {
@@ -564,20 +501,17 @@ Registry& Registry::clear_() {
   auto& w = mut_impl_();
   w.keys_.clear();
   w.slots_.clear();
+  w.labels_.clear();
   w.name_to_pos_.clear();
   return *this;
 }
 
 Registry Registry::prune() const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
-  std::vector<std::pair<std::string, Slot>> out;
-  out.reserve(static_cast<std::size_t>(nslots()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    if (impl_ref_().slots_[i].size() > 0) {
-      out.emplace_back(impl_ref_().keys_[i], impl_ref_().slots_[i]);
-    }
-  }
-  return Registry(std::move(out));
+  return detail::RegistryAccess::each(*this, [](detail::RegistryField f) -> std::optional<detail::RegistryField> {
+    if (f.slot.size() == 0) return std::nullopt;
+    return f;
+  });
 }
 
 Registry& Registry::prune_() {
@@ -586,145 +520,148 @@ Registry& Registry::prune_() {
 }
 
 Registry Registry::abs() const {
-  return map([](const Slot& slot) {
+  return detail::RegistryAccess::values(*this, [](const Slot& slot) {
     return slot.kind() == SlotKind::Series ? slot.abs() : slot;
-  });
+  }, "Registry::abs");
 }
 
 Registry Registry::clip(double min_value, double max_value) const {
-  return map([&](const Slot& slot) {
-    return slot.kind() == SlotKind::Series
-               ? slot.clip(min_value, max_value) : slot;
-  });
+  return detail::RegistryAccess::values(*this, [&](const Slot& slot) {
+    return slot.kind() == SlotKind::Series ? slot.clip(min_value, max_value) : slot;
+  }, "Registry::clip");
 }
 
 Registry Registry::log() const {
-  return map([](const Slot& slot) {
+  return detail::RegistryAccess::values(*this, [](const Slot& slot) {
     return slot.kind() == SlotKind::Series ? slot.log() : slot;
-  });
+  }, "Registry::log");
 }
 
 Registry Registry::exp() const {
-  return map([](const Slot& slot) {
+  return detail::RegistryAccess::values(*this, [](const Slot& slot) {
     return slot.kind() == SlotKind::Series ? slot.exp() : slot;
-  });
+  }, "Registry::exp");
 }
 
 Registry Registry::isnull() const {
-  return map([](const Slot& s) { return s.isnull(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isnull(); }, "Registry::isnull");
 }
 
 Registry Registry::notnull() const {
-  return map([](const Slot& s) { return s.notnull(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.notnull(); }, "Registry::notnull");
 }
 
 Registry Registry::invalid() const {
-  return map([](const Slot& s) { return s.invalid(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.invalid(); }, "Registry::invalid");
 }
 
 Registry Registry::fillnull(double value) const {
-  return map([&](const Slot& s) { return s.fillnull(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnull(value); }, "Registry::fillnull");
 }
 
 Registry Registry::fillnull(std::string_view value) const {
-  return map([&](const Slot& s) { return s.fillnull(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnull(value); }, "Registry::fillnull");
 }
 
 Registry Registry::fillnull(const pluss::Timeline& value) const {
-  return map([&](const Slot& s) { return s.fillnull(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnull(value); }, "Registry::fillnull");
 }
 
 Registry Registry::fillnull(const pluss::Duration& value) const {
-  return map([&](const Slot& slot) {
-    return slot.kind() == SlotKind::Duration || slot.kind() == SlotKind::Null
-               ? slot.fillnull(value)
-               : slot;
-  });
+  return detail::RegistryAccess::values(*this, [&](const Slot& slot) {
+    return slot.kind() == SlotKind::Duration || slot.kind() == SlotKind::Null ? slot.fillnull(value) : slot;
+  }, "Registry::fillnull");
 }
 
 Registry Registry::dropnull() const {
-  return map([](const Slot& s) { return s.dropnull(); });
+  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropnull(); },
+                                          [](const Slot& s) { return s.isnull(); });
 }
 
 Registry Registry::isnan() const {
-  return map([](const Slot& s) { return s.isnan(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isnan(); }, "Registry::isnan");
 }
 
 Registry Registry::notnan() const {
-  return map([](const Slot& s) { return s.notnan(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.notnan(); }, "Registry::notnan");
 }
 
 Registry Registry::isinf() const {
-  return map([](const Slot& s) { return s.isinf(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isinf(); }, "Registry::isinf");
 }
 
 Registry Registry::isposinf() const {
-  return map([](const Slot& s) { return s.isposinf(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isposinf(); }, "Registry::isposinf");
 }
 
 Registry Registry::isneginf() const {
-  return map([](const Slot& s) { return s.isneginf(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isneginf(); }, "Registry::isneginf");
 }
 
 Registry Registry::notinf() const {
-  return map([](const Slot& s) { return s.notinf(); });
+  return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.notinf(); }, "Registry::notinf");
 }
 
 Registry Registry::dropnan() const {
-  return map([](const Slot& s) { return s.dropnan(); });
+  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropnan(); },
+                                          [](const Slot& s) { return s.isnan(); });
 }
 
 Registry Registry::dropinvalid() const {
-  return map([](const Slot& s) { return s.dropinvalid(); });
+  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropinvalid(); },
+                                          [](const Slot& s) { return s.invalid(); });
 }
 
 Registry Registry::dropinf() const {
-  return map([](const Slot& s) { return s.dropinf(); });
+  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropinf(); },
+                                          [](const Slot& s) { return s.isinf(); });
 }
 
 Registry Registry::dropposinf() const {
-  return map([](const Slot& s) { return s.dropposinf(); });
+  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropposinf(); },
+                                          [](const Slot& s) { return s.isposinf(); });
 }
 
 Registry Registry::dropneginf() const {
-  return map([](const Slot& s) { return s.dropneginf(); });
+  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropneginf(); },
+                                          [](const Slot& s) { return s.isneginf(); });
 }
 
 Registry Registry::fillnan(const pluss::mic::FillValue& fill_value) const {
   const double value = fill_value.number("Registry::fillnan");
-  return map([&](const Slot& s) { return s.fillnan(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillnan(value); }, "Registry::fillnan");
 }
 
 Registry Registry::fillinvalid(const pluss::mic::FillValue& fill_value) const {
   const double value = fill_value.number("Registry::fillinvalid");
-  return map([&](const Slot& s) { return s.fillinvalid(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillinvalid(value); }, "Registry::fillinvalid");
 }
 
 Registry Registry::fillinf(const pluss::mic::FillValue& fill_value) const {
   const double value = fill_value.number("Registry::fillinf");
-  return map([&](const Slot& s) { return s.fillinf(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillinf(value); }, "Registry::fillinf");
 }
 
 Registry Registry::fillposinf(const pluss::mic::FillValue& fill_value) const {
   const double value = fill_value.number("Registry::fillposinf");
-  return map([&](const Slot& s) { return s.fillposinf(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillposinf(value); }, "Registry::fillposinf");
 }
 
 Registry Registry::fillneginf(const pluss::mic::FillValue& fill_value) const {
   const double value = fill_value.number("Registry::fillneginf");
-  return map([&](const Slot& s) { return s.fillneginf(value); });
+  return detail::RegistryAccess::values(*this, [&](const Slot& s) { return s.fillneginf(value); }, "Registry::fillneginf");
 }
 
 Registry Registry::distinct(pluss::kindle::DistinctOptions options) const {
-  return map([&](const Slot& s) { return s.distinct(options); });
+  return detail::RegistryAccess::reshaped(*this, [&](const Slot& s) { return s.distinct(options); });
 }
 
 Registry Registry::freq(pluss::kindle::FreqOptions options) const {
-  return map([&](const Slot& s) { return s.freq(options); });
+  return detail::RegistryAccess::reshaped(*this, [&](const Slot& s) { return s.freq(options); });
 }
 
 Registry Registry::ndistinct(pluss::kindle::DistinctOptions options) const {
-  return map([&](const Slot& s) { return Slot(s.ndistinct(options).payload()); });
+  return detail::RegistryAccess::reshaped(*this, [&](const Slot& s) { return Slot(s.ndistinct(options).payload()); });
 }
 
 Registry Registry::set_slot(std::string_view key, const Slot& value) const {
@@ -747,8 +684,12 @@ Registry& Registry::set_slot_(std::string_view key, const Slot& value) {
     w.name_to_pos_.emplace(name, pos);
     w.keys_.push_back(name);
     w.slots_.push_back(value.unname());  // the field's name is the registry's; the slot's label stays behind
+    w.labels_.emplace_back();
   } else {
-    w.slots_[static_cast<std::size_t>(it->second)] = value.unname();
+    const auto at = static_cast<std::size_t>(it->second);
+    // New cells on the same states keep their labels; cells of another length are another domain.
+    if (w.labels_[at] && w.labels_[at]->size() != value.size()) w.labels_[at].reset();
+    w.slots_[at] = value.unname();
   }
   return *this;
 }
@@ -809,16 +750,19 @@ Registry& Registry::set_(std::initializer_list<std::pair<std::string, Slot>> ite
 
 Registry Registry::push(std::string_view key, const Slot::Value& value) const {
   PLUSS_CHECK(has(key), "Registry::push: unknown key '" + std::string(key) + "'");
-  return set_slot(key, slot(key).push(value));
+  return detail::RegistryAccess::grow(*this, key, slot(key).push(value), "Registry::push");
 }
 
 Registry& Registry::push_(std::string_view key, const Slot::Value& value) {
-  PLUSS_CHECK(has(key), "Registry::push_: unknown key '" + std::string(key) + "'");
-  return set_slot_(key, slot(key).push(value));
+  *this = push(key, value);
+  return *this;
 }
 
 Registry Registry::push(const Slot::Value& value) const {
-  return map([&](const Slot& s) { return s.push(value); });
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  auto out = *this;
+  for (const auto& key : fields()) out = detail::RegistryAccess::grow(out, key, out.slot(key).push(value), "Registry::push");
+  return out;
 }
 
 Registry& Registry::push_(const Slot::Value& value) {
@@ -830,14 +774,18 @@ Registry Registry::keep(std::string_view key,
                         const std::function<bool(const Slot::Value&)>& predicate) const {
   PLUSS_CHECK(static_cast<bool>(predicate), "Registry::keep: predicate is empty");
   PLUSS_CHECK(has(key), "Registry::keep: unknown key '" + std::string(key) + "'");
-  return set_slot(key, slot(key).filter(predicate));
+  const auto field = slot(key);
+  std::vector<std::int64_t> idx;
+  for (std::int64_t i = 0; i < field.size(); ++i) {
+    if (predicate(field.at(i))) idx.push_back(i);  // the predicate is a per-cell callback
+  }
+  return detail::RegistryAccess::cells(*this, key, idx, "Registry::keep");
 }
 
 Registry& Registry::keep_(std::string_view key,
                           const std::function<bool(const Slot::Value&)>& predicate) {
-  PLUSS_CHECK(static_cast<bool>(predicate), "Registry::keep_: predicate is empty");
-  PLUSS_CHECK(has(key), "Registry::keep_: unknown key '" + std::string(key) + "'");
-  return set_slot_(key, slot(key).filter(predicate));
+  *this = keep(key, predicate);
+  return *this;
 }
 
 Registry Registry::morph(std::string_view key,
@@ -855,8 +803,7 @@ Registry& Registry::morph_(std::string_view key,
 }
 
 Registry Registry::take(std::string_view key, std::span<const std::int64_t> indices) const {
-  PLUSS_CHECK(has(key), "Registry::take: unknown key '" + std::string(key) + "'");
-  return set_slot(key, slot(key).take(indices));
+  return detail::RegistryAccess::cells(*this, key, indices, "Registry::take");
 }
 
 Registry Registry::take(std::string_view key, const std::vector<std::int64_t>& indices) const {
@@ -864,8 +811,8 @@ Registry Registry::take(std::string_view key, const std::vector<std::int64_t>& i
 }
 
 Registry& Registry::take_(std::string_view key, std::span<const std::int64_t> indices) {
-  PLUSS_CHECK(has(key), "Registry::take_: unknown key '" + std::string(key) + "'");
-  return set_slot_(key, slot(key).take(indices));
+  *this = take(key, indices);
+  return *this;
 }
 
 Registry& Registry::take_(std::string_view key, const std::vector<std::int64_t>& indices) {
@@ -875,11 +822,10 @@ Registry& Registry::take_(std::string_view key, const std::vector<std::int64_t>&
 Registry Registry::concat(std::string_view key, const Slot& other) const {
   PLUSS_CHECK(other.defined(), "Registry::concat: other slot undefined");
   PLUSS_CHECK(has(key), "Registry::concat: unknown key '" + std::string(key) + "'");
-  return set_slot(key, slot(key).concat(other));
+  return detail::RegistryAccess::grow(*this, key, slot(key).concat(other), "Registry::concat");
 }
 
 Registry& Registry::concat_(std::string_view key, const Slot& other) {
-  PLUSS_CHECK(other.defined(), "Registry::concat_: other slot undefined");
-  PLUSS_CHECK(has(key), "Registry::concat_: unknown key '" + std::string(key) + "'");
-  return set_slot_(key, slot(key).concat(other));
+  *this = concat(key, other);
+  return *this;
 }
