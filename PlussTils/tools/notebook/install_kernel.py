@@ -1,9 +1,9 @@
 """Install the PlussII kernel for Jupyter (prototype).
 
-    pluss kernel install [--name name] [--display-name "shown name"]
+    pluss kernel install [--name name]
 
 Several kernels can be installed side by side, each under its own name (from different downloads, say), each with its
-own shared library; `pluss kernel list` shows them and `pluss kernel remove name` removes one.
+own shared library. The name is also what Jupyter and VS Code show for the kernel; `pluss kernel list` shows them and `pluss kernel remove name` removes one.
 
 or, by hand, python3 install_kernel.py [--prefix /path/to/plussii-download] [--clang-repl /path/to/clang-repl]
 
@@ -24,7 +24,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # The kernel installed when no --name is given, and the language every PlussII kernel declares. Editors ask a kernel for
 # completions under the language it declares, and VS Code names its C++ cells "cpp", so the two must match.
 KERNEL_NAME = "pluss"
-DEFAULT_DISPLAY_NAME = "PlussII C++"
 KERNEL_LANGUAGE = "cpp"
 KERNEL_SCRIPT = "pluss_kernel.py"
 # What Jupyter accepts as a kernel's name (it compares names without regard to case, so they are kept in lower case).
@@ -35,10 +34,6 @@ def kernel_library(name):
     """Where the kernel called `name` keeps its shared library: one per kernel, so installing one never replaces another's."""
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
     return os.path.join(os.path.expanduser("~"), ".pluss", "kernels", name, "libpluss_all" + suffix)
-
-
-def display_name_for(name):
-    return DEFAULT_DISPLAY_NAME if name == KERNEL_NAME else "%s (%s)" % (DEFAULT_DISPLAY_NAME, name)
 
 
 def pluss_kernels():
@@ -210,13 +205,11 @@ def main():
     parser.add_argument("--extra-flags", default="-DACCELERATE_NEW_LAPACK" if sys.platform == "darwin" else "")
     parser.add_argument("--user", action="store_true", help="install for the current user (default)")
     parser.add_argument("--yes", action="store_true", help="also add the VS Code setting that turns on completions, without asking")
-    parser.add_argument("--name", default=KERNEL_NAME, help="the kernel's name, to keep several side by side (default: %s)" % KERNEL_NAME)
-    parser.add_argument("--display-name", default=None, help="what Jupyter and VS Code show for it (default: %s, with the name when it is not the default)" % DEFAULT_DISPLAY_NAME)
+    parser.add_argument("--name", default=KERNEL_NAME, help="the kernel's name, which Jupyter and VS Code also show; to keep several side by side (default: %s)" % KERNEL_NAME)
     args = parser.parse_args()
     args.name = args.name.lower()
     if not NAME_PATTERN.match(args.name):
         sys.exit("'%s' cannot be a kernel's name: use letters, digits, '.', '_' and '-', starting with a letter or a digit." % args.name)
-    display_name = args.display_name or display_name_for(args.name)
     if args.sysroot is None:
         args.sysroot = find_sysroot(args.clang_repl)
     if not args.clang_repl:
@@ -244,7 +237,7 @@ def main():
         engine = ""
     spec = {
         "argv": [sys.executable, os.path.join(HERE, "pluss_kernel.py"), "-f", "{connection_file}"],
-        "display_name": display_name,
+        "display_name": args.name,  # one name: the one Jupyter knows the kernel by is the one it shows
         "language": KERNEL_LANGUAGE,
         "env": {
             "PLUSS_CLANG_REPL": args.clang_repl,
@@ -258,8 +251,8 @@ def main():
     with open(os.path.join(spec_dir, "kernel.json"), "w") as handle:
         json.dump(spec, handle, indent=2)
     path = KernelSpecManager().install_kernel_spec(spec_dir, kernel_name=args.name, user=True)
-    print("installed the kernel '%s' (%s) at %s" % (args.name, display_name, path))
-    print("Open Jupyter or VS Code and pick the kernel '%s'.\n" % display_name)
+    print("installed the kernel '%s' at %s" % (args.name, path))
+    print("Open Jupyter or VS Code and pick the kernel '%s'.\n" % args.name)
     # Earlier installers kept one library for every kernel in ~/.pluss; once no kernel uses it, it is only taking room.
     in_use = {(spec.env or {}).get("PLUSS_LIBRARY") for _, spec in pluss_kernels()}
     for suffix in (".dylib", ".so"):

@@ -132,9 +132,13 @@ def apply_setting(path):
 
 # ---- notebooks ------------------------------------------------------------------------------------------
 
+# What kernels installed before a kernel's name was also its shown name were shown as; notebooks made with one still say it.
+EARLIER_SHOWN_NAME = "PlussII C++"
+
+
 def ours(kernelspec, names):
-    """Whether a notebook's kernel is a PlussII kernel: one of `names`, or one that says it is by its display name."""
-    return kernelspec.get("name") in names or str(kernelspec.get("display_name", "")).startswith(installer.DEFAULT_DISPLAY_NAME)
+    """Whether a notebook's kernel is a PlussII kernel: one of `names`, or one an earlier installer showed by that name."""
+    return kernelspec.get("name") in names or str(kernelspec.get("display_name", "")).startswith(EARLIER_SHOWN_NAME)
 
 
 def stale_cells(notebook, names=(KERNEL_NAME,)):
@@ -203,7 +207,7 @@ def check_kernel(report, prefix, name=KERNEL_NAME):
         report.bad("no PlussII kernel is called '%s'%s" % (name, " (installed: %s)" % ", ".join(others) if others else ""),
                    "run  pluss kernel install%s" % ("" if name == KERNEL_NAME else " --name " + name))
         return None
-    report.ok("the kernel '%s' (%s) is installed (%s)" % (name, spec.display_name, spec.resource_dir))
+    report.ok("the kernel '%s' is installed (%s)" % (name, spec.resource_dir))
     env = spec.env or {}
     include = os.path.realpath(env.get("PLUSS_INCLUDE", ""))
     script = os.path.realpath(spec.argv[1]) if len(spec.argv) > 1 else ""

@@ -99,7 +99,7 @@ cd <download>/bin
 ./pluss kernel install
 ```
 
-The command finds clang-repl and, on macOS, an SDK that clang-repl can read, builds one shared library of PlussII and the notebook engine (from the LLVM that provides clang-repl) into `~/.pluss`, and registers the kernel as "PlussII C++" for Jupyter and VS Code. It takes `--clang-repl path` and `--sysroot path` when the defaults are wrong. It needs two things first: the Jupyter kernel packages and a clang-repl.
+The command finds clang-repl and, on macOS, an SDK that clang-repl can read, builds one shared library of PlussII and the notebook engine (from the LLVM that provides clang-repl) into `~/.pluss`, and registers the kernel as `pluss` for Jupyter and VS Code. It takes `--clang-repl path` and `--sysroot path` when the defaults are wrong. It needs two things first: the Jupyter kernel packages and a clang-repl.
 
 ### macOS (Apple Silicon and Intel)
 
@@ -133,14 +133,14 @@ The notebook kernel is not available on Windows yet. PlussII programs and PlussV
 
 ### Open it
 
-Start Jupyter (`jupyter lab`) or open a notebook in VS Code and choose the kernel "PlussII C++". The first cell takes a moment while the interpreter starts.
+Start Jupyter (`jupyter lab`) or open a notebook in VS Code and choose the kernel `pluss`. The first cell takes a moment while the interpreter starts.
 
 ### Several kernels side by side
 
-Like the environments of other languages, you can install as many kernels as you want, each under a name of your own: one per download, say, or a Steady and a Transient. `--name` is the kernel's name (letters, digits, `.`, `_` and `-`) and `--display-name` is what Jupyter and VS Code show for it. Without them the kernel is called `pluss` and shown as "PlussII C++".
+Like the environments of other languages, you can install as many kernels as you want, each under a name of your own: one per download, say, or a Steady and a Transient. `--name` is the kernel's name (letters, digits, `.`, `_` and `-`), and it is also what Jupyter and VS Code show for it. Without it the kernel is called `pluss`.
 
 ```text
-./pluss kernel install --name transient-mps --display-name "PlussII (Transient, MPS)"
+./pluss kernel install --name transient-mps
 ```
 
 Each kernel has its own shared library, so installing one never replaces another. Each notebook remembers which kernel it uses.

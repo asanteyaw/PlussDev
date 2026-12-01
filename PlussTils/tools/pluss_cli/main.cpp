@@ -268,9 +268,9 @@ void usage() {
             << "      --clean                 discard the cached build first\n"
             << "  pluss new name                                     start a project in a new folder\n"
             << "  pluss kernel install [options]                     add the PlussII C++ kernel to Jupyter and VS Code\n"
-            << "  pluss kernel install --name n --display-name \"s\"  another kernel beside the others, named n and shown as s\n"
+            << "  pluss kernel install --name n                      another kernel beside the others, named (and shown as) n\n"
             << "  pluss kernel check [--fix] [notebook ...]          check the kernel and VS Code, and the notebooks named\n"
-            << "  pluss kernel list                                  the installed kernels and the download each runs\n"
+            << "  pluss kernel list                                  the installed kernels: name and path\n"
             << "  pluss kernel remove name                           unregister a kernel and delete its library\n"
             << "  pluss kernel purge [--yes]                         remove every PlussII kernel, after asking\n"
             << "  pluss doctor                                       check that this machine can build\n"
@@ -740,7 +740,7 @@ int command_kernel(const std::vector<std::string>& args) {
   const std::string what = args.empty() ? "" : args[0];
   if (what != "install" && what != "check" && what != "list" && what != "remove" &&
       what != "purge") {
-    std::cerr << "usage: pluss kernel install [--name name] [--display-name \"shown name\"] [--clang-repl path] [--sysroot path] [--yes]\n"
+    std::cerr << "usage: pluss kernel install [--name name] [--clang-repl path] [--sysroot path] [--yes]\n"
                  "       pluss kernel check [--name name] [--fix] [notebook.ipynb ...]\n"
                  "       pluss kernel list\n"
                  "       pluss kernel remove name\n"
