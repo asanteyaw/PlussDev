@@ -41,6 +41,19 @@ const SlotCell& slot_at(const Slot& slot, std::int64_t i);
 Slot make_slot(std::vector<SlotCell> cells);
 Slot make_slot(std::initializer_list<SlotCell> cells);
 Slot make_slot(SlotCell cell);
+// The cells Slot::mix makes from plain C++ values (see Slot::MixValue).
+SlotCell mix_cell(bool value);
+SlotCell mix_cell(std::int8_t value);
+SlotCell mix_cell(std::int16_t value);
+SlotCell mix_cell(std::int32_t value);
+SlotCell mix_cell(std::int64_t value);
+SlotCell mix_cell(std::uint8_t value);
+SlotCell mix_cell(std::uint16_t value);
+SlotCell mix_cell(std::uint32_t value);
+SlotCell mix_cell(std::uint64_t value);
+SlotCell mix_cell(float value);
+SlotCell mix_cell(double value);
+SlotCell mix_cell(std::string_view text);
 }
 
 class SlotCastAccessor;
@@ -143,6 +156,54 @@ private:
 
 class Slot {
 public:
+  // One value for Slot::mix: a C++ number (a Series cell of the number's own dtype), text (an ISO 8601 date or
+  // date-time is a Timeline cell, an ISO 8601 duration such as "PT1H30M" a Duration cell, any other text a Note
+  // cell), a Pluss value, or pluss::series::null. It exists only to be read by mix: a Slot cell itself is always a
+  // Pluss value.
+  class MixValue {
+  public:
+    template <typename T>
+      requires std::is_arithmetic_v<T>
+    MixValue(T value) : value_(number(value)) {}  // NOLINT(google-explicit-constructor)
+    MixValue(const char* text);                  // NOLINT(google-explicit-constructor)
+    MixValue(std::string_view text);             // NOLINT(google-explicit-constructor)
+    MixValue(const std::string& text);           // NOLINT(google-explicit-constructor)
+    MixValue(SlotValue value);                   // NOLINT(google-explicit-constructor)
+    MixValue(pluss::Series value);               // NOLINT(google-explicit-constructor)
+    MixValue(pluss::Note value);                 // NOLINT(google-explicit-constructor)
+    MixValue(pluss::Timeline value);             // NOLINT(google-explicit-constructor)
+    MixValue(pluss::Duration value);             // NOLINT(google-explicit-constructor)
+    MixValue(pluss::null_t);                     // NOLINT(google-explicit-constructor)
+
+  private:
+    friend class Slot;
+    // Each C++ number type maps to the fixed-width one of the same signedness and size.
+    template <typename T>
+    static detail::SlotCell number(T value) {
+      if constexpr (std::is_same_v<T, bool>) return detail::mix_cell(value);
+      else if constexpr (std::is_floating_point_v<T>) {
+        if constexpr (sizeof(T) <= sizeof(float)) return detail::mix_cell(static_cast<float>(value));
+        else return detail::mix_cell(static_cast<double>(value));
+      } else if constexpr (std::is_signed_v<T>) {
+        if constexpr (sizeof(T) == sizeof(std::int8_t)) return detail::mix_cell(static_cast<std::int8_t>(value));
+        else if constexpr (sizeof(T) == sizeof(std::int16_t)) return detail::mix_cell(static_cast<std::int16_t>(value));
+        else if constexpr (sizeof(T) == sizeof(std::int32_t)) return detail::mix_cell(static_cast<std::int32_t>(value));
+        else return detail::mix_cell(static_cast<std::int64_t>(value));
+      } else {
+        if constexpr (sizeof(T) == sizeof(std::uint8_t)) return detail::mix_cell(static_cast<std::uint8_t>(value));
+        else if constexpr (sizeof(T) == sizeof(std::uint16_t)) return detail::mix_cell(static_cast<std::uint16_t>(value));
+        else if constexpr (sizeof(T) == sizeof(std::uint32_t)) return detail::mix_cell(static_cast<std::uint32_t>(value));
+        else return detail::mix_cell(static_cast<std::uint64_t>(value));
+      }
+    }
+    SlotValue value_;
+  };
+
+  // A Slot from plain values, each made a Pluss cell (see MixValue):
+  // Slot::mix({"kofi", "2025-11-11", 2.34, "PT1H", pluss::series::null}) holds a Note, a Timeline, a Float64
+  // Series, a Duration and a null.
+  static Slot mix(std::initializer_list<MixValue> values);
+
   Slot();
   // A whole Pluss column as a Slot of one kind, as Shelf takes one (a Slot has no case labels):
   // Slot(pluss::make_series({1, 2, 3})), with an optional validity mask marking null cells.

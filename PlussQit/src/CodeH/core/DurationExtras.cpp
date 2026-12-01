@@ -2,6 +2,7 @@
 #include "CodeH/core/detail/Int64ScalarOp.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -478,6 +479,78 @@ static std::string format_one_(std::int64_t ns, std::string_view style) {
     std::snprintf(buf, sizeof(buf), "%lld days %02lld:%02lld:%02lld.%09lld", (long long)d, (long long)h, (long long)m, (long long)s, (long long)n);
   }
   return std::string(buf);
+}
+
+std::optional<std::int64_t> impl_duration_from_iso(std::string_view text) {
+  // The unit lengths format_one_ writes with, so reading is the exact inverse of writing.
+  constexpr std::int64_t kSecond = 1'000'000'000LL;
+  constexpr std::int64_t kMinute = 60 * kSecond;
+  constexpr std::int64_t kHour = 60 * kMinute;
+  constexpr std::int64_t kDay = 24 * kHour;
+  constexpr std::size_t kFractionDigits = 9;  // nanoseconds
+
+  std::size_t i = 0;
+  const bool negative = i < text.size() && text[i] == '-';
+  if (negative) ++i;
+  if (i >= text.size() || text[i] != 'P') return std::nullopt;
+  ++i;
+  std::int64_t total = 0;
+  bool any = false;
+  bool in_time = false;
+  // Units in the order they may appear; each at most once.
+  const auto read_number = [&](std::int64_t& whole, std::int64_t& fraction_nanos, bool& has_fraction) -> bool {
+    const auto start = i;
+    whole = 0;
+    while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
+      whole = whole * 10 + (text[i] - '0');
+      ++i;
+    }
+    if (i == start) return false;
+    fraction_nanos = 0;
+    has_fraction = false;
+    if (i < text.size() && (text[i] == '.' || text[i] == ',')) {
+      ++i;
+      std::size_t digits = 0;
+      std::int64_t scale = kSecond;
+      while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
+        if (digits++ < kFractionDigits) {
+          scale /= 10;
+          fraction_nanos += (text[i] - '0') * scale;
+        }
+        ++i;
+      }
+      if (digits == 0) return false;
+      has_fraction = true;
+    }
+    return true;
+  };
+  char last_unit = 0;
+  const std::string_view date_units = "D";
+  const std::string_view time_units = "HMS";
+  while (i < text.size()) {
+    if (text[i] == 'T') {
+      if (in_time) return std::nullopt;
+      in_time = true;
+      last_unit = 0;
+      ++i;
+      continue;
+    }
+    std::int64_t whole = 0, fraction = 0;
+    bool has_fraction = false;
+    if (!read_number(whole, fraction, has_fraction) || i >= text.size()) return std::nullopt;
+    const char unit = text[i++];
+    const auto units = in_time ? time_units : date_units;
+    const auto at = units.find(unit);
+    if (at == std::string_view::npos) return std::nullopt;
+    if (last_unit != 0 && at <= units.find(last_unit)) return std::nullopt;
+    if (has_fraction && unit != 'S') return std::nullopt;  // only seconds carry a fraction
+    last_unit = unit;
+    const std::int64_t length = !in_time ? kDay : unit == 'H' ? kHour : unit == 'M' ? kMinute : kSecond;
+    total += whole * length + fraction;
+    any = true;
+  }
+  if (!any) return std::nullopt;
+  return negative ? -total : total;
 }
 
 pluss::coden::Note impl_duration_to_note(const Duration& a, std::string_view style) {

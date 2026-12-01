@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 #include "pluss/export.h"
 
 #include <cstdint>
@@ -57,6 +59,9 @@ Duration impl_unique_duration(const Duration& a);
 pluss::codem::Series impl_argsort_duration(const Duration& a);
 std::vector<std::int64_t> impl_to_nanos_flat(const Duration& a);
 pluss::coden::Note impl_duration_to_note(const Duration& a, std::string_view style);
+// The inverse of the "iso" style above: [-]P[nD][T[nH][nM][n[.f]S]] as signed nanoseconds; nullopt when the text is not
+// that form (years and months have no fixed length, so they are not durations here).
+std::optional<std::int64_t> impl_duration_from_iso(std::string_view text);
 } // namespace pluss::codeh::detail
 
 namespace pluss::codeh {

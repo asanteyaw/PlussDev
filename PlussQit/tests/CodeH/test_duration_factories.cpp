@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <sstream>
+#include <string>
 #include <vector>
 
 TEST_CASE("Duration unit factories preserve exact values and shape",
@@ -36,6 +37,31 @@ TEST_CASE("Duration make and root shortcut have identical contracts",
   REQUIRE(canonical.host() == shortcut.host());
   REQUIRE_THROWS(pluss::duration::make(
       1, static_cast<pluss::duration::Unit>(999)));
+}
+
+TEST_CASE("Duration make reads ISO 8601 text as to_note_iso writes it",
+          "[codeh][duration][factory]") {
+  constexpr std::int64_t second = 1'000'000'000LL;
+  REQUIRE(pluss::duration::make("PT1H30M").host() == std::vector<std::int64_t>{5'400 * second});
+  REQUIRE(pluss::duration::make("PT1H30M").dim() == 0);
+  REQUIRE(pluss::duration::make({"P2DT3H", "-PT0.5S", "PT0S"}).host() ==
+          std::vector<std::int64_t>{(2 * 86'400 + 3 * 3'600) * second, -second / 2, 0});
+  REQUIRE(pluss::make_duration({"PT1M", "PT2M", "PT3M", "PT4M"}).sizes() == std::vector<std::int64_t>{4});
+  const std::vector<std::string> flat{"PT1S", "PT2S", "PT3S", "PT4S"};
+  REQUIRE(pluss::duration::make(flat, {2, 2}).sizes() == std::vector<std::int64_t>{2, 2});
+  // Every value to_note_iso writes reads back to itself.
+  const auto values = pluss::duration::nanos({0, 1, -1, 90 * second + 250'000'000, 3 * 86'400 * second + 7});
+  const auto text = values.to_note_iso();
+  std::vector<std::string> written;
+  for (std::int64_t i = 0; i < text.numel(); ++i) written.emplace_back(text.at(i));
+  REQUIRE(pluss::duration::make(written, {static_cast<std::int64_t>(written.size())}).host() == values.host());
+  // Not durations: calendar units, text, misplaced fractions, units out of order.
+  REQUIRE_THROWS(pluss::duration::make("P1M"));
+  REQUIRE_THROWS(pluss::duration::make("P1Y"));
+  REQUIRE_THROWS(pluss::duration::make("kofi"));
+  REQUIRE_THROWS(pluss::duration::make("PT1.5H"));
+  REQUIRE_THROWS(pluss::duration::make("PT1S2M"));
+  REQUIRE_THROWS(pluss::duration::make("P"));
 }
 
 TEST_CASE("Duration range handles direction endpoints and integer boundaries",

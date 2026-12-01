@@ -1509,6 +1509,34 @@ void test_slot_value_cells() {
   expect(ct.keys("ages").size() == 3 && ct.keys("names").size() == 2, "Catalog from Pluss columns");
 }
 
+// Slot::mix: plain C++ values become Pluss cells (numbers keep their dtype; ISO dates and date-times are Timeline,
+// ISO durations Duration, other text Note); Pluss values and pluss::series::null pass through.
+void test_slot_mix() {
+  using pluss::codem::ScalarType;
+  const auto slot = Slot::mix({"kofi", "2025-11-11", 2.34, "Claude", std::int64_t{7}, true, 1.5f, "PT1H30M",
+                               "2025-11-11T08:30:00Z", "2025", pluss::series::null, pluss::make_note({"given"})});
+  const auto pick = [&](std::int64_t i) { return slot.slice(i, i + 1).value(); };
+  expect(slot.size() == 12 && slot.ptype() == "Mixed", "mix: one cell per value, mixed kinds");
+  expect(pick(0).kind() == SlotKind::Note && pick(0).to_str() == "kofi", "mix: text is a Note");
+  expect(pick(1).kind() == SlotKind::Timeline, "mix: an ISO date is a Timeline");
+  expect(pick(2).as_series().scalar_type() == ScalarType::Float64 && pick(2).to_dbl() == 2.34, "mix: a double is Float64");
+  expect(pick(4).as_series().scalar_type() == ScalarType::Int64 && pick(4).to_int() == 7, "mix: an int64 is Int64");
+  expect(pick(5).as_series().scalar_type() == ScalarType::Bool, "mix: a bool is Bool");
+  expect(pick(6).as_series().scalar_type() == ScalarType::Float32, "mix: a float is Float32");
+  expect(pick(7).kind() == SlotKind::Duration &&
+             pick(7).as_duration().host()[0] == pluss::duration::make("PT1H30M").host()[0],
+         "mix: an ISO duration is a Duration");
+  expect(pick(8).kind() == SlotKind::Timeline, "mix: an ISO date-time is a Timeline");
+  expect(pick(9).kind() == SlotKind::Note, "mix: a bare year stays text");
+  expect(pick(10).is_null(), "mix: pluss::series::null is a null cell");
+  expect(pick(11).kind() == SlotKind::Note && pick(11).to_str() == "given", "mix: a Pluss value passes through");
+  // A one-kind mix is that kind's Slot; it goes straight into a Registry.
+  expect(Slot::mix({1, 2, 3}).ptype() == "Series", "mix: one kind is that kind");
+  const pluss::scribble::Registry rg({{"items", Slot::mix({"kofi", "2025-11-11", 2.34, "Claude"})}});
+  expect(rg.fields("items").size() == 4, "mix: a Registry field");
+  expect_pluss_error([&] { (void)Slot::mix({"2025-13-45"}); }, "mix: an ISO-shaped but invalid date raises");
+}
+
 void test_slot_kind_policy_accessors() {
   namespace P = pluss::scribble::Policy;
   const auto f = [](double v) { return pluss::scribble::SlotValue(pluss::make_series(v)); };
@@ -1580,6 +1608,7 @@ int main() {
     test_slot_shelf_view_cache();
     test_slot_kind_policy_accessors();
     test_slot_value_cells();
+    test_slot_mix();
     test_registry_methods();
     test_scribble_lvalue_name_ranges();
     test_registry_loaders();

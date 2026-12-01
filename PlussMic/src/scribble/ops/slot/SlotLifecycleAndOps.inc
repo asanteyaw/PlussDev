@@ -23,6 +23,66 @@ Slot::Slot(std::initializer_list<SlotValue> cells)
     : Slot(cells_of(std::span<const SlotValue>(cells.begin(), cells.size()))) {}
 Slot Slot::of(Value cell) { return Slot(std::vector<Value>{std::move(cell)}); }
 
+namespace {
+// One-value Series cell of `dtype` holding `value` (the shape every Slot number cell has).
+template <typename T>
+detail::SlotCell slot_number_cell(T value, pluss::codem::ScalarType dtype) {
+  auto out = pluss::series::zeros({1}, dtype);
+  *reinterpret_cast<T*>(out.raw_data()) = value;
+  return out;
+}
+
+// Full ISO 8601 date or date-time: 2025-11-11, 2025-11-11T08:30, 2025-11-11 08:30:15.25Z, ...+01:00. Shorter forms
+// ("2025", "11/11") are ordinary text.
+bool mix_iso_time(std::string_view text) {
+  static const std::regex iso(
+      R"(^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$)");
+  return std::regex_match(text.begin(), text.end(), iso);
+}
+}  // namespace
+
+namespace detail {
+SlotCell mix_cell(bool value) { return slot_number_cell(value, pluss::codem::ScalarType::Bool); }
+SlotCell mix_cell(std::int8_t value) { return slot_number_cell(value, pluss::codem::ScalarType::Int8); }
+SlotCell mix_cell(std::int16_t value) { return slot_number_cell(value, pluss::codem::ScalarType::Int16); }
+SlotCell mix_cell(std::int32_t value) { return slot_number_cell(value, pluss::codem::ScalarType::Int32); }
+SlotCell mix_cell(std::int64_t value) { return slot_number_cell(value, pluss::codem::ScalarType::Int64); }
+SlotCell mix_cell(std::uint8_t value) { return slot_number_cell(value, pluss::codem::ScalarType::UInt8); }
+SlotCell mix_cell(std::uint16_t value) { return slot_number_cell(value, pluss::codem::ScalarType::UInt16); }
+SlotCell mix_cell(std::uint32_t value) { return slot_number_cell(value, pluss::codem::ScalarType::UInt32); }
+SlotCell mix_cell(std::uint64_t value) { return slot_number_cell(value, pluss::codem::ScalarType::UInt64); }
+SlotCell mix_cell(float value) { return slot_number_cell(value, pluss::codem::ScalarType::Float32); }
+SlotCell mix_cell(double value) { return slot_number_cell(value, pluss::codem::ScalarType::Float64); }
+// Text: an ISO 8601 date or date-time is a Timeline, an ISO 8601 duration a Duration (both read by their own
+// factories), any other text a Note.
+SlotCell mix_cell(std::string_view text) {
+  const std::vector<std::string_view> one{text};
+  if (mix_iso_time(text)) return pluss::timeline::make(one);
+  if (pluss::codeh::detail::impl_duration_from_iso(text)) return pluss::duration::make(one);
+  return pluss::make_note(one);
+}
+}  // namespace detail
+
+Slot::MixValue::MixValue(const char* text) : MixValue(std::string_view{text != nullptr ? text : ""}) {}
+Slot::MixValue::MixValue(std::string_view text) : value_(detail::mix_cell(text)) {}
+Slot::MixValue::MixValue(const std::string& text) : MixValue(std::string_view{text}) {}
+Slot::MixValue::MixValue(SlotValue value) : value_(std::move(value)) {}
+Slot::MixValue::MixValue(pluss::Series value) : value_(std::move(value)) {}
+Slot::MixValue::MixValue(pluss::Note value) : value_(std::move(value)) {}
+Slot::MixValue::MixValue(pluss::Timeline value) : value_(std::move(value)) {}
+Slot::MixValue::MixValue(pluss::Duration value) : value_(std::move(value)) {}
+Slot::MixValue::MixValue(pluss::null_t) : value_(pluss::series::null) {}
+
+Slot Slot::mix(std::initializer_list<MixValue> values) {
+  std::vector<Value> cells;
+  cells.reserve(values.size());
+  for (const auto& v : values) {
+    PLUSS_CHECK(v.value_.defined(), pluss::tils::OutputEngine::format("Slot::mix: value {} is undefined", cells.size()));
+    cells.push_back(v.value_.cell());
+  }
+  return Slot(std::move(cells));
+}
+
 namespace detail {
 const std::vector<SlotCell>& slot_cells(const Slot& slot) { return slot.values(); }
 const SlotCell& slot_at(const Slot& slot, std::int64_t i) { return slot.at(i); }

@@ -8,6 +8,7 @@
 
 #include "pluss/codeh/codeh.h"
 #include "pluss/codeh/internal/int64_flat_reader.h"
+#include "pluss/codeh/internal/timeline_text_reader.h"
 #include "pluss/codem/series_factory.h"
 #include "pluss/detail/factory_core.h"
 
@@ -140,6 +141,36 @@ inline pluss::Duration make(pluss::msharp::RangeView::Of<std::int64_t> flat,
   return make(pluss::codeh::detail::Int64FlatReader(flat, sizes), unit);
 }
 
+// pluss::duration::make("PT1H30M")              -> scalar
+// pluss::duration::make({"PT1H", "P2DT3H"})      -> 1D
+// pluss::duration::make({{...}, {...}})           -> nested N-D
+// pluss::duration::make(flat, sizes)              -> explicit N-D
+//
+// Durations from ISO 8601 text, the form to_note_iso() writes: [-]P[nD][T[nH][nM][n[.f]S]] (years and months have no
+// fixed length, so they are not durations). Text in any other form raises. The text shapes are Timeline's (one text
+// reader for both time types).
+inline pluss::Duration make(pluss::codeh::detail::TimelineTextReader text) {
+  const auto& views = text.flat().span();
+  std::vector<std::int64_t> nanos;
+  nanos.reserve(views.size());
+  for (const auto view : views) {
+    const auto parsed = pluss::codeh::detail::impl_duration_from_iso(view);
+    CODEM_CHECK(parsed.has_value(), "pluss::duration::make: '" + std::string(view) +
+                                        "' is not an ISO 8601 duration such as PT1H30M or P2DT3H");
+    nanos.push_back(*parsed);
+  }
+  pluss::codeh::factory_detail::check_rank(text.shape(), "pluss::duration::make");
+  return pluss::codeh::ops_internal::duration_from_nanos(nanos, text.shape().span());
+}
+inline pluss::Duration make(pluss::msharp::RangeView::Of<std::string_view> flat,
+                            pluss::msharp::RangeView::Of<std::int64_t> sizes) {
+  return make(pluss::codeh::detail::TimelineTextReader(flat, sizes));
+}
+inline pluss::Duration make(pluss::msharp::RangeView::Of<std::string> flat,
+                            pluss::msharp::RangeView::Of<std::int64_t> sizes) {
+  return make(pluss::codeh::detail::TimelineTextReader(flat, sizes));
+}
+
 // pluss::duration::range(start, end, step) -> 1D Duration, like pandas timedelta_range.
 // Inclusive start, stops before exceeding end; all three arguments are
 // themselves scalar Durations, typically built from one of the factories above.
@@ -242,5 +273,17 @@ inline pluss::Duration make_duration(pluss::msharp::RangeView::Of<std::int64_t> 
                                      pluss::msharp::RangeView::Of<std::int64_t> sizes,
                                      pluss::duration::Unit unit) {
   return pluss::duration::make(flat, sizes, unit);
+}
+// ISO 8601 text, as pluss::make_timeline reads date text: make_duration("PT1H30M"), make_duration({"PT1H", "P2D"}).
+inline pluss::Duration make_duration(pluss::codeh::detail::TimelineTextReader text) {
+  return pluss::duration::make(std::move(text));
+}
+inline pluss::Duration make_duration(pluss::msharp::RangeView::Of<std::string_view> flat,
+                                     pluss::msharp::RangeView::Of<std::int64_t> sizes) {
+  return pluss::duration::make(flat, sizes);
+}
+inline pluss::Duration make_duration(pluss::msharp::RangeView::Of<std::string> flat,
+                                     pluss::msharp::RangeView::Of<std::int64_t> sizes) {
+  return pluss::duration::make(flat, sizes);
 }
 } // namespace pluss
