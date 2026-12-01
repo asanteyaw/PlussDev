@@ -1418,7 +1418,15 @@ void test_transpose_shape_and_axes() {
       "1,2,x\n"
       "3,4,y\n"
       "5,6,z\n");
-  const auto df = DataFrame::load_csv(path.string());
+  const auto mixed = DataFrame::load_csv(path.string());
+  bool raised = false;
+  try {
+    (void)mixed.transpose(false);
+  } catch (const pluss::Error&) {
+    raised = true;
+  }
+  expect(raised, "transpose should raise when features hold different kinds");
+  const auto df = mixed.features(std::vector<std::string_view>{"a", "b"});
   const auto t = df.transpose(false);
 
   expect(t.ncases() == df.nfeatures(), "transpose should swap row/feature dimensions (rows)");
@@ -1427,13 +1435,33 @@ void test_transpose_shape_and_axes() {
 
   const auto tcases = t.labels().values().as_note();
   expect(std::string(tcases.at(0)) == "a", "transpose cases[0] should equal first source feature name");
-  expect(std::string(tcases.at(2)) == "c", "transpose cases[last] should equal last source feature name");
+  expect(std::string(tcases.at(1)) == "b", "transpose cases[last] should equal last source feature name");
 
   expect(t.get("0").has_value(), "transpose should expose source-case labels as output feature names");
-  const auto feature0 = t.features("0").as_note();
-  expect(std::fabs(std::stod(std::string(feature0.at(0))) - 1.0) < 1e-9,
-         "transpose cell mismatch at [feature=0, case=a]");
-  expect(std::string(feature0.at(2)) == "x", "transpose should preserve text values via Note casting");
+  const auto feature0 = t.features("0").as_series().to(pluss::codem::ScalarType::Float64).items<double>();
+  expect(feature0 == std::vector<double>({1.0, 2.0}), "transpose keeps numbers as numbers at [feature=0]");
+}
+
+void test_transpose_and_tally_keep_types() {
+  using pluss::table::Shelf;
+  const auto valid = pluss::make_series(std::vector<bool>{true, false, true});
+  const DataFrame nums({
+      {"a", Shelf(pluss::make_series(std::vector<std::int64_t>{1, 2, 3}))},
+      {"b", Shelf(pluss::make_series(std::vector<double>{0.5, 0.0, 2.5}), valid)},
+  });
+  const DataFrame t = nums.transpose(false);
+  expect(t.features("0").kind() == ShelfKind::Series &&
+             t.features("0").as_series().scalar_type() == pluss::codem::ScalarType::Float64,
+         "transpose of one kind keeps numbers as numbers (promoted to one dtype)");
+  expect(t.features("1").notnull().as_series().items<bool>() == std::vector<bool>({true, false}),
+         "transpose keeps a null as a null");
+
+  const DataFrame text({{"c", Shelf(pluss::make_note({"NULL", "x", "x"}),
+                                    pluss::make_series(std::vector<bool>{true, true, false}))}});
+  const DataFrame counted = text.tally(0, false);
+  expect(counted.ncases() == 3, "tally: a real null and the text \"NULL\" are different values");
+  const DataFrame by_num = nums.tally(std::vector<std::string_view>{"a"});
+  expect(by_num.features("a").kind() == ShelfKind::Series, "tally keeps counted numbers as numbers");
 }
 
 void test_squeeze_unsqueeze_bridge() {
@@ -5180,6 +5208,7 @@ int main(int argc, char** argv) {
       {"dataframe_lvalue_name_range_surfaces", test_dataframe_lvalue_name_range_surfaces},
       {"atlas_and_nexus_lvalue_name_range_surfaces", test_atlas_and_nexus_lvalue_name_range_surfaces},
       {"transpose_shape_and_axes", test_transpose_shape_and_axes},
+      {"transpose_and_tally_keep_types", test_transpose_and_tally_keep_types},
       {"squeeze_unsqueeze_bridge", test_squeeze_unsqueeze_bridge},
       {"parallel_engine_matches_serial_engine", test_parallel_engine_matches_serial_engine},
       {"auto_engine_policy_switches_between_parallel_and_serial", test_auto_engine_policy_switches_between_parallel_and_serial},

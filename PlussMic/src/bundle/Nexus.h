@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -154,15 +156,16 @@ public:
   Nexus dropposinf() const;
   Nexus dropneginf() const;
   Nexus fillnull(double value) const;
+  Nexus fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Nexus fillnull(std::string_view value) const;
   Nexus fillnull(const char* value) const { return fillnull(std::string_view{value != nullptr ? value : ""}); }
   Nexus fillnull(const pluss::Timeline& value) const;
   Nexus fillnull(const pluss::Duration& value) const;
-  Nexus fillnan(double value) const;
-  Nexus fillinvalid(double value) const;
-  Nexus fillinf(double value) const;
-  Nexus fillposinf(double value) const;
-  Nexus fillneginf(double value) const;
+  Nexus fillnan(const pluss::mic::FillValue& value) const;
+  Nexus fillinvalid(const pluss::mic::FillValue& value) const;
+  Nexus fillinf(const pluss::mic::FillValue& value) const;
+  Nexus fillposinf(const pluss::mic::FillValue& value) const;
+  Nexus fillneginf(const pluss::mic::FillValue& value) const;
 
   pluss::table::DataFrame summary() const;
   pluss::table::DataFrame profile() const;

@@ -487,3 +487,180 @@ Stream Catalog::std(const CatalogReduceOptions& options) const {
 }
 
 #undef PLUSS_CATALOG_REDUCE_OVERLOADS
+
+// ---- DataFrame parity: more reductions and per-key statistics (F3).
+// These run as the same DataFrame operation on the tabelized catalog, so a
+// rectangular catalog gets DataFrame's exact result. On a ragged catalog the
+// padding is outer nulls, which every reduction skips, so each key (Axis::Entry)
+// or each position (Axis::Key, head-aligned) reduces only the entries that
+// exist. skipnull = false is applied to existing nulls only: a padded position
+// is absent, not null.
+namespace {
+
+bool catalog_frame_padded(const Catalog& catalog, const pluss::table::DataFrame& frame) {
+  for (const auto& key : catalog.keys())
+    if (catalog.keys(key).size() != frame.ncases()) return true;
+  return false;
+}
+
+// A reduced Shelf as a Stream, keeping its labels (keys for Axis::Entry,
+// entry labels for Axis::Key) as the stream's labels.
+Stream stream_from_reduced(const pluss::table::Shelf& shelf) {
+  if (!pluss::table::detail::has_labels(shelf)) return Stream::from_shelf(shelf);
+  const auto labels = pluss::table::detail::display_labels(shelf);
+  return Stream::from_shelf(pluss::table::detail::clear_labels(shelf)).with_label(labels);
+}
+
+std::vector<std::string> shelf_label_strings(const pluss::table::Shelf& shelf) {
+  std::vector<std::string> out;
+  if (!pluss::table::detail::has_labels(shelf)) return out;
+  const auto note = pluss::table::detail::display_labels(shelf).cast().note().as_note();
+  for (std::int64_t i = 0; i < note.numel(); ++i) out.emplace_back(note.at(i));
+  return out;
+}
+
+pluss::table::Shelf shelf_null_at(const pluss::table::Shelf& shelf, const std::vector<bool>& blank) {
+  std::vector<bool> valid(static_cast<std::size_t>(shelf.size()), true);
+  if (const auto& mask = pluss::table::detail::validity_mask(shelf); mask) valid = mask->host<bool>();
+  bool changed = false;
+  for (std::size_t i = 0; i < valid.size() && i < blank.size(); ++i)
+    if (blank[i] && valid[i]) {
+      valid[i] = false;
+      changed = true;
+    }
+  if (!changed) return shelf;
+  return pluss::table::detail::with_mask(shelf, pluss::make_series(std::vector<bool>(valid)));
+}
+
+// Null the results that an existing null took part in (skipnull = false on a
+// padded frame, where the DataFrame reduction itself had to skip nulls).
+pluss::table::Shelf null_where_existing_null(const Catalog& catalog, Axis axis, const pluss::table::Shelf& shelf) {
+  if (axis == Axis::Entry) {
+    std::unordered_set<std::string> with_null;
+    for (const auto& key : catalog.keys())
+      if (catalog.keys(key).nnull() > 0) with_null.insert(key);
+    const auto labels = shelf_label_strings(shelf);
+    std::vector<bool> blank(labels.size(), false);
+    for (std::size_t i = 0; i < labels.size(); ++i) blank[i] = with_null.count(labels[i]) > 0;
+    return shelf_null_at(shelf, blank);
+  }
+  std::vector<bool> blank(static_cast<std::size_t>(shelf.size()), false);
+  for (const auto& key : catalog.keys()) {
+    const auto stream = catalog.keys(key);
+    if (!detail::has_mask(stream)) continue;
+    const auto valid = detail::validity_mask(stream)->host<bool>();
+    for (std::size_t r = 0; r < valid.size() && r < blank.size(); ++r)
+      if (!valid[r]) blank[r] = true;
+  }
+  return shelf_null_at(shelf, blank);
+}
+
+// `op(frame, table_axis, skipnull)` is the DataFrame reduction.
+template <typename FrameOp>
+Stream catalog_frame_reduce(const Catalog& catalog, Axis axis, bool skipnull, FrameOp&& op) {
+  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
+  TabelizePolicy policy;
+  policy.align = Align::Outer;
+  policy.align_by = axis == Axis::Entry ? AlignBy::Label : AlignBy::Pos;
+  const auto frame = catalog.tabelize(policy);
+  const auto table_axis = axis == Axis::Entry ? pluss::table::Axis::Case : pluss::table::Axis::Feature;
+  if (skipnull || !catalog_frame_padded(catalog, frame)) return stream_from_reduced(op(frame, table_axis, skipnull));
+  return stream_from_reduced(null_where_existing_null(catalog, axis, op(frame, table_axis, true)));
+}
+
+pluss::table::DataFrame catalog_frame(const Catalog& catalog) {
+  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
+  return catalog.tabelize(TabelizePolicy{});
+}
+
+pluss::table::DataFrame::CorrMethod frame_corr_method(pluss::table::ShelfCorrMethod method) {
+  switch (method) {
+    case pluss::table::ShelfCorrMethod::Pearson: return pluss::table::DataFrame::CorrMethod::Pearson;
+    case pluss::table::ShelfCorrMethod::Spearman: return pluss::table::DataFrame::CorrMethod::Spearman;
+    case pluss::table::ShelfCorrMethod::KendallTau: return pluss::table::DataFrame::CorrMethod::KendallTau;
+  }
+  return pluss::table::DataFrame::CorrMethod::Pearson;
+}
+
+} // namespace
+
+Stream Catalog::count(Axis axis) const {
+  return catalog_frame_reduce(*this, axis, true, [](const pluss::table::DataFrame& f, pluss::table::Axis a, bool) {
+    return f.count(a);
+  });
+}
+
+#define PLUSS_CATALOG_FRAME_REDUCE(method)                                                       \
+  Stream Catalog::method(Axis axis, bool skipnull) const {                                         \
+    return catalog_frame_reduce(*this, axis, skipnull,                                             \
+                                [](const pluss::table::DataFrame& f, pluss::table::Axis a, bool s) { \
+                                  return f.method(a, s);                                            \
+                                });                                                                \
+  }
+PLUSS_CATALOG_FRAME_REDUCE(median)
+PLUSS_CATALOG_FRAME_REDUCE(prod)
+PLUSS_CATALOG_FRAME_REDUCE(any)
+PLUSS_CATALOG_FRAME_REDUCE(all)
+PLUSS_CATALOG_FRAME_REDUCE(csmin)
+PLUSS_CATALOG_FRAME_REDUCE(csmax)
+#undef PLUSS_CATALOG_FRAME_REDUCE
+
+Stream Catalog::any(bool skipnull) const { return any(Axis::Entry, skipnull); }
+Stream Catalog::all(bool skipnull) const { return all(Axis::Entry, skipnull); }
+
+Stream Catalog::skew(Axis axis, std::int64_t min_count) const {
+  return catalog_frame_reduce(*this, axis, true, [=](const pluss::table::DataFrame& f, pluss::table::Axis a, bool) {
+    return f.skew(a, min_count);
+  });
+}
+
+Stream Catalog::kurtosis(Axis axis, std::int64_t min_count) const {
+  return catalog_frame_reduce(*this, axis, true, [=](const pluss::table::DataFrame& f, pluss::table::Axis a, bool) {
+    return f.kurtosis(a, min_count);
+  });
+}
+
+Stream Catalog::se(Axis axis, pluss::table::ErrorTarget target, const pluss::table::StatisticOptions& options) const {
+  return catalog_frame_reduce(*this, axis, true, [&](const pluss::table::DataFrame& f, pluss::table::Axis a, bool) {
+    return f.se(a, target, options);
+  });
+}
+
+Catalog Catalog::percentiles(pluss::msharp::RangeView::Double points, std::int64_t min_count) const {
+  return catalog_frame(*this).percentiles(points, min_count).kindelize();
+}
+
+Catalog Catalog::mode(bool drop_nulls) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  std::vector<std::pair<std::string, Stream>> out;
+  out.reserve(keys().size());
+  for (const auto& key : keys()) out.emplace_back(key, this->keys(key).mode(drop_nulls));
+  return Catalog(std::move(out));
+}
+
+Catalog Catalog::describe() const {
+  return pluss::table::DataFrame(catalog_frame(*this).describe()).kindelize();
+}
+
+Catalog Catalog::corr(pluss::table::ShelfCorrMethod method) const {
+  return pluss::table::DataFrame(catalog_frame(*this).corr(frame_corr_method(method))).kindelize();
+}
+
+Catalog Catalog::covar(const pluss::table::StatisticOptions& options) const {
+  return pluss::table::DataFrame(catalog_frame(*this).covar(options)).kindelize();
+}
+
+Stream Catalog::corr_with(const Catalog& other, pluss::table::ShelfCorrMethod method, std::int64_t min_count) const {
+  PLUSS_CHECK(defined() && other.defined(), "Catalog: undefined handle");
+  std::vector<std::string> names;
+  std::optional<Stream> values;
+  for (const auto& key : keys()) {
+    if (!other.has(key)) continue;
+    const auto v = this->keys(key).corr_with(other.keys(key), method, min_count).stream().clear_label();
+    values = values ? values->append(v) : v;
+    names.push_back(key);
+  }
+  PLUSS_CHECK(values.has_value(), "Catalog::corr_with: the catalogs share no key");
+  const auto n = static_cast<std::int64_t>(names.size());
+  return values->with_label(pluss::table::Shelf(pluss::make_note(names, {n})));
+}

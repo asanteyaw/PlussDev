@@ -346,23 +346,28 @@ Archive Archive::dropneginf() const {
   return map_catalogs([](const Catalog& catalog) { return catalog.dropneginf(); });
 }
 
-Archive Archive::fillnan(double value) const {
+Archive Archive::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Archive::fillnan");
   return map_catalogs([&](const Catalog& catalog) { return catalog.fillnan(value); });
 }
 
-Archive Archive::fillinvalid(double value) const {
+Archive Archive::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Archive::fillinvalid");
   return map_catalogs([&](const Catalog& catalog) { return catalog.fillinvalid(value); });
 }
 
-Archive Archive::fillinf(double value) const {
+Archive Archive::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Archive::fillinf");
   return map_catalogs([&](const Catalog& catalog) { return catalog.fillinf(value); });
 }
 
-Archive Archive::fillposinf(double value) const {
+Archive Archive::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Archive::fillposinf");
   return map_catalogs([&](const Catalog& catalog) { return catalog.fillposinf(value); });
 }
 
-Archive Archive::fillneginf(double value) const {
+Archive Archive::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Archive::fillneginf");
   return map_catalogs([&](const Catalog& catalog) { return catalog.fillneginf(value); });
 }
 

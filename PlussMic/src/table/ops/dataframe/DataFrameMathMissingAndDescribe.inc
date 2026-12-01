@@ -2017,19 +2017,23 @@ DataFrame DataFrame::dropnan(pluss::msharp::RangeView::Of<std::string_view> feat
   return missing(all ? MissingOp::DropNanAll : MissingOp::DropNanAny, features);
 }
 
-DataFrame DataFrame::fillnan(double value) const {
+DataFrame DataFrame::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("DataFrame::fillnan");
   return missing(MissingOp::FillNan, {}, value);
 }
 
-DataFrame DataFrame::fillnan(double value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+DataFrame DataFrame::fillnan(const pluss::mic::FillValue& fill_value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+  const double value = fill_value.number("DataFrame::fillnan");
   return missing(MissingOp::FillNan, features, value);
 }
 
-DataFrame DataFrame::fillinvalid(double value) const {
+DataFrame DataFrame::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("DataFrame::fillinvalid");
   return fillnull(value).fillnan(value).fillinf(value);
 }
 
-DataFrame DataFrame::fillinvalid(double value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+DataFrame DataFrame::fillinvalid(const pluss::mic::FillValue& fill_value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+  const double value = fill_value.number("DataFrame::fillinvalid");
   return fillnull(value, features).fillnan(value, features).fillinf(value, features);
 }
 
@@ -2110,27 +2114,33 @@ DataFrame DataFrame::dropneginf(pluss::msharp::RangeView::Of<std::string_view> f
   return missing(all ? MissingOp::DropNegInfAll : MissingOp::DropNegInfAny, features);
 }
 
-DataFrame DataFrame::fillinf(double value) const {
+DataFrame DataFrame::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("DataFrame::fillinf");
   return missing(MissingOp::FillInf, {}, value);
 }
 
-DataFrame DataFrame::fillposinf(double value) const {
+DataFrame DataFrame::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("DataFrame::fillposinf");
   return missing(MissingOp::FillPosInf, {}, value);
 }
 
-DataFrame DataFrame::fillneginf(double value) const {
+DataFrame DataFrame::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("DataFrame::fillneginf");
   return missing(MissingOp::FillNegInf, {}, value);
 }
 
-DataFrame DataFrame::fillinf(double value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+DataFrame DataFrame::fillinf(const pluss::mic::FillValue& fill_value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+  const double value = fill_value.number("DataFrame::fillinf");
   return missing(MissingOp::FillInf, features, value);
 }
 
-DataFrame DataFrame::fillposinf(double value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+DataFrame DataFrame::fillposinf(const pluss::mic::FillValue& fill_value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+  const double value = fill_value.number("DataFrame::fillposinf");
   return missing(MissingOp::FillPosInf, features, value);
 }
 
-DataFrame DataFrame::fillneginf(double value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+DataFrame DataFrame::fillneginf(const pluss::mic::FillValue& fill_value, pluss::msharp::RangeView::Of<std::string_view> features) const {
+  const double value = fill_value.number("DataFrame::fillneginf");
   return missing(MissingOp::FillNegInf, features, value);
 }
 
@@ -2856,6 +2866,7 @@ DataFrameView DataFrame::tally_impl(const std::vector<std::string>& feature_name
     std::string name;
     Shelf value_col;
     std::optional<std::vector<bool>> valid;
+    Shelf original;  // typed values with their nulls, for the output
   };
 
   std::vector<KeyInfo> key_infos;
@@ -2871,6 +2882,7 @@ DataFrameView DataFrame::tally_impl(const std::vector<std::string>& feature_name
         name,
         col.has_mask() ? col.clear_mask() : col,
         col.has_mask() ? std::optional<std::vector<bool>>(col.validity_mask()->host<bool>()) : std::nullopt,
+        col.clear_labels(),
     });
     keys.push_back(name);
   }
@@ -2878,6 +2890,7 @@ DataFrameView DataFrame::tally_impl(const std::vector<std::string>& feature_name
   struct Row {
     std::vector<std::string> key_values;
     std::int64_t count{0};
+    std::int64_t first{0};
   };
 
   std::vector<Row> rows;
@@ -2897,7 +2910,8 @@ DataFrameView DataFrame::tally_impl(const std::vector<std::string>& feature_name
         skip = true;
         break;
       }
-      key_values.push_back(valid ? shelf_scalar_string_at(key_info.value_col, r) : "NULL");
+      // A null is its own value, never the text "NULL".
+      key_values.push_back(valid ? shelf_scalar_string_at(key_info.value_col, r) : std::string("\x1e" "null"));
     }
     if (skip) {
       continue;
@@ -2913,17 +2927,50 @@ DataFrameView DataFrame::tally_impl(const std::vector<std::string>& feature_name
 
     const auto [it, inserted] = index_by_key.emplace(composite, rows.size());
     if (inserted) {
-      rows.push_back(Row{std::move(key_values), 1});
+      rows.push_back(Row{std::move(key_values), 1, r});
     } else {
       rows[it->second].count += 1;
     }
   }
 
-  std::sort(rows.begin(), rows.end(), [](const Row& lhs, const Row& rhs) {
+  // Ties order by the key values themselves: numbers as numbers, everything
+  // else by its text; a null comes first.
+  std::vector<std::optional<std::vector<double>>> numbers(key_infos.size());
+  for (std::size_t k = 0; k < key_infos.size(); ++k) {
+    const auto& col = key_infos[k].value_col;
+    if (col.kind() == ShelfKind::Series && is_numeric_series_type(col.as_series())) {
+      numbers[k] = col.as_series().to(pluss::codem::ScalarType::Float64).items<double>();
+    }
+  }
+  const auto valid_at_row = [&](std::size_t k, std::int64_t r) {
+    return !key_infos[k].valid.has_value() || (*key_infos[k].valid)[static_cast<std::size_t>(r)];
+  };
+  std::sort(rows.begin(), rows.end(), [&](const Row& lhs, const Row& rhs) {
     if (lhs.count != rhs.count) {
       return lhs.count > rhs.count;
     }
-    return lhs.key_values < rhs.key_values;
+    for (std::size_t k = 0; k < key_infos.size(); ++k) {
+      const bool lv = valid_at_row(k, lhs.first);
+      const bool rv = valid_at_row(k, rhs.first);
+      if (lv != rv) {
+        return !lv;
+      }
+      if (!lv) {
+        continue;
+      }
+      if (numbers[k]) {
+        const double a = (*numbers[k])[static_cast<std::size_t>(lhs.first)];
+        const double b = (*numbers[k])[static_cast<std::size_t>(rhs.first)];
+        if (a != b) {
+          return a < b;
+        }
+        continue;
+      }
+      if (lhs.key_values[k] != rhs.key_values[k]) {
+        return lhs.key_values[k] < rhs.key_values[k];
+      }
+    }
+    return false;
   });
   if (top_n > 0 && static_cast<std::size_t>(top_n) < rows.size()) {
     rows.resize(static_cast<std::size_t>(top_n));
@@ -2931,13 +2978,14 @@ DataFrameView DataFrame::tally_impl(const std::vector<std::string>& feature_name
 
   std::vector<std::pair<std::string, Shelf>> out_cols;
   out_cols.reserve(keys.size() + 1);
+  // Counted values keep their type and nulls (the first row of each group).
+  std::vector<std::int64_t> firsts;
+  firsts.reserve(rows.size());
+  for (const auto& row : rows) {
+    firsts.push_back(row.first);
+  }
   for (std::size_t k = 0; k < keys.size(); ++k) {
-    std::vector<std::string> values;
-    values.reserve(rows.size());
-    for (const auto& row : rows) {
-      values.push_back(row.key_values[k]);
-    }
-    out_cols.emplace_back(keys[k], make_note_shelf(values));
+    out_cols.emplace_back(keys[k], key_infos[k].original.take(firsts));
   }
 
   std::vector<std::int64_t> counts;

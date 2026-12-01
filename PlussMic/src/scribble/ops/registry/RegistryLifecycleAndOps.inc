@@ -688,23 +688,28 @@ Registry Registry::dropneginf() const {
   return map([](const Slot& s) { return s.dropneginf(); });
 }
 
-Registry Registry::fillnan(double value) const {
+Registry Registry::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Registry::fillnan");
   return map([&](const Slot& s) { return s.fillnan(value); });
 }
 
-Registry Registry::fillinvalid(double value) const {
+Registry Registry::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Registry::fillinvalid");
   return map([&](const Slot& s) { return s.fillinvalid(value); });
 }
 
-Registry Registry::fillinf(double value) const {
+Registry Registry::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Registry::fillinf");
   return map([&](const Slot& s) { return s.fillinf(value); });
 }
 
-Registry Registry::fillposinf(double value) const {
+Registry Registry::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Registry::fillposinf");
   return map([&](const Slot& s) { return s.fillposinf(value); });
 }
 
-Registry Registry::fillneginf(double value) const {
+Registry Registry::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Registry::fillneginf");
   return map([&](const Slot& s) { return s.fillneginf(value); });
 }
 

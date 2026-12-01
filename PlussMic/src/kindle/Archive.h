@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <iosfwd>
@@ -156,6 +158,7 @@ public:
   Archive rename(std::initializer_list<std::pair<std::string_view, std::string_view>> mapping) const;
   Archive rename(std::string_view from, std::string_view to) const;
   Archive fillnull(double value) const;
+  Archive fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Archive fillnull(std::string_view value) const;
   Archive fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});
@@ -181,11 +184,11 @@ public:
   Archive dropinf() const;
   Archive dropposinf() const;
   Archive dropneginf() const;
-  Archive fillnan(double value) const;
-  Archive fillinvalid(double value) const;
-  Archive fillinf(double value) const;
-  Archive fillposinf(double value) const;
-  Archive fillneginf(double value) const;
+  Archive fillnan(const pluss::mic::FillValue& value) const;
+  Archive fillinvalid(const pluss::mic::FillValue& value) const;
+  Archive fillinf(const pluss::mic::FillValue& value) const;
+  Archive fillposinf(const pluss::mic::FillValue& value) const;
+  Archive fillneginf(const pluss::mic::FillValue& value) const;
   ArchiveCastAccessor cast() const;
   ArchiveCastAccessor cast(const pluss::table::ShelfCastOptions& options) const;
   Archive cast(pluss::table::ShelfCastTarget target,
@@ -259,6 +262,7 @@ public:
   ArchiveCastAccessor cast() const;
   ArchiveCastAccessor cast(const pluss::table::ShelfCastOptions& options) const;
   Archive fillnull(double value) const;
+  Archive fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Archive fillnull(std::string_view value) const;
   Archive fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});

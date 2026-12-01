@@ -877,7 +877,8 @@ Slot Slot::dropinvalid() const {
   return Slot(std::move(out));
 }
 
-Slot Slot::fillinvalid(double value) const {
+Slot Slot::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Slot::fillinvalid");
   return fillnull(value).fillnan(value).fillinf(value);
 }
 
@@ -920,7 +921,8 @@ Slot Slot::dropneginf() const {
   return Slot(std::move(out));
 }
 
-Slot Slot::fillnan(double value) const {
+Slot Slot::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Slot::fillnan");
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
     return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::fillnan").fillnan(value));
@@ -933,7 +935,8 @@ Slot Slot::fillnan(double value) const {
   return Slot(std::move(out));
 }
 
-Slot Slot::fillinf(double value) const {
+Slot Slot::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Slot::fillinf");
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
     return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::fillinf").fillinf(value));
@@ -946,7 +949,8 @@ Slot Slot::fillinf(double value) const {
   return Slot(std::move(out));
 }
 
-Slot Slot::fillposinf(double value) const {
+Slot Slot::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Slot::fillposinf");
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
     return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::fillposinf").fillposinf(value));
@@ -959,7 +963,8 @@ Slot Slot::fillposinf(double value) const {
   return Slot(std::move(out));
 }
 
-Slot Slot::fillneginf(double value) const {
+Slot Slot::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Slot::fillneginf");
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (streamable()) {
     return slot_from_shelf(slot_family_shelf(*this, kind(), "Slot::fillneginf").fillneginf(value));

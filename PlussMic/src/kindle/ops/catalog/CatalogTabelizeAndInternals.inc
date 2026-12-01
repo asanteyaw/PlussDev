@@ -64,7 +64,9 @@ detail::CatalogImpl& Catalog::mut_impl_() {
     for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
       copied.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i]);
     }
+    auto title = impl_ref_().title_;
     impl_ = pluss::msharp::make_intrusive<detail::CatalogImpl>(std::move(copied));
+    impl_->title_ = std::move(title);
   }
   return *impl_;
 }

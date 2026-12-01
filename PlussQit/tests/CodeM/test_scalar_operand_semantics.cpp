@@ -68,3 +68,16 @@ TEST_CASE("fractional scalar promotes integer tensors instead of truncating", "[
   // bool tensors with a fractional scalar become floating as well
   REQUIRE(i.gt(1).add(0.5).scalar_type() == ScalarType::Float32);
 }
+
+TEST_CASE("a scalar exponent keeps a floating base's dtype", "[series][scalar][dtype][pow]") {
+  const Series f32 = pluss::series::full({3}, 4.0, ScalarType::Float32);
+  REQUIRE(f32.pow(0.5).scalar_type() == ScalarType::Float32);
+  REQUIRE(f32.pow(2.0).scalar_type() == ScalarType::Float32);
+  REQUIRE(f32.pow(0.5).to(ScalarType::Float64).host<double>() == std::vector<double>{2.0, 2.0, 2.0});
+  const Series f64 = pluss::series::full({3}, 4.0, ScalarType::Float64);
+  REQUIRE(f64.pow(1.0 / 3.0).scalar_type() == ScalarType::Float64);
+  REQUIRE(f64.pow(1.0 / 3.0).to(ScalarType::Float64).host<double>()[0] == Approx(std::cbrt(4.0)).epsilon(1e-15));
+  // an integer base with a fractional exponent still gives a floating result
+  const Series i = pluss::series::arange(1, 4, 1, ScalarType::Int64);
+  REQUIRE(i.pow(0.5).scalar_type() != ScalarType::Int64);
+}

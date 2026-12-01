@@ -472,7 +472,8 @@ Catalog Catalog::dropneginf() const {
   return Catalog(std::move(out));
 }
 
-Catalog Catalog::fillnan(double value) const {
+Catalog Catalog::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Catalog::fillnan");
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
   std::vector<std::pair<std::string, Stream>> out;
@@ -483,7 +484,8 @@ Catalog Catalog::fillnan(double value) const {
   return Catalog(std::move(out));
 }
 
-Catalog Catalog::fillinvalid(double value) const {
+Catalog Catalog::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Catalog::fillinvalid");
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
   std::vector<std::pair<std::string, Stream>> out;
@@ -494,7 +496,8 @@ Catalog Catalog::fillinvalid(double value) const {
   return Catalog(std::move(out));
 }
 
-Catalog Catalog::fillinf(double value) const {
+Catalog Catalog::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Catalog::fillinf");
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
   std::vector<std::pair<std::string, Stream>> out;
@@ -505,7 +508,8 @@ Catalog Catalog::fillinf(double value) const {
   return Catalog(std::move(out));
 }
 
-Catalog Catalog::fillposinf(double value) const {
+Catalog Catalog::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Catalog::fillposinf");
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
   std::vector<std::pair<std::string, Stream>> out;
@@ -516,7 +520,8 @@ Catalog Catalog::fillposinf(double value) const {
   return Catalog(std::move(out));
 }
 
-Catalog Catalog::fillneginf(double value) const {
+Catalog Catalog::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Catalog::fillneginf");
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
   std::vector<std::pair<std::string, Stream>> out;
@@ -549,13 +554,16 @@ Catalog Catalog::bfill() const {
   return Catalog(std::move(out));
 }
 
-pluss::table::DataFrame Catalog::count_kinds() const {
+// One entry per key (labelled by the key) and one key per count: null, nan,
+// posinf, neginf, finite, total. Counted by the shared Table helper, returned
+// as a Catalog.
+Catalog Catalog::count_kinds() const {
   std::vector<pluss::table::Shelf> columns;
   columns.reserve(keys().size());
   for (const auto& key : keys()) {
     columns.push_back(this->keys(key).to_shelf());
   }
-  return pluss::table::detail::kind_counts_frame(keys(), columns);
+  return pluss::table::detail::kind_counts_frame(keys(), columns).kindelize();
 }
 
 Catalog Catalog::abs() const {
@@ -731,23 +739,23 @@ Catalog catalog_observation_state(const Catalog& catalog, pluss::mic::Observatio
 }
 } // namespace
 
-Catalog Catalog::is_null(const TabelizePolicy& policy) const {
+Catalog Catalog::isnull(const TabelizePolicy& policy) const {
   return catalog_observation_state(*this, pluss::mic::ObservationState::Null, policy);
 }
 
-Catalog Catalog::is_absent(const TabelizePolicy& policy) const {
+Catalog Catalog::isabsent(const TabelizePolicy& policy) const {
   return catalog_observation_state(*this, pluss::mic::ObservationState::Absent, policy);
 }
 
-Catalog Catalog::is_valid(const TabelizePolicy& policy) const {
+Catalog Catalog::notnull(const TabelizePolicy& policy) const {
   return catalog_observation_state(*this, pluss::mic::ObservationState::Value, policy);
 }
 
-Catalog Catalog::fill_absent(double value, const TabelizePolicy& requested) const {
+Catalog Catalog::fillabsent(const pluss::mic::FillValue& fill_value, const TabelizePolicy& requested) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   TabelizePolicy policy = requested;
   PLUSS_CHECK(policy.align == Align::Outer,
-              "Catalog::fill_absent: outer alignment is required to retain all entries");
+              "Catalog::fillabsent: outer alignment is required to retain all entries");
   policy.fill = FillPolicy::Null;
   policy.fill_scalar.reset();
   const auto plan = build_alignment_plan(impl_ref_().keys_, impl_ref_().streams_, policy);
@@ -755,8 +763,15 @@ Catalog Catalog::fill_absent(double value, const TabelizePolicy& requested) cons
   out.reserve(impl_ref_().streams_.size());
   for (std::size_t i = 0; i < impl_ref_().streams_.size(); ++i) {
     const auto& stream = impl_ref_().streams_[i];
-    if (stream.kind() != StreamKind::Series ||
-        plan.source_index_by_stream[i].identity_for(stream.size())) {
+    // The fill applies to keys of its own kind (a number to numeric keys, text
+    // to text keys, a time to time keys, a duration to duration keys); other
+    // keys pass through, as with fillnull.
+    const bool matches =
+        (fill_value.kind() == pluss::mic::FillValue::Kind::Number && stream.kind() == StreamKind::Series) ||
+        (fill_value.kind() == pluss::mic::FillValue::Kind::Text && stream.kind() == StreamKind::Note) ||
+        (fill_value.kind() == pluss::mic::FillValue::Kind::Timeline && stream.kind() == StreamKind::Timeline) ||
+        (fill_value.kind() == pluss::mic::FillValue::Kind::Duration && stream.kind() == StreamKind::Duration);
+    if (!matches || plan.source_index_by_stream[i].identity_for(stream.size())) {
       out.emplace_back(impl_ref_().keys_[i], stream);
       continue;
     }
@@ -769,7 +784,15 @@ Catalog Catalog::fill_absent(double value, const TabelizePolicy& requested) cons
     // The gathered Shelf still carries its source labels. Selection here is
     // positional; the aligned label axis is attached to the resulting Stream.
     auto padded = build_aligned_shelf(stream, positions, policy).label().reset();
-    padded = padded.put(pluss::table::Shelf(absent), value);
+    const pluss::table::Shelf where_absent(absent);
+    padded = fill_value.dispatch([&](const auto& v) -> pluss::table::Shelf {
+      using V = std::decay_t<decltype(v)>;
+      if constexpr (std::is_same_v<V, double> || std::is_same_v<V, std::string_view>) {
+        return padded.put(where_absent, v);
+      } else {
+        return padded.put(where_absent, pluss::table::Shelf(v));
+      }
+    });
     out.emplace_back(impl_ref_().keys_[i], Stream::from_shelf(padded, plan.label_axis));
   }
   return Catalog(std::move(out));
@@ -843,10 +866,6 @@ Catalog Catalog::ndistinct(DistinctOptions options) const {
   return Catalog(std::move(out));
 }
 
-std::int64_t Catalog::count() const {
-  return nentries();
-}
-
 Catalog Catalog::map(const std::function<Stream(const Stream&)>& fn) const {
   return transform(fn);
 }
@@ -868,3 +887,163 @@ Catalog Catalog::transform(const std::function<Stream(const Stream&)>& fn) const
   }
   return Catalog(std::move(out));
 }
+
+std::string Catalog::info_string() const {
+  std::ostringstream os;
+  display::print(os, *this);
+  return os.str();
+}
+
+namespace {
+Stream catalog_key_strings(const Catalog& catalog, const std::function<std::string(const Stream&)>& text) {
+  std::vector<std::string> values;
+  values.reserve(catalog.keys().size());
+  for (const auto& key : catalog.keys()) values.push_back(text(catalog.keys(key)));
+  const auto n = static_cast<std::int64_t>(values.size());
+  return Stream(pluss::make_note(values, {n})).with_label(pluss::table::Shelf(pluss::make_note(catalog.keys(), {n})));
+}
+} // namespace
+
+Stream Catalog::ptypes() const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  return catalog_key_strings(*this, [](const Stream& s) { return s.ptype(); });
+}
+
+Stream Catalog::dtypes() const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  return catalog_key_strings(*this, [](const Stream& s) { return s.ptype() + "<" + s.dtype() + ">"; });
+}
+
+std::string Catalog::title() const {
+  return defined() ? impl_ref_().title_ : std::string{};
+}
+
+Catalog Catalog::title(std::string title) const {
+  auto out = *this;
+  out.title_(std::move(title));
+  return out;
+}
+
+Catalog& Catalog::title_(std::string title) {
+  mut_impl_().title_ = std::move(title);
+  return *this;
+}
+
+Catalog Catalog::kindelize() const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  return *this;
+}
+
+// ---- DataFrame parity: per-key elementwise family (F2) and size words.
+// Each key runs independently through Stream (and so Shelf); the entry domain
+// of every key is preserved, and keys the operation does not apply to pass
+// through unchanged, as DataFrame does with its columns.
+
+std::int64_t Catalog::height() const { return maxentries(); }
+std::int64_t Catalog::width() const { return nkeys(); }
+std::int64_t Catalog::length() const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  std::int64_t total = 0;
+  for (const auto& stream : impl_ref_().streams_) total += stream.size();
+  return total;
+}
+
+Catalog Catalog::truediv(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.truediv(other); }));
+}
+Catalog Catalog::rtruediv(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rtruediv(other); }));
+}
+Catalog Catalog::floordiv(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.floordiv(other); }));
+}
+Catalog Catalog::rfloordiv(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rfloordiv(other); }));
+}
+Catalog Catalog::mod(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.mod(other); }));
+}
+Catalog Catalog::rmod(double other) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.rmod(other); }));
+}
+
+Catalog Catalog::ge(double other) const {
+  return transform([=](const Stream& s) { return s.ge(other); });
+}
+Catalog Catalog::ge(std::string_view other) const {
+  const std::string text(other);
+  return transform([=](const Stream& s) { return s.ge(text); });
+}
+Catalog Catalog::le(double other) const {
+  return transform([=](const Stream& s) { return s.le(other); });
+}
+Catalog Catalog::le(std::string_view other) const {
+  const std::string text(other);
+  return transform([=](const Stream& s) { return s.le(text); });
+}
+Catalog Catalog::compare(double other) const { return ne(other); }
+
+namespace {
+// Apply `fn` to the named keys (all keys when `names` is empty) whose stream
+// satisfies `applies`; other keys pass through. A named key that does not
+// exist, or that the operation cannot apply to, raises pluss::Error.
+template <typename Applies, typename Fn>
+Catalog catalog_apply_keys(const Catalog& catalog, pluss::msharp::RangeView::Of<std::string_view> names,
+                           Applies&& applies, Fn&& fn, std::string_view where, std::string_view need) {
+  std::unordered_set<std::string> chosen;
+  for (const auto& name : names) {
+    const std::string key(name);
+    PLUSS_CHECK(catalog.has(key), std::string(where) + ": unknown key '" + key + "'");
+    PLUSS_CHECK(applies(catalog.keys(key)), std::string(where) + ": key '" + key + "' " + std::string(need));
+    chosen.insert(key);
+  }
+  std::vector<std::pair<std::string, Stream>> out;
+  out.reserve(catalog.keys().size());
+  for (const auto& key : catalog.keys()) {
+    const auto stream = catalog.keys(key);
+    const bool selected = chosen.empty() ? applies(stream) : chosen.count(key) > 0;
+    out.emplace_back(key, selected ? fn(stream) : stream);
+  }
+  return Catalog(std::move(out));
+}
+
+bool catalog_numeric_key(const Stream& s) { return s.kind() == StreamKind::Series; }
+} // namespace
+
+Catalog Catalog::replace(double from, double to, pluss::msharp::RangeView::Of<std::string_view> keys) const {
+  return catalog_apply_keys(*this, keys, catalog_numeric_key, [&](const Stream& s) { return s.replace(from, to); },
+                            "Catalog::replace", "is not numeric");
+}
+Catalog Catalog::replace(double from, pluss::null_t to, pluss::msharp::RangeView::Of<std::string_view> keys) const {
+  return catalog_apply_keys(*this, keys, catalog_numeric_key, [&](const Stream& s) { return s.replace(from, to); },
+                            "Catalog::replace", "is not numeric");
+}
+Catalog Catalog::replace(pluss::null_t from, double to, pluss::msharp::RangeView::Of<std::string_view> keys) const {
+  return catalog_apply_keys(*this, keys, catalog_numeric_key, [&](const Stream& s) { return s.replace(from, to); },
+                            "Catalog::replace", "is not numeric");
+}
+
+Catalog Catalog::interp(pluss::msharp::RangeView::Of<std::string_view> keys, std::int64_t limit) const {
+  PLUSS_CHECK(limit == -1 || limit >= 0, "Catalog::interp: limit must be -1 or >= 0");
+  return catalog_apply_keys(*this, keys, catalog_numeric_key, [&](const Stream& s) { return s.interp(limit); },
+                            "Catalog::interp", "is not numeric");
+}
+
+Catalog Catalog::shift(std::int64_t periods) const {
+  return transform([=](const Stream& s) { return s.shift(periods); });
+}
+
+Catalog Catalog::rank(pluss::table::RankTieRule ties, pluss::table::RankNullRule nulls, bool ascending,
+                      bool percentage) const {
+  return transform(numeric_stream_operation(
+      [=](const Stream& s) { return s.rank(ties, nulls, ascending, percentage); }));
+}
+
+Catalog Catalog::scan(pluss::table::ScanStatistic statistic, bool skip_nulls) const {
+  return transform(numeric_stream_operation([=](const Stream& s) { return s.scan(statistic, skip_nulls); }));
+}
+
+Catalog& Catalog::fillnull_(double value) { return *this = fillnull(value); }
+Catalog& Catalog::fillnull_(std::string_view value) { return *this = fillnull(value); }
+Catalog& Catalog::fillnull_(const pluss::Timeline& value) { return *this = fillnull(value); }
+Catalog& Catalog::fillnull_(const pluss::Duration& value) { return *this = fillnull(value); }

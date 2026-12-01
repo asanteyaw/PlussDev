@@ -365,6 +365,22 @@ void test_custom_continuation_state() {
          "Bermudan theta at a maturity exercise date uses shorter horizons with the interim date fixed");
 }
 
+void test_custom_request_is_float64_by_default() {
+  auto field = bs_field(fin::instrument::make(OptionType::Call, 100.0, 1.0, f64_cpu()), 100.0, 0.05, 0.0, 0.2,
+                        mod::Engine::MonteCarlo);
+  field.controls.mc.paths = 4;
+  field.controls.mc.steps = 2;
+  std::vector<pluss::ScalarType> seen;
+  field.custom = mod::CustomModel{.simulate = [&](const mod::SimRequest& req) {
+    seen.push_back(req.config.dtype);
+    return mod::Paths{.asset = pluss::series::full({req.paths, 3}, req.spot, req.config)};
+  }};
+  (void)field.price();
+  (void)field.price(pluss::codem::Config(pluss::ScalarType::Float32));
+  expect(seen.size() == 2 && seen[0] == pluss::ScalarType::Float64, "a price call without a dtype simulates in float64");
+  expect(seen[1] == pluss::ScalarType::Float32, "an explicit dtype is passed to the simulator");
+}
+
 void test_custom_gbm_matches_builtin() {
   const auto cfg = f64_cpu();
   auto field = bs_field(fin::instrument::american(OptionType::Put, 100.0, 1.0, cfg),
@@ -468,6 +484,7 @@ int main() {
     test_closed_form_engines_refuse_early_exercise();
     test_calibrating_to_american_quotes();
     test_custom_continuation_state();
+    test_custom_request_is_float64_by_default();
     test_custom_gbm_matches_builtin();
     test_custom_greeks_reuse_seed_and_strike_strip();
     std::cout << "american_exercise_test passed\n";

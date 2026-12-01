@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <random>
 #include <stdexcept>
@@ -1678,40 +1679,40 @@ void test_catalog_observation_states() {
                       bool_mask({true, false, true}))},
       {"short", Stream(pluss::make_series(std::vector<double>{2.0}, {1}))},
   });
-  expect(catalog.is_absent().keys("short").as_series().host<bool>() ==
+  expect(catalog.isabsent().keys("short").as_series().host<bool>() ==
              std::vector<bool>({false, true, true}),
-         "Catalog::is_absent should mark positions beyond a stream's domain");
-  expect(catalog.is_null().keys("long").as_series().host<bool>() ==
+         "Catalog::isabsent should mark positions beyond a stream's domain");
+  expect(catalog.isnull(pluss::kindle::TabelizePolicy{}).keys("long").as_series().host<bool>() ==
              std::vector<bool>({false, true, false}),
-         "Catalog::is_null should mark existing null cells only");
-  expect(catalog.is_null().keys("short").as_series().host<bool>() ==
+         "Catalog::isnull(policy) should mark existing null cells only");
+  expect(catalog.isnull(pluss::kindle::TabelizePolicy{}).keys("short").as_series().host<bool>() ==
              std::vector<bool>({false, false, false}),
-         "Catalog::is_null should not classify absent cells as null");
-  expect(catalog.is_valid().keys("long").as_series().host<bool>() ==
+         "Catalog::isnull(policy) should not classify absent cells as null");
+  expect(catalog.notnull(pluss::kindle::TabelizePolicy{}).keys("long").as_series().host<bool>() ==
              std::vector<bool>({true, false, true}),
-         "Catalog::is_valid should mark existing valid cells only");
-  const auto filled = catalog.fill_absent(0.0);
+         "Catalog::notnull(policy) should mark existing valid cells only");
+  const auto filled = catalog.fillabsent(0.0);
   expect(filled.keys("short").as_series().host<double>() ==
              std::vector<double>({2.0, 0.0, 0.0}),
-         "Catalog::fill_absent should extend and fill only missing positions");
-  expect(filled.is_null().keys("long").as_series().host<bool>() ==
+         "Catalog::fillabsent should extend and fill only missing positions");
+  expect(filled.isnull(pluss::kindle::TabelizePolicy{}).keys("long").as_series().host<bool>() ==
              std::vector<bool>({false, true, false}),
-         "Catalog::fill_absent should preserve existing null cells");
-  expect(filled.is_absent().keys("short").as_series().host<bool>() ==
+         "Catalog::fillabsent should preserve existing null cells");
+  expect(filled.isabsent().keys("short").as_series().host<bool>() ==
              std::vector<bool>({false, false, false}),
-         "Catalog::fill_absent should turn absent cells into values");
+         "Catalog::fillabsent should turn absent cells into values");
 
   const Catalog labeled(std::vector<std::pair<std::string, Stream>>{
       {"a", labeled_series({1.0, 2.0}, {"A", "B"})},
       {"b", labeled_series({3.0, 4.0}, {"B", "C"})},
   });
-  expect(labeled.is_absent().keys("b").as_series().host<bool>() ==
+  expect(labeled.isabsent().keys("b").as_series().host<bool>() ==
              std::vector<bool>({true, false, false}),
-         "Catalog::is_absent should locate interior gaps by label");
-  const auto label_filled = labeled.fill_absent(0.0);
+         "Catalog::isabsent should locate interior gaps by label");
+  const auto label_filled = labeled.fillabsent(0.0);
   expect(label_filled.keys("b").as_series().host<double>() ==
              std::vector<double>({0.0, 3.0, 4.0}),
-         "Catalog::fill_absent should fill label gaps without retyping values");
+         "Catalog::fillabsent should fill label gaps without retyping values");
 }
 
 void test_catalog_sort_group_missing() {
@@ -2785,6 +2786,571 @@ void test_fillnull_widens_for_fractions() {
   expect(std::abs(fractional.as_series().items<double>()[0] - 4.0) < 1e-12, "present values are unchanged by widening");
 }
 
+// tabelize fast paths (shared labels, runs of one stream's labels, positional
+// padding blocks) must give the same frame as label-by-label alignment.
+void test_tabelize_fast_paths() {
+  using pluss::table::Shelf;
+  std::vector<double> xs{0, 10, 20, 30, 40, 50, 60, 70};
+  std::vector<double> ys{0, 1, 2, 3, 4, 5, 6, 7};
+  pluss::table::DataFrame df({{"a", Shelf(pluss::make_series(xs))}, {"b", Shelf(pluss::make_series(ys))}});
+  const auto full = df.kindelize();
+  const auto value_at = [](const pluss::table::DataFrame& frame, std::string_view f, std::int64_t row) {
+    const auto& col = frame.features(f);
+    if (!pluss::table::detail::valid_at(col, row)) return std::optional<double>{};
+    return std::optional<double>(col.as_series().to(pluss::codem::ScalarType::Float64).items<double>()[static_cast<std::size_t>(row)]);
+  };
+  const auto label_at = [](const pluss::table::DataFrame& frame, std::int64_t row) {
+    return frame.labels().values().as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>()[static_cast<std::size_t>(row)];
+  };
+
+  // Shared labels: identity.
+  const auto same = full.tabelize();
+  expect(same.ncases() == 8 && *value_at(same, "a", 7) == 70.0, "shared labels tabelize as identity");
+
+  // b keeps only its last three rows (labels 5..7); a is complete.
+  auto tailed = full.set("b", full.keys("b").tail(3));
+  const auto outer = tailed.tabelize();
+  expect(outer.ncases() == 8, "outer keeps every label");
+  for (std::int64_t r = 0; r < 8; ++r) {
+    expect(label_at(outer, r) == r, "outer label order follows the longest stream");
+    expect(*value_at(outer, "a", r) == xs[static_cast<std::size_t>(r)], "a unchanged");
+    const auto b = value_at(outer, "b", r);
+    expect(r < 5 ? !b.has_value() : (b.has_value() && *b == ys[static_cast<std::size_t>(r)]),
+           "b is null where it has no label, aligned by label elsewhere");
+  }
+
+  // Anchor first in the union: when the short stream comes first, the union
+  // starts with its labels; the frame must follow that order, not the
+  // longest stream's.
+  auto tail_first = pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"b", full.keys("b").tail(3)}, {"a", full.keys("a")}});
+  const auto ordered = tail_first.tabelize();
+  expect(ordered.ncases() == 8 && label_at(ordered, 0) == 5 && label_at(ordered, 3) == 0,
+         "outer union keeps the anchor's labels first");
+  expect(*value_at(ordered, "a", 0) == 50.0 && *value_at(ordered, "b", 0) == 5.0 && !value_at(ordered, "b", 3),
+         "values follow their labels in the anchor-first order");
+
+  // Head-shortened stream first: the union equals the longest stream's order.
+  auto head_first = pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"b", full.keys("b").head(5)}, {"a", full.keys("a")}});
+  const auto head_outer = head_first.tabelize();
+  expect(head_outer.ncases() == 8 && label_at(head_outer, 7) == 7 && !value_at(head_outer, "b", 6) &&
+             *value_at(head_outer, "b", 4) == 4.0,
+         "head-shortened anchor: union in the longest stream's order, padded");
+
+  // Strict on a ragged catalog still raises.
+  expect_pluss_error([&] { (void)tailed.tabelize(pluss::kindle::TabelizePolicy{.align = pluss::kindle::Align::Strict}); },
+                     "strict alignment rejects unequal labels");
+  // Repeated labels shared by every key are rows in order, as on a DataFrame.
+  auto dup = pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2}))
+                 .with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{3, 3})));
+  const auto dup_frame =
+      pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"x", dup}, {"y", dup}}).tabelize();
+  expect(dup_frame.ncases() == 2 && label_at(dup_frame, 0) == 3 && label_at(dup_frame, 1) == 3,
+         "shared repeated labels keep their rows in order");
+  // Repeated labels that must be matched across keys are ambiguous.
+  auto dup_other = pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2, 3}))
+                       .with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{3, 3, 4})));
+  expect_pluss_error([&] { (void)pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"x", dup}, {"y", dup_other}}).tabelize(); },
+                     "repeated labels matched across keys are rejected");
+}
+
+// F1 metadata: dtypes/ptypes per key, title, info_string, kindelize, and
+// count_kinds returning a Catalog.
+void test_catalog_metadata() {
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const auto ct = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"name", Stream(pluss::make_note({"a", "b"}))}});
+  const auto pt = ct.ptypes();
+  const auto dt = ct.dtypes();
+  expect(pt.size() == 2 && pt.value().as_note().at(0) == std::string("Series") &&
+             std::string(pt.value().as_note().at(1)) == "Note",
+         "ptypes: one entry per key, in key order");
+  expect(std::string(dt.as_note().at(0)).rfind("Series<", 0) == 0, "dtypes: payload type with element type");
+  expect(std::string(pt.label()->as_note().at(1)) == "name", "ptypes are labelled by key");
+
+  expect(ct.title().empty(), "title is empty until set");
+  const auto titled = ct.title("Readings");
+  expect(titled.title() == "Readings" && ct.title().empty(), "title() returns a titled copy");
+  auto edited = titled;
+  edited.title_("Edited");
+  expect(edited.title() == "Edited" && titled.title() == "Readings", "title_ edits only its own copy");
+
+  expect(!ct.info_string().empty(), "info_string describes the catalog");
+  expect(ct.kindelize().fingerprint() == ct.fingerprint(), "kindelize is the identity");
+
+  const auto kinds = ct.count_kinds();
+  expect(kinds.nkeys() == 6 && kinds.keys("total").size() == 2, "count_kinds: one key per count, one entry per key");
+  expect(kinds.keys("total").as_series().to(pluss::codem::ScalarType::Int64).host<std::int64_t>()[0] == 3,
+         "count_kinds totals");
+}
+
+// F2: per-key elementwise methods match DataFrame on a rectangular catalog and
+// keep each key's own length on a ragged one.
+void test_catalog_elementwise_parity() {
+  using pluss::table::Shelf;
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  pluss::table::DataFrame df({
+      {"x", Shelf(pluss::make_series(std::vector<double>{4.0, -7.5, nan, 2.0, 9.0}),
+                  pluss::make_series(std::vector<bool>{true, true, true, false, true}))},
+      {"y", Shelf(pluss::make_series(std::vector<double>{1.0, 1.0, 3.0, 2.0, 5.0}))},
+      {"t", Shelf(pluss::make_note({"a", "bb", "c", "a", "dd"}))},
+  });
+  const auto ct = df.kindelize();
+  const auto same = [](const pluss::kindle::Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
+    expect(c.tabelize().equals(d), std::string("Catalog matches DataFrame: ") + std::string(what));
+  };
+  same(ct.truediv(2.0), df.truediv(2.0), "truediv");
+  same(ct.rtruediv(2.0), df.rtruediv(2.0), "rtruediv");
+  same(ct.floordiv(2.0), df.floordiv(2.0), "floordiv");
+  same(ct.rfloordiv(2.0), df.rfloordiv(2.0), "rfloordiv");
+  same(ct.mod(2.0), df.mod(2.0), "mod");
+  same(ct.rmod(2.0), df.rmod(2.0), "rmod");
+  same(ct.keys({"x", "y"}).ge(2.0), df.features({"x", "y"}).ge(2.0), "ge");
+  same(ct.keys({"x", "y"}).le(2.0), df.features({"x", "y"}).le(2.0), "le");
+  same(ct.keys({"x", "y"}).compare(1.0), df.features({"x", "y"}).compare(1.0), "compare");
+  same(ct.keys({"t"}).ge("b"), df.features({"t"}).ge("b"), "ge text");
+  same(ct.replace(1.0, 10.0), df.replace(1.0, 10.0), "replace");
+  same(ct.replace(1.0, pluss::series::null), df.replace(1.0, pluss::series::null), "replace to null");
+  same(ct.replace(pluss::series::null, 0.0), df.replace(pluss::series::null, 0.0), "replace null");
+  same(ct.replace(1.0, 10.0, {"y"}), df.replace(1.0, 10.0, {"y"}), "replace in named keys");
+  same(ct.interp(), df.interp(), "interp");
+  same(ct.shift(2), df.shift(2), "shift");
+  same(ct.rank(), df.rank(), "rank");
+  same(ct.scan(pluss::table::ScanStatistic::Sum), df.scan(pluss::table::ScanStatistic::Sum), "scan");
+  auto filled = ct;
+  filled.fillnull_(0.0);
+  same(filled, df.fillnull(0.0), "fillnull_");
+  expect(ct.width() == 3 && ct.height() == 5 && ct.length() == 15, "size words");
+  expect_pluss_error([&] { (void)ct.replace(1.0, 2.0, {"t"}); }, "replace refuses a text key by name");
+  expect_pluss_error([&] { (void)ct.interp({"nope"}); }, "unknown key raises");
+
+  // Ragged: each key keeps its own entries.
+  auto ragged = ct.set("y", ct.keys("y").head(3));
+  const auto shifted = ragged.shift(1);
+  expect(shifted.keys("y").size() == 3 && shifted.keys("x").size() == 5, "shift keeps each key's length");
+  expect(ragged.length() == 13 && ragged.height() == 5, "length counts present entries only");
+  const auto ranked = ragged.rank();
+  expect(ranked.keys("y").size() == 3, "rank per key on a ragged catalog");
+}
+
+// F3: reductions and per-key statistics match DataFrame on a rectangular
+// catalog; on a ragged one each key / position reduces only existing entries.
+bool same_reduction(const pluss::kindle::Stream& got, const pluss::table::Shelf& want) {
+  if (got.size() != want.size() || got.nnull() != want.nnull()) return false;
+  if (pluss::table::detail::has_labels(want)) {
+    if (!got.has_label()) return false;
+    const auto a = got.label()->cast().note().as_note();
+    const auto b = pluss::table::detail::display_labels(want).cast().note().as_note();
+    for (std::int64_t i = 0; i < want.size(); ++i)
+      if (std::string(a.at(i)) != std::string(b.at(i))) return false;
+  }
+  const auto g = got.to_shelf();
+  for (std::int64_t i = 0; i < want.size(); ++i) {
+    const bool gv = pluss::table::detail::valid_at(g, i), wv = pluss::table::detail::valid_at(want, i);
+    if (gv != wv) return false;
+    if (!gv) continue;
+    if (want.kind() == pluss::table::ShelfKind::Note) {
+      if (std::string(g.as_note().at(i)) != std::string(want.as_note().at(i))) return false;
+      continue;
+    }
+    const auto a = g.as_series().to(pluss::codem::ScalarType::Float64).items<double>()[static_cast<std::size_t>(i)];
+    const auto b = want.as_series().to(pluss::codem::ScalarType::Float64).items<double>()[static_cast<std::size_t>(i)];
+    if (!(a == b || (std::isnan(a) && std::isnan(b)) || std::abs(a - b) < 1e-12)) return false;
+  }
+  return true;
+}
+
+void test_catalog_reduction_parity() {
+  using pluss::table::Shelf;
+  using pluss::kindle::Axis;
+  namespace T = pluss::table;
+  pluss::table::DataFrame df({
+      {"x", Shelf(pluss::make_series(std::vector<double>{4.0, -7.5, 1.0, 2.0, 9.0, 3.0}),
+                  pluss::make_series(std::vector<bool>{true, true, true, false, true, true}))},
+      {"y", Shelf(pluss::make_series(std::vector<double>{1.0, 1.0, 3.0, 2.0, 5.0, 8.0}))},
+      {"z", Shelf(pluss::make_series(std::vector<double>{0.5, 2.0, 2.0, 7.0, 1.0, 4.0}))},
+  });
+  const auto ct = df.kindelize();
+  pluss::table::DataFrame bf({
+      {"p", Shelf(pluss::make_series(std::vector<bool>{true, false, true, true, false, true}),
+                  pluss::make_series(std::vector<bool>{true, true, false, true, true, true}))},
+      {"q", Shelf(pluss::make_series(std::vector<bool>{true, true, true, true, true, true}))},
+  });
+  const auto bt = bf.kindelize();
+  const auto check = [](bool ok, std::string_view what) { expect(ok, std::string("reduction matches DataFrame: ") + std::string(what)); };
+  for (const auto axis : {Axis::Entry, Axis::Key}) {
+    const auto ta = axis == Axis::Entry ? T::Axis::Case : T::Axis::Feature;
+    check(same_reduction(ct.count(axis), df.count(ta)), "count");
+    check(same_reduction(ct.median(axis), df.median(ta)), "median");
+    check(same_reduction(ct.median(axis, false), df.median(ta, false)), "median skipnull=false");
+    check(same_reduction(ct.prod(axis), df.prod(ta)), "prod");
+    check(same_reduction(bt.any(axis), bf.any(ta)), "any");
+    check(same_reduction(bt.all(axis), bf.all(ta)), "all");
+    check(same_reduction(bt.any(axis, false), bf.any(ta, false)), "any skipnull=false");
+    check(same_reduction(ct.csmin(axis), df.csmin(ta)), "csmin");
+    check(same_reduction(ct.csmax(axis), df.csmax(ta)), "csmax");
+    check(same_reduction(ct.skew(axis), df.skew(ta)), "skew");
+    check(same_reduction(ct.kurtosis(axis), df.kurtosis(ta)), "kurtosis");
+    check(same_reduction(ct.se(axis), df.se(ta)), "se");
+  }
+  expect(ct.percentiles().tabelize().equals(df.percentiles()), "percentiles match DataFrame");
+  expect(ct.describe().tabelize().equals(pluss::table::DataFrame(df.describe())), "describe matches DataFrame");
+  expect(ct.corr().tabelize().equals(pluss::table::DataFrame(df.corr())), "corr matches DataFrame");
+  expect(ct.covar().tabelize().equals(pluss::table::DataFrame(df.covar())), "covar matches DataFrame");
+  check(same_reduction(ct.corr_with(ct), df.corr_with(df)), "corr_with");
+  const auto modes = ct.mode();
+  for (const auto& key : ct.keys())
+    expect(modes.keys(key).size() == ct.keys(key).mode().size(), "mode keeps each key's own modes");
+
+  // Ragged: y keeps three entries; z has an existing null at position 1.
+  auto ragged = ct.set("y", ct.keys("y").head(3))
+                    .set("z", pluss::kindle::Stream(pluss::make_series(std::vector<double>{0.5, 2.0, 2.0, 7.0}),
+                                                    pluss::make_series(std::vector<bool>{true, false, true, true})));
+  expect(ragged.median().to_shelf().as_series().to(pluss::codem::ScalarType::Float64).items<double>()[1] ==
+             ct.keys("y").head(3).median().to_dbl(),
+         "per-key median uses only the key's own entries");
+  const auto counts = ragged.count(Axis::Key).to_shelf().as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>();
+  expect(counts.size() == 6 && counts[0] == 3 && counts[1] == 2 && counts[3] == 1 && counts[4] == 1,
+         "cross-key count: absent entries and nulls do not count");
+  const auto strict = ragged.median(Axis::Entry, false);
+  expect(strict.nnull() == 2, "skipnull=false: keys with an existing null give null (x and z)");
+  const auto per_pos = ragged.median(Axis::Key, false).to_shelf();
+  expect(!pluss::table::detail::valid_at(per_pos, 1) && pluss::table::detail::valid_at(per_pos, 4),
+         "skipnull=false across keys: an existing null nulls its position; absence does not");
+}
+
+// Every fill method takes any fill value: C++ numbers, text, or one Series,
+// Note, Timeline or Duration value.
+void test_fill_values() {
+  using pluss::table::Shelf;
+  const double inf = std::numeric_limits<double>::infinity();
+  const auto col = Shelf(pluss::make_series(std::vector<double>{1.0, inf, 3.0}));
+  expect(col.fillinf(0).as_series().items<double>()[1] == 0.0, "fillinf(int)");
+  expect(std::abs(col.fillinf(pluss::make_series(0.2)).as_series().items<double>()[1] - 0.2) < 1e-6,
+         "fillinf(Series of one value)");
+  expect_pluss_error([&] { (void)col.fillinf("x"); }, "fillinf refuses text");
+  expect_pluss_error([&] { (void)col.fillinf(pluss::make_series(std::vector<double>{1, 2})); },
+                     "a fill Series must hold one value");
+
+  pluss::table::DataFrame df({{"x", Shelf(pluss::make_series(std::vector<double>{1.0, inf}))},
+                              {"t", Shelf(pluss::make_note({"a", "b"}), pluss::make_series(std::vector<bool>{true, false}))}});
+  expect(df.fillinf(pluss::make_series(7.0), {"x"}).features("x").as_series().items<double>()[1] == 7.0,
+         "DataFrame fillinf with a Series value and features");
+  expect(std::string(df.fillnull(pluss::make_note("n/a")).features("t").as_note().at(1)) == "n/a",
+         "DataFrame fillnull with a Note value");
+
+  auto ct = df.kindelize();
+  ct = ct.set("x", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1.0, inf, 5.0})));
+  const auto padded_text = ct.fillabsent("n/a");
+  expect(padded_text.keys("t").size() == 3 && std::string(padded_text.keys("t").as_note().at(2)) == "n/a",
+         "fillabsent fills an absent text entry with text");
+  expect(padded_text.keys("x").size() == 3, "a text fill leaves numeric keys as they are");
+  const auto padded_num = ct.fillabsent(0);
+  expect(padded_num.keys("t").size() == 2, "a number fill leaves text keys as they are");
+  expect(ct.fillinf(pluss::make_series(9.0)).keys("x").as_series().items<double>()[1] == 9.0, "Catalog fillinf(Series)");
+
+  const auto slot = pluss::scribble::Slot({pluss::make_series(inf), pluss::make_series(2.0)});
+  expect(slot.fillinf(pluss::make_series(4.0)).value(0).to_dbl() == 4.0, "Slot fillinf(Series)");
+}
+
+// F4: Catalog with Catalog (D1) - DataFrame parity on rectangles, absence
+// preserved by default on ragged catalogs.
+void test_catalog_binary() {
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  using pluss::kindle::RaggedPolicy;
+  pluss::table::DataFrame d1({{"x", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+                              {"y", Shelf(pluss::make_series(std::vector<double>{5, 6, 7, 8}),
+                                          pluss::make_series(std::vector<bool>{true, false, true, true}))}});
+  pluss::table::DataFrame d2({{"x", Shelf(pluss::make_series(std::vector<double>{2, 2, 2, 2}))},
+                              {"y", Shelf(pluss::make_series(std::vector<double>{1, 3, 7, 0}))}});
+  const auto c1 = d1.kindelize(), c2 = d2.kindelize();
+  const auto same = [](const Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
+    expect(c.tabelize().equals(d), std::string("Catalog with Catalog matches DataFrame: ") + std::string(what));
+  };
+  same(c1.add(c2), d1.add(d2), "add");
+  same(c1.sub(c2), d1.sub(d2), "sub");
+  same(c1.mul(c2), d1.mul(d2), "mul");
+  same(c1.div(c2), d1.div(d2), "div");
+  same(c1.truediv(c2), d1.truediv(d2), "truediv");
+  same(c1.floordiv(c2), d1.floordiv(d2), "floordiv");
+  same(c1.mod(c2), d1.mod(d2), "mod");
+  same(c1.pow(c2), d1.pow(d2), "pow");
+  same(c1.eq(c2), d1.eq(d2), "eq");
+  same(c1.ne(c2), d1.ne(d2), "ne");
+  same(c1.lt(c2), d1.lt(d2), "lt");
+  same(c1.le(c2), d1.le(d2), "le");
+  same(c1.gt(c2), d1.gt(d2), "gt");
+  same(c1.ge(c2), d1.ge(d2), "ge");
+  same(c1.compare(c2), d1.compare(d2), "compare");
+  same(c1.update(c2), d1.update(d2), "update");
+  same(c1.update(c2, false), d1.update(d2, false), "update without overwrite");
+  expect(c1.equals(c1) && !c1.equals(c2), "equals");
+  pluss::table::DataFrame b1({{"p", Shelf(pluss::make_series(std::vector<bool>{true, false, true, false}))}});
+  pluss::table::DataFrame b2({{"p", Shelf(pluss::make_series(std::vector<bool>{true, true, false, false}))}});
+  same(b1.kindelize().land(b2.kindelize()), b1.land(b2), "land");
+  same(b1.kindelize().lxor(b2.kindelize()), b1.lxor(b2), "lxor");
+  pluss::table::DataFrame m1({{"a", Shelf(pluss::make_series(std::vector<double>{1, 2}))},
+                              {"b", Shelf(pluss::make_series(std::vector<double>{3, 4}))}});
+  same(m1.kindelize().matmul(m1.kindelize()), m1.matmul(m1), "matmul");
+
+  // Ragged, unlabelled: a has five entries, b three.
+  const auto a = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5}))}, {"only_left", Stream(pluss::make_series(std::vector<double>{9}))}});
+  const auto b = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{10, 20, 30}))}, {"only_right", Stream(pluss::make_note({"r"}))}});
+  const auto sum = a.add(b);
+  expect(sum.keys() == std::vector<std::string>({"v", "only_left", "only_right"}), "keys: left in order, then right-only");
+  expect(sum.keys("v").size() == 3 && sum.keys("v").as_series().items<double>()[2] == 33.0,
+         "default: entries both sides have; the rest stay absent");
+  auto nulls = RaggedPolicy::defaults(pluss::kindle::OpClass::Elementwise);
+  const auto outer = a.add(b, nulls);
+  expect(outer.keys("v").size() == 5 && outer.keys("v").nnull() == 2, "absent = Null materializes the outer domain");
+  auto fill = nulls;
+  fill.absent = pluss::kindle::RaggedAbsent::Fill;
+  fill.fill = 100.0;
+  expect(a.add(b, fill).keys("v").as_series().items<double>()[4] == 105.0, "absent = Fill uses the fill value");
+  auto tail = RaggedPolicy::defaults(pluss::kindle::OpClass::Elementwise);
+  tail.absent = pluss::kindle::RaggedAbsent::Skip;
+  tail.alignment = pluss::kindle::RaggedAlignment::Tail;
+  const auto tailed = a.add(b, tail).keys("v").as_series().items<double>();
+  expect(tailed.size() == 3 && tailed[0] == 13.0 && tailed[2] == 35.0, "tail alignment lines up the ends");
+  auto exact = RaggedPolicy::defaults(pluss::kindle::OpClass::Elementwise);
+  exact.domain = pluss::kindle::RaggedDomain::Exact;
+  expect_pluss_error([&] { (void)a.add(b, exact); }, "Exact refuses different lengths");
+
+  // Labelled: entries match by label; only shared labels stay.
+  const auto la = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))
+                .with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{0, 1, 2})))}});
+  const auto lb = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{10, 20, 30}))
+                .with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{2, 1, 7})))}});
+  const auto lsum = la.add(lb).keys("v");
+  expect(lsum.size() == 2, "label match keeps the shared labels");
+  const auto lv = lsum.as_series().items<double>();
+  expect(lv[0] == 22.0 && lv[1] == 13.0, "values pair up by label, in the left's order");
+}
+
+// F5: row-coherent operations (D2).
+void test_catalog_rows() {
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  pluss::table::DataFrame df({
+      {"a", Shelf(pluss::make_series(std::vector<double>{3, 1, 2, 1, 5}))},
+      {"b", Shelf(pluss::make_series(std::vector<double>{30, 10, 20, 10, 50}),
+                  pluss::make_series(std::vector<bool>{true, true, false, true, true}))},
+  });
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
+    expect(c.tabelize().equals(d), std::string("row operation matches DataFrame: ") + std::string(what));
+  };
+  same(ct.arrange({"a"}), df.arrange({"a"}), "arrange");
+  same(ct.arrange({"a", "b"}, false), df.arrange({"a", "b"}, false), "arrange descending, two keys");
+  same(ct.top("a", 2), df.top("a", 2), "top");
+  same(ct.bottom("a", 2), df.bottom("a", 2), "bottom");
+  same(ct.drop_duplicates(), df.drop_duplicates(), "drop_duplicates");
+  same(ct.drop_duplicates(std::vector<std::string_view>{"a"}), df.drop_duplicates(std::vector<std::string_view>{"a"}), "drop_duplicates by key");
+  same(ct.shuffle(7), df.shuffle(7), "shuffle with a seed");
+  same(ct.view(1, 4), pluss::table::DataFrame(df.view(1, 4)), "view");
+  same(ct.zoom(1, 3, 0, 1), df.zoom(1, 3, 0, 1), "zoom");
+  same(ct.observe(2), pluss::table::DataFrame(df.observe(2)), "observe");
+  same(ct.split(0.6).first, df.split(0.6).first, "split, first part");
+  same(ct.split(0.6).second, df.split(0.6).second, "split, second part");
+  const auto rowmask = Stream(pluss::make_series(std::vector<bool>{true, false, false, true, false}));
+  same(ct.mask(rowmask), df.mask(Shelf(pluss::make_series(std::vector<bool>{true, false, false, true, false}))), "mask");
+  same(ct.put(rowmask, 0.0), df.put(Shelf(pluss::make_series(std::vector<bool>{true, false, false, true, false})), 0.0), "put");
+  same(ct.shownull(), df.shownull(), "shownull");
+  same(ct.copy(), df, "copy");
+  expect(same_reduction(ct.duplicated(), df.duplicated()), "duplicated matches DataFrame");
+  expect(same_reduction(ct.repeated(), df.repeated()), "repeated matches DataFrame");
+  expect(!ct.arrange({"a"}).keys("a").has_label() || ct.keys("a").has_label(),
+         "a rectangular catalog keeps its label state");
+
+  // Ragged, unlabelled: b has only rows 0 and 1.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{3, 1, 2, 5}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{30, 10}))}});
+  const auto sorted = ragged.arrange({"a"});
+  const auto a_vals = sorted.keys("a").as_series().items<double>();
+  const auto b_vals = sorted.keys("b").as_series().items<double>();
+  const auto b_rows = sorted.keys("b").label()->as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>();
+  expect(a_vals == std::vector<double>({1, 2, 3, 5}), "the sort key is ordered");
+  expect(b_vals == std::vector<double>({10, 30}) && b_rows == std::vector<std::int64_t>({1, 0}),
+         "a shorter key keeps only its entries, labelled by row, in the new order");
+  const auto realigned = sorted.tabelize();
+  expect(realigned.ncases() == 4, "the keys line up again by row label");
+
+  // An absent entry and a null entry are not duplicates.
+  const auto edge = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 1}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{0}), pluss::make_series(std::vector<bool>{false}))}});
+  const auto dup = edge.duplicated().as_series().items<bool>();
+  expect(dup == std::vector<bool>({false, false}), "(1, null) and (1, absent) are different rows");
+  expect(edge.drop_duplicates().keys("a").size() == 2, "drop_duplicates keeps both");
+  const auto nulls = edge.shownull();
+  expect(nulls.keys("a").size() == 1, "shownull: only the row with a real null");
+  const auto written = ragged.put(Stream(pluss::make_series(std::vector<bool>{false, false, false, true})), 9.0);
+  expect(written.keys("b").size() == 2 && written.keys("a").as_series().items<double>()[3] == 9.0,
+         "put never writes into an absent entry");
+}
+
+pluss::Note text_note(std::vector<std::string> values) {
+  const std::array<std::int64_t, 1> shape{static_cast<std::int64_t>(values.size())};
+  return pluss::make_note(std::move(values), shape);
+}
+
+void test_catalog_labels() {
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const auto plain = pluss::table::DataFrame({
+      {"a", Shelf(pluss::make_series(std::vector<double>{3, 1, 2}))},
+      {"b", Shelf(pluss::make_series(std::vector<double>{30, 10, 20}))},
+  });
+  const auto df = plain.labels().set(text_note({"z", "x", "y"}));
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
+    expect(c.tabelize().equals(d), std::string("labels() matches DataFrame: ") + std::string(what));
+  };
+  expect(ct.labels().has(), "labels().has: every key carries entry labels");
+  const auto multi_ct = ct.labels().set(std::vector<std::string_view>{"a", "b"}, false, "|");
+  const auto multi_df = df.labels().set(std::vector<std::string_view>{"a", "b"}, false, "|");
+  same(multi_ct, multi_df, "set from two keys");
+  expect(note_values(ct.labels().values().as_note()) == std::vector<std::string>({"z", "x", "y"}),
+         "labels().values");
+  expect(ct.labels().codes().as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>() ==
+             std::vector<std::int64_t>({0, 1, 2}),
+         "labels().codes: first-occurrence integer codes");
+  expect(ct.labels().monotonic() == df.labels().monotonic(), "labels().monotonic");
+  same(ct.labels().sort(), df.labels().sort(), "sort");
+  same(ct.labels().reset(), df.labels().reset(), "reset");
+  same(ct.labels().reset("id"), df.labels().reset("id"), "reset into a key");
+  same(ct.labels().set("a", true), df.labels().set("a", true), "set from a key");
+  const auto picked = Shelf(text_note({"y", "q", "z"}));
+  same(ct.labels().align(Stream(text_note({"y", "z"}))),
+       df.labels().align(Shelf(text_note({"y", "z"}))), "align to known labels");
+  same(ct.labels().align(Stream(text_note({"y", "q", "z"})), 0.0),
+       df.labels().align(picked, 0.0), "align with a fill");
+  expect(ct.labels().pos(std::string_view("y")).size() == 1, "labels().pos");
+  expect(ct.labels().has(std::string_view("x")).as_series().items<bool>() == std::vector<bool>({false, true, false}), "labels().has(value)");
+  expect(!ct.labels().reset().labels().has(), "reset clears the entry labels");
+
+  // Ragged: the shorter key keeps its own entries under the new labels.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{3, 1, 2}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{30, 10}))}});
+  expect(!ragged.labels().has(), "an unlabelled catalog has no entry labels");
+  const auto named = ragged.labels().set(Stream(text_note({"r0", "r1", "r2"})));
+  expect(named.labels().has() && named.keys("b").size() == 2, "set keeps a shorter key short");
+  expect(note_values(named.keys("b").label()->as_note()) == std::vector<std::string>({"r0", "r1"}),
+         "the shorter key takes the labels of its own rows");
+  const auto back = named.labels().sort(false);
+  expect(back.keys("a").as_series().items<double>() == std::vector<double>({2, 1, 3}) &&
+             back.keys("b").as_series().items<double>() == std::vector<double>({10, 30}),
+         "sort moves each key's own entries");
+}
+
+void test_catalog_reshape() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  using Names = std::vector<std::string_view>;
+  const auto df = DataFrame({
+      {"a", Shelf(pluss::make_series(std::vector<double>{3, 1, 3}))},
+      {"b", Shelf(pluss::make_series(std::vector<double>{30, 10, 20}))},
+      {"c", Shelf(text_note({"x", "y", "x"}))},
+  });
+  const auto ct = df.kindelize();
+  const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
+    const auto got = c.tabelize();
+    const bool ok = got.features() == d.features() && got.ncases() == d.ncases() &&
+                    [&] {
+                      for (const auto& key : d.features())
+                        if (!DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
+                                 .equals(DataFrame({{key, pluss::table::detail::clear_labels(d.features(key))}})))
+                          return false;
+                      return true;
+                    }();
+    if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
+    expect(ok, std::string("reshape matches DataFrame: ") + std::string(what));
+  };
+  const auto ab = Names{"a", "b"};
+  const auto extra = Stream(pluss::make_series(std::vector<double>{7, 8, 9}));
+  same(ct.assign("d", extra), df.assign("d", Shelf(pluss::make_series(std::vector<double>{7, 8, 9}))), "assign");
+  same(ct.assign("d", [](const Catalog& c) { return c.keys("a").add(1.0); }),
+       df.assign("d", Shelf(pluss::make_series(std::vector<double>{4, 2, 4}))), "assign from an expression");
+  same(ct.insert(1, "d", extra), df.insert(1, "d", Shelf(pluss::make_series(std::vector<double>{7, 8, 9}))), "insert");
+  same(ct.place("d", extra, "a", true),
+       df.place("d", Shelf(pluss::make_series(std::vector<double>{7, 8, 9})), "a", true), "place a new key");
+  same(ct.place("c", "a"), df.place("c", "a"), "place an existing key");
+  same(ct.reorder(Names{"c", "a"}), df.reorder(Names{"c", "a"}), "reorder");
+  same(ct.extend(ct), df.extend(df), "extend");
+  same(ct.keys(ab).stack(), df.features(ab).stack(), "stack");
+  same(ct.lengthen(Names{"c"}, ab), df.lengthen(Names{"c"}, ab), "lengthen");
+  const auto flipped = ct.keys(ab).transpose();
+  expect(flipped.keys() == std::vector<std::string>({"0", "1", "2"}) &&
+             flipped.keys("1").as_series().items<double>() == std::vector<double>({1, 10}) &&
+             note_values(flipped.keys("1").label()->as_note()) == std::vector<std::string>({"a", "b"}),
+         "transpose: entries become keys, keys become entry labels, values keep their kind");
+  same(ct.pivot_table("c", "a", "b"), DataFrame(df.pivot_table("c", "a", "b")), "pivot_table");
+  same(ct.contingency("c", "a"), df.contingency("c", "a").to_frame(), "contingency");
+  const auto counted = ct.tally();
+  expect(counted.keys("count").as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>() ==
+             std::vector<std::int64_t>({1, 1, 1}) &&
+             counted.keys("a").as_series().items<double>() == std::vector<double>({1, 3, 3}),
+         "tally: DataFrame's order, counted values keep their kind");
+  const auto by_c = ct.tally(Names{"c"});
+  expect(note_values(by_c.keys("c").as_note()) == std::vector<std::string>({"x", "y"}) &&
+             by_c.keys("count").as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>() ==
+                 std::vector<std::int64_t>({2, 1}),
+         "tally of one key: most frequent first");
+  same(ct.unify("c", ct.keys(Names{"c", "b"}).rename("b", "e")),
+       df.unify("c", df.features(Names{"c", "b"}).rename({{"b", "e"}})), "unify");
+  const std::vector<DataFrame::SummarySpec> specs{{"am", "a", DataFrame::SummaryOp::Mean},
+                                                  {"bs", "b", DataFrame::SummaryOp::Sum}};
+  same(ct.aggregate(specs), DataFrame(df.aggregate(specs)), "aggregate");
+  expect(ct.pivot_table("c", "a", "b").keys("3").kind() == pluss::kindle::StreamKind::Series &&
+             ct.aggregate(specs).keys("am").kind() == pluss::kindle::StreamKind::Series &&
+             ct.contingency("c", "a").keys("1").kind() == pluss::kindle::StreamKind::Series,
+         "pivot, aggregate and contingency keep numbers as numbers");
+  const auto factored = ct.factor("c");
+  expect(factored.keys("codes").size() == 3 && factored.keys("levels").size() == 2,
+         "factor: one code per entry, one level per distinct value");
+  expect(ct.flow([](const Catalog& c) { return c.keys(Names{"a"}); }).nkeys() == 1, "flow");
+  expect(ct.fold([](const Catalog& c) { return c.keys("a").head(1); }).size() == 1, "fold");
+  expect(ct.unsqueeze().depth() == 1, "unsqueeze gives a one-deep Archive");
+
+  // Ragged: b lacks row 2.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{3, 1, 3}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{30, 10}))},
+      {"c", Stream(text_note({"x", "y", "x"}))}});
+  expect(ragged.keys(ab).stack().keys("value").size() == 5, "stack: an absent entry makes no long row");
+  const auto t = ragged.keys(ab).transpose();
+  expect(t.keys("0").size() == 2 && t.keys("2").size() == 1, "transpose: an absent entry stays absent");
+  expect(ragged.pivot_table("c", "a", "b").keys("3").size() == 1,
+         "pivot: a cell no observed row fed is absent, not null");
+  const auto tallied = ragged.tally(ab, 0, false);
+  expect(tallied.keys("a").size() == 3 && tallied.keys("b").size() == 2,
+         "tally: a row missing a key counts on its own, with that key absent");
+  const auto grown = ragged.extend(Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{5}))}}));
+  expect(grown.keys("a").size() == 4 && grown.keys("b").size() == 2,
+         "extend: a key the other side lacks is absent there, not null");
+  bool threw = false;
+  try {
+    (void)ragged.transpose();
+  } catch (const pluss::Error&) {
+    threw = true;
+  }
+  expect(threw, "transpose of mixed kinds raises");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -2818,6 +3384,15 @@ int main(int argc, char** argv) {
     test_catalog_ragged_persistence();
     test_catalog_construction_and_selection();
     test_catalog_label_alignment();
+    test_tabelize_fast_paths();
+    test_catalog_metadata();
+    test_catalog_elementwise_parity();
+    test_catalog_reduction_parity();
+    test_fill_values();
+    test_catalog_binary();
+    test_catalog_rows();
+    test_catalog_labels();
+    test_catalog_reshape();
     test_catalog_stream_math_parity();
     test_catalog_observation_states();
     test_catalog_sort_group_missing();

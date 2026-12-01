@@ -1,4 +1,5 @@
 #include "kindle/catalog.h"
+#include "kindle/Archive.h"
 #include "kindle/ColumnView.h"
 
 #include <algorithm>
@@ -294,6 +295,24 @@ pluss::table::Shelf apply_fill_policy(pluss::table::Shelf shelf,
   return shelf;
 }
 
+// `n` null cells of the stream's kind (and dtype).
+pluss::table::Shelf aligned_null_shelf(const Stream& stream, std::int64_t n) {
+  const auto null_mask = pluss::series::zeros({n}, pluss::codem::ScalarType::Bool);
+  switch (stream.kind()) {
+    case StreamKind::Series:
+      return pluss::table::Shelf(pluss::series::zeros({n}, stream.as_series().scalar_type()), null_mask);
+    case StreamKind::Note:
+      return pluss::table::Shelf(pluss::make_note(std::vector<std::string>(static_cast<std::size_t>(n)), {n}),
+                                 null_mask);
+    case StreamKind::Timeline:
+      return pluss::table::Shelf(pluss::timeline::epoch({n}), null_mask);
+    case StreamKind::Duration:
+      return pluss::table::Shelf(
+          pluss::duration::nanos(std::vector<std::int64_t>(static_cast<std::size_t>(n), 0), {n}), null_mask);
+  }
+  PLUSS_FAIL("Catalog::tabelize: unsupported stream kind");
+}
+
 pluss::table::Shelf build_aligned_shelf(const Stream& stream,
                                           const pluss::mic::AlignmentMap& source_index,
                                           const TabelizePolicy& policy) {
@@ -304,6 +323,22 @@ pluss::table::Shelf build_aligned_shelf(const Stream& stream,
     return apply_fill_policy(stream.to_shelf(), stream.kind(), policy);
   }
   const auto source = stream.to_shelf();
+  // A positional run (head- or tail-aligned stream shorter than the target):
+  // the aligned column is nulls, the stream, nulls. Append whole blocks
+  // instead of locating and gathering row by row.
+  if (const auto* domain = source_index.positional_domain();
+      domain != nullptr && domain->form() != pluss::mic::ObservationDomain::Form::Sparse &&
+      stream.size() > 0 && domain->size() == stream.size()) {
+    const auto begin = domain->logical_extent() - domain->size();
+    const auto tail = target_len - domain->logical_extent();
+    if (begin >= 0 && tail >= 0) {
+      // The frame's case axis comes from the plan; drop the stream's own labels.
+      auto out = pluss::table::detail::clear_labels(source);
+      if (begin > 0) out = aligned_null_shelf(stream, begin).append(out);
+      if (tail > 0) out = out.append(aligned_null_shelf(stream, tail));
+      return apply_fill_policy(std::move(out), stream.kind(), policy);
+    }
+  }
   // Gather the original typed payload directly. Text conversion loses exact
   // integer values and makes aligned rectangular delegation needlessly slow.
   // An absent position gathers a safe placeholder and is masked afterward.
@@ -366,6 +401,162 @@ struct AlignmentPlan {
   std::vector<pluss::mic::AlignmentMap> source_index_by_stream{};
 };
 
+// Label alignment over one label type (integers or text): the target labels
+// for the alignment mode, one gather map per stream, and the label axis.
+template <typename K, typename MakeAxis>
+void finish_label_plan(const std::vector<std::vector<K>>& labels,
+                       const std::vector<Stream>& streams,
+                       std::size_t anchor,
+                       Align align,
+                       AlignmentPlan& plan,
+                       MakeAxis&& make_axis) {
+  const auto unique_index = [](const std::vector<K>& ls) {
+    std::unordered_map<K, std::int64_t> out;
+    out.reserve(ls.size() * 2);
+    for (std::size_t i = 0; i < ls.size(); ++i) {
+      const auto [it, inserted] = out.emplace(ls[i], static_cast<std::int64_t>(i));
+      PLUSS_CHECK(inserted, "Catalog::tabelize(by_label): duplicate labels are not supported");
+      (void)it;
+    }
+    return out;
+  };
+  // Common ragged case: every stream's labels are a contiguous run of the
+  // anchor's (a head or tail slice of the same rows). Then the target is the
+  // anchor's labels for every mode except Inner, and each stream maps by a
+  // range: only the anchor is hashed, and no per-stream map is built.
+  if (align != Align::Inner) {
+    // Base: the anchor for Strict/Left/Right; for Outer the stream with the most
+    // labels, which the outer union equals when every stream is a run of it
+    // and the union, taken in stream order from the anchor, comes out in its
+    // order (checked below on intervals, without hashing every stream).
+    std::size_t base = anchor;
+    if (align == Align::Outer)
+      for (std::size_t i = 0; i < labels.size(); ++i)
+        if (labels[i].size() > labels[base].size()) base = i;
+    const auto base_index = unique_index(labels[base]);
+    const auto& base_labels = labels[base];
+    std::vector<std::int64_t> starts(labels.size(), -1);
+    bool all_runs = true;
+    for (std::size_t i = 0; i < labels.size() && all_runs; ++i) {
+      const auto& ls = labels[i];
+      if (ls.empty()) {
+        starts[i] = 0;
+        continue;
+      }
+      const auto found = base_index.find(ls.front());
+      if (found == base_index.end()) {
+        all_runs = false;
+        break;
+      }
+      const auto p = static_cast<std::size_t>(found->second);
+      all_runs = p + ls.size() <= base_labels.size() &&
+                 std::equal(ls.begin(), ls.end(), base_labels.begin() + static_cast<std::ptrdiff_t>(p));
+      starts[i] = static_cast<std::int64_t>(p);
+    }
+    if (all_runs && align == Align::Outer) {
+      // Simulate the outer union on intervals of the base: anchor first, then
+      // each stream's unseen labels in order. It equals the base when the
+      // pieces come out ascending and contiguous from 0.
+      std::int64_t covered_end = 0;  // the pieces so far are exactly [0, covered_end)
+      const auto take = [&](std::size_t i) {
+        const auto s = starts[i];
+        const auto e = s + static_cast<std::int64_t>(labels[i].size());
+        if (s > covered_end) return false;  // an unseen gap would come before earlier labels
+        covered_end = std::max(covered_end, e);
+        return true;
+      };
+      all_runs = take(anchor);
+      for (std::size_t i = 0; i < labels.size() && all_runs; ++i) all_runs = take(i);
+      all_runs = all_runs && covered_end == static_cast<std::int64_t>(base_labels.size());
+    }
+    if (all_runs && (align == Align::Outer || base == anchor)) {
+      plan.target_len = static_cast<std::int64_t>(base_labels.size());
+      for (std::size_t i = 0; i < labels.size(); ++i) {
+        const auto count = static_cast<std::int64_t>(labels[i].size());
+        if (align == Align::Strict)
+          PLUSS_CHECK(starts[i] == 0 && count == plan.target_len,
+                      "Catalog::tabelize(strict, label): label order mismatch");
+        plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::positional(
+            starts[i] == 0 && count == plan.target_len
+                ? pluss::mic::ObservationDomain::dense(count)
+                : pluss::mic::ObservationDomain::range(starts[i], count),
+            plan.target_len));
+      }
+      plan.label_axis = *streams[base].label();
+      return;
+    }
+  }
+
+  std::vector<std::unordered_map<K, std::int64_t>> label_to_idx;
+  label_to_idx.reserve(labels.size());
+  for (const auto& ls : labels) label_to_idx.push_back(unique_index(ls));
+
+  std::vector<K> target_labels;
+  const auto& anchor_labels = labels[anchor];
+  switch (align) {
+    case Align::Strict:
+      for (const auto& label_set : labels)
+        PLUSS_CHECK(label_set == anchor_labels, "Catalog::tabelize(strict, label): label order mismatch");
+      target_labels = anchor_labels;
+      break;
+    case Align::Inner:
+      for (const auto& lbl : anchor_labels) {
+        bool in_all = true;
+        for (const auto& lut : label_to_idx) in_all = in_all && (lut.find(lbl) != lut.end());
+        if (in_all) target_labels.push_back(lbl);
+      }
+      break;
+    case Align::Left:
+    case Align::Right:
+      target_labels = anchor_labels;
+      break;
+    case Align::Outer: {
+      std::unordered_set<K> seen;
+      seen.reserve(anchor_labels.size() * 2);
+      target_labels.reserve(anchor_labels.size() * 2);
+      for (const auto& lbl : anchor_labels) {
+        seen.insert(lbl);
+        target_labels.push_back(lbl);
+      }
+      for (const auto& label_set : labels)
+        for (const auto& lbl : label_set)
+          if (seen.insert(lbl).second) target_labels.push_back(lbl);
+      break;
+    }
+  }
+
+  plan.target_len = static_cast<std::int64_t>(target_labels.size());
+  for (std::size_t stream_i = 0; stream_i < labels.size(); ++stream_i) {
+    if (labels[stream_i] == target_labels) {
+      plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::positional(
+          pluss::mic::ObservationDomain::dense(plan.target_len), plan.target_len));
+      continue;
+    }
+    const auto& lut = label_to_idx[stream_i];
+    std::vector<std::int64_t> map(static_cast<std::size_t>(plan.target_len), -1);
+    for (std::int64_t i = 0; i < plan.target_len; ++i) {
+      const auto it = lut.find(target_labels[static_cast<std::size_t>(i)]);
+      if (it != lut.end()) map[static_cast<std::size_t>(i)] = it->second;
+    }
+    plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::gather(std::move(map)));
+  }
+
+  const auto& anchor_index = label_to_idx[anchor];
+  std::vector<std::int64_t> anchor_label_indices;
+  anchor_label_indices.reserve(target_labels.size());
+  bool all_labels_in_anchor = true;
+  for (const auto& label : target_labels) {
+    const auto it = anchor_index.find(label);
+    if (it == anchor_index.end()) {
+      all_labels_in_anchor = false;
+      break;
+    }
+    anchor_label_indices.push_back(it->second);
+  }
+  plan.label_axis = all_labels_in_anchor ? streams[anchor].label()->take(anchor_label_indices)
+                                         : make_axis(target_labels);
+}
+
 AlignmentPlan build_alignment_plan(const std::vector<std::string>& keys,
                                    const std::vector<Stream>& streams,
                                    const TabelizePolicy& policy) {
@@ -398,91 +589,58 @@ AlignmentPlan build_alignment_plan(const std::vector<std::string>& keys,
     return plan;
   }
 
-  std::vector<std::vector<std::string>> labels;
-  labels.reserve(streams.size());
-  std::vector<std::unordered_map<std::string, std::int64_t>> label_to_idx;
-  label_to_idx.reserve(streams.size());
-  for (const auto& s : streams) {
-    labels.push_back(labels_from_stream(s));
-    label_to_idx.push_back(make_unique_label_to_idx(labels.back()));
-  }
-
-  const auto& anchor_labels = labels[static_cast<std::size_t>(anchor_idx)];
-  switch (policy.align) {
-    case Align::Strict: {
-      for (const auto& label_set : labels) {
-        PLUSS_CHECK(label_set == anchor_labels,
-                    "Catalog::tabelize(strict, label): label order mismatch");
-      }
-      target_labels = anchor_labels;
-      break;
-    }
-    case Align::Inner: {
-      for (const auto& lbl : anchor_labels) {
-        bool in_all = true;
-        for (const auto& lut : label_to_idx) {
-          in_all = in_all && (lut.find(lbl) != lut.end());
-        }
-        if (in_all) target_labels.push_back(lbl);
-      }
-      break;
-    }
-    case Align::Left:
-    case Align::Right: {
-      target_labels = anchor_labels;
-      break;
-    }
-    case Align::Outer: {
-      std::unordered_set<std::string> seen;
-      target_labels.reserve(anchor_labels.size() * 2);
-      for (const auto& lbl : anchor_labels) {
-        seen.insert(lbl);
-        target_labels.push_back(lbl);
-      }
-      for (const auto& label_set : labels) {
-        for (const auto& lbl : label_set) {
-          if (seen.insert(lbl).second) target_labels.push_back(lbl);
-        }
-      }
-      break;
+  // Fast path: every stream carries the anchor's labels (the same payload, or
+  // equal values by one vectorized comparison). Every alignment mode then
+  // keeps the anchor's rows in order, so the plan is the identity: no label is
+  // turned into a string and nothing is gathered. Duplicate labels are fine
+  // here (row i is row i in every key), as they are on a DataFrame; only the
+  // general path, which matches labels across keys, needs them unique.
+  {
+    const auto& anchor_label = *streams[static_cast<std::size_t>(anchor_idx)].label();
+    const auto same_labels = [&](const pluss::table::Shelf& other) {
+      if (pluss::table::detail::same_payload(other, anchor_label)) return true;
+      if (other.size() != anchor_label.size() || other.kind() != anchor_label.kind()) return false;
+      if (pluss::table::detail::has_mask(other) || pluss::table::detail::has_mask(anchor_label)) return false;
+      return other.eq(anchor_label).all().to_int() != 0;
+    };
+    const bool shared = std::all_of(streams.begin(), streams.end(),
+                                    [&](const Stream& s) { return same_labels(*s.label()); });
+    if (shared) {
+      plan.target_len = anchor_label.size();
+      for (std::size_t i = 0; i < streams.size(); ++i)
+        plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::positional(
+            pluss::mic::ObservationDomain::dense(plan.target_len), plan.target_len));
+      plan.label_axis = anchor_label;
+      return plan;
     }
   }
 
-  plan.target_len = static_cast<std::int64_t>(target_labels.size());
-  for (std::size_t stream_i = 0; stream_i < label_to_idx.size(); ++stream_i) {
-    if (labels[stream_i] == target_labels) {
-      plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::positional(
-          pluss::mic::ObservationDomain::dense(plan.target_len), plan.target_len));
-      continue;
-    }
-    const auto& lut = label_to_idx[stream_i];
-    std::vector<std::int64_t> map(static_cast<std::size_t>(plan.target_len), -1);
-    for (std::int64_t i = 0; i < plan.target_len; ++i) {
-      const auto it = lut.find(target_labels[static_cast<std::size_t>(i)]);
-      if (it != lut.end()) map[static_cast<std::size_t>(i)] = it->second;
-    }
-    plan.source_index_by_stream.push_back(pluss::mic::AlignmentMap::gather(std::move(map)));
-  }
-
-  const auto anchor = static_cast<std::size_t>(anchor_idx);
-  const auto anchor_label_to_idx = make_unique_label_to_idx(labels_from_stream(streams[anchor]));
-  std::vector<std::int64_t> anchor_label_indices;
-  anchor_label_indices.reserve(target_labels.size());
-  bool all_labels_in_anchor = true;
-  for (const auto& label : target_labels) {
-    const auto it = anchor_label_to_idx.find(label);
-    if (it == anchor_label_to_idx.end()) {
-      all_labels_in_anchor = false;
-      break;
-    }
-    anchor_label_indices.push_back(it->second);
-  }
-
-  if (all_labels_in_anchor) {
-    plan.label_axis = streams[anchor].label()->take(anchor_label_indices);
+  // Integer labels (the default case labels) are matched as integers, other
+  // labels as text; the plan is the same either way.
+  const bool integer_labels = std::all_of(streams.begin(), streams.end(), [](const Stream& s) {
+    const auto& l = *s.label();
+    return l.kind() == pluss::table::ShelfKind::Series && !pluss::table::detail::has_mask(l) &&
+           l.as_series().scalar_type() == pluss::codem::ScalarType::Int64;
+  });
+  if (integer_labels) {
+    std::vector<std::vector<std::int64_t>> labels;
+    labels.reserve(streams.size());
+    for (const auto& s : streams)
+      labels.push_back(s.label()->as_series().to(pluss::codem::Platform::CPU).contiguous().host<std::int64_t>());
+    finish_label_plan(labels, streams, static_cast<std::size_t>(anchor_idx), policy.align, plan,
+                      [](const std::vector<std::int64_t>& target) {
+                        return pluss::table::Shelf(pluss::make_series(
+                            target, {static_cast<std::int64_t>(target.size())}));
+                      });
   } else {
-    plan.label_axis = pluss::table::Shelf(
-        pluss::make_note(target_labels, {plan.target_len}));
+    std::vector<std::vector<std::string>> labels;
+    labels.reserve(streams.size());
+    for (const auto& s : streams) labels.push_back(labels_from_stream(s));
+    finish_label_plan(labels, streams, static_cast<std::size_t>(anchor_idx), policy.align, plan,
+                      [](const std::vector<std::string>& target) {
+                        return pluss::table::Shelf(pluss::make_note(
+                            target, {static_cast<std::int64_t>(target.size())}));
+                      });
   }
   return plan;
 }
@@ -579,6 +737,7 @@ public:
   std::vector<std::string> keys_{};
   std::vector<Stream> streams_{};
   std::unordered_map<std::string, std::int64_t> key_to_pos_{};
+  std::string title_{};
 };
 } // namespace detail
 
@@ -591,5 +750,9 @@ public:
 #include "kindle/ops/catalog/CatalogAccessors.inc"
 #include "kindle/ops/catalog/CatalogTextAndMutation.inc"
 #include "kindle/ops/catalog/CatalogTabelizeAndInternals.inc"
+#include "kindle/ops/catalog/CatalogBinary.inc"
+#include "kindle/ops/catalog/CatalogRows.inc"
+#include "kindle/ops/catalog/CatalogLabels.inc"
+#include "kindle/ops/catalog/CatalogReshape.inc"
 
 } // namespace pluss::kindle

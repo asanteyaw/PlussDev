@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <iosfwd>
@@ -89,6 +91,7 @@ public:
   Atlas invalid() const;
   Atlas dropnull() const;
   Atlas fillnull(double value) const;
+  Atlas fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Atlas fillnull(std::string_view value) const;
   Atlas fillnull(const char* value) const { return fillnull(std::string_view{value != nullptr ? value : ""}); }
   Atlas fillnull(const pluss::Timeline& value) const;
@@ -104,11 +107,11 @@ public:
   Atlas dropinf() const;
   Atlas dropposinf() const;
   Atlas dropneginf() const;
-  Atlas fillnan(double value) const;
-  Atlas fillinvalid(double value) const;
-  Atlas fillinf(double value) const;
-  Atlas fillposinf(double value) const;
-  Atlas fillneginf(double value) const;
+  Atlas fillnan(const pluss::mic::FillValue& value) const;
+  Atlas fillinvalid(const pluss::mic::FillValue& value) const;
+  Atlas fillinf(const pluss::mic::FillValue& value) const;
+  Atlas fillposinf(const pluss::mic::FillValue& value) const;
+  Atlas fillneginf(const pluss::mic::FillValue& value) const;
   Atlas map(
       const std::function<ShelfValue(const ShelfValue&)>& fn) const;
   Atlas flow(const std::function<Atlas(const Atlas&)>& fn) const;

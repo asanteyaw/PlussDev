@@ -635,23 +635,28 @@ Atlas Atlas::dropneginf() const {
   return atlas_drop_rows_(*this, [](const DataFrame& frame) { return frame.isneginf(); });
 }
 
-Atlas Atlas::fillnan(double value) const {
+Atlas Atlas::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Atlas::fillnan");
   return map_frames([value](const DataFrame& frame) { return frame.fillnan(value); });
 }
 
-Atlas Atlas::fillinvalid(double value) const {
+Atlas Atlas::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Atlas::fillinvalid");
   return map_frames([value](const DataFrame& frame) { return frame.fillinvalid(value); });
 }
 
-Atlas Atlas::fillinf(double value) const {
+Atlas Atlas::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Atlas::fillinf");
   return map_frames([value](const DataFrame& frame) { return frame.fillinf(value); });
 }
 
-Atlas Atlas::fillposinf(double value) const {
+Atlas Atlas::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Atlas::fillposinf");
   return map_frames([value](const DataFrame& frame) { return frame.fillposinf(value); });
 }
 
-Atlas Atlas::fillneginf(double value) const {
+Atlas Atlas::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Atlas::fillneginf");
   return map_frames([value](const DataFrame& frame) { return frame.fillneginf(value); });
 }
 

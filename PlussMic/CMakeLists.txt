@@ -22,6 +22,7 @@ target_include_directories(PlussMic PUBLIC
 target_sources(PlussMic PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/converters.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/common/ObservationDomain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/common/FillValue.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/common/AlignmentPolicy.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/common/Policy.cpp
 )

@@ -780,15 +780,20 @@ Shelf Shelf::dropinvalid() const {
   return keep.size() == bad.size() ? *this : take(keep);
 }
 
-Shelf Shelf::fillinvalid(double value) const { return fillnull(value).fillnan(value).fillinf(value); }
+Shelf Shelf::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Shelf::fillinvalid"); return fillnull(value).fillnan(value).fillinf(value); }
 
 Shelf Shelf::dropinf() const { return shelf_drop_nonfinite(*this, nonfinite::Kind::Inf); }
 Shelf Shelf::dropposinf() const { return shelf_drop_nonfinite(*this, nonfinite::Kind::PosInf); }
 Shelf Shelf::dropneginf() const { return shelf_drop_nonfinite(*this, nonfinite::Kind::NegInf); }
-Shelf Shelf::fillnan(double value) const { return shelf_fill_nonfinite(*this, nonfinite::Kind::Nan, value); }
-Shelf Shelf::fillinf(double value) const { return shelf_fill_nonfinite(*this, nonfinite::Kind::Inf, value); }
-Shelf Shelf::fillposinf(double value) const { return shelf_fill_nonfinite(*this, nonfinite::Kind::PosInf, value); }
-Shelf Shelf::fillneginf(double value) const { return shelf_fill_nonfinite(*this, nonfinite::Kind::NegInf, value); }
+Shelf Shelf::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Shelf::fillnan"); return shelf_fill_nonfinite(*this, nonfinite::Kind::Nan, value); }
+Shelf Shelf::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Shelf::fillinf"); return shelf_fill_nonfinite(*this, nonfinite::Kind::Inf, value); }
+Shelf Shelf::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Shelf::fillposinf"); return shelf_fill_nonfinite(*this, nonfinite::Kind::PosInf, value); }
+Shelf Shelf::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Shelf::fillneginf"); return shelf_fill_nonfinite(*this, nonfinite::Kind::NegInf, value); }
 
 Shelf Shelf::isfinite() const {
   PLUSS_CHECK(kind() == ShelfKind::Series, "Shelf::isfinite is only valid for Series payload");
@@ -1447,6 +1452,17 @@ Shelf Shelf::shift(std::int64_t periods) const {
 
 Shelf Shelf::slice(std::int64_t start, std::int64_t stop) const {
   const auto [s, e] = normalize_slice(start, stop, size());
+  // A contiguous range of a numeric payload is a block copy, not a gather.
+  const auto& src = impl_ref_();
+  if (const auto* series = std::get_if<pluss::Series>(&src.payload_); series != nullptr && series->dim() == 1) {
+    auto payload = series->slice(0, s, e).contiguous();
+    std::optional<pluss::Series> mask = std::nullopt;
+    if (src.validity_mask_.has_value()) mask = src.validity_mask_->slice(0, s, e).contiguous();
+    std::optional<Shelf> labels = std::nullopt;
+    if (src.display_labels_.has_value()) labels = src.display_labels_->slice(s, e).label().reset();
+    return Shelf(build_impl(Payload(std::move(payload)), std::move(mask), std::move(labels), src.display_name_,
+                            src.label_kind_));
+  }
   std::vector<std::int64_t> indices;
   indices.reserve(static_cast<std::size_t>(e - s));
   for (std::int64_t i = s; i < e; ++i) {

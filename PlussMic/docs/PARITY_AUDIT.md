@@ -279,7 +279,7 @@ the earlier draft, kept for history:
 decision is whether to give all three exactly the same surface as
 `ShelfValue` (`kind() as_series() as_note() as_timeline() as_duration() host()
 to_dbl() to_int() to_str()`, implicit payload conversions, `defined()`),
-with scribble-only drift: a cell may be NULL (`is_null()`, a null constant).
+with scribble-only drift: a cell may be NULL (`isnull(policy)`, a null constant).
 `Slot::Value` is still a variant compatibility alias; changing `at(i)` and
 `values()` to return `SlotValue` is a separate public API migration.
 
@@ -328,10 +328,10 @@ handle path when no gathering is needed. The remaining arithmetic, comparison,
 axis-wide cumulative, and shape operations above are still open; this is not
 a claim of full Catalog parity.
 
-Catalog also has nature-specific `is_null()`, `is_absent()`, `is_valid()`, and
-`fill_absent(double)`. The predicates produce dense Bool keys over the outer
+Catalog also has nature-specific `isnull(policy)`, `isabsent()`, `notnull(policy)`, and
+`fillabsent(double)`. The predicates produce dense Bool keys over the outer
 entry domain, matched by label when all keys are labeled and by position
-otherwise. `fill_absent` extends numeric keys to that domain,
+otherwise. `fillabsent` extends numeric keys to that domain,
 filling only positions without a source cell; an existing null stays null.
 This differs from `fillnull`, which acts on existing null cells only. Registry
 needs the same three-state contract after Catalog's implementation is settled.

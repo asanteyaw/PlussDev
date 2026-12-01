@@ -931,23 +931,28 @@ Locus Locus::fillnull(const pluss::Duration& value) const {
   return apply_all([&value](const pluss::kindle::Catalog& c) { return c.fillnull(value); });
 }
 
-Locus Locus::fillnan(double value) const {
+Locus Locus::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Locus::fillnan");
   return apply_all([&value](const pluss::kindle::Catalog& c) { return c.fillnan(value); });
 }
 
-Locus Locus::fillinvalid(double value) const {
+Locus Locus::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Locus::fillinvalid");
   return apply_all([&value](const pluss::kindle::Catalog& c) { return c.fillinvalid(value); });
 }
 
-Locus Locus::fillinf(double value) const {
+Locus Locus::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Locus::fillinf");
   return apply_all([&value](const pluss::kindle::Catalog& c) { return c.fillinf(value); });
 }
 
-Locus Locus::fillposinf(double value) const {
+Locus Locus::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Locus::fillposinf");
   return apply_all([&value](const pluss::kindle::Catalog& c) { return c.fillposinf(value); });
 }
 
-Locus Locus::fillneginf(double value) const {
+Locus Locus::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Locus::fillneginf");
   return apply_all([&value](const pluss::kindle::Catalog& c) { return c.fillneginf(value); });
 }
 

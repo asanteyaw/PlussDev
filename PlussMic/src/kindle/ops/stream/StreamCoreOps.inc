@@ -836,3 +836,65 @@ std::uint64_t Stream::stamp() const {
   }
   return h;
 }
+
+// Value replacement delegates to Shelf and keeps the stream's labels.
+Stream Stream::replace(double from, double to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(double from, pluss::null_t to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(pluss::null_t from, double to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Series& from, const pluss::Series& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Series& from, pluss::null_t to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(pluss::null_t from, const pluss::Series& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Note& from, const pluss::Note& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Note& from, pluss::null_t to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(pluss::null_t from, const pluss::Note& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Timeline& from, const pluss::Timeline& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Timeline& from, pluss::null_t to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(pluss::null_t from, const pluss::Timeline& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Duration& from, const pluss::Duration& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(const pluss::Duration& from, pluss::null_t to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}
+Stream Stream::replace(pluss::null_t from, const pluss::Duration& to) const {
+  PLUSS_CHECK(defined(), "Stream: undefined handle");
+  return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.replace(from, to); });
+}

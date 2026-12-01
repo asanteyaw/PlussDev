@@ -155,7 +155,7 @@ int main() {
   missing_demo.dropnull().head(8);
 
   std::cout << "\ntranspose\n";
-  df.features({"age", "job", "balance"}).transpose(true);
+  df.features({"age", "balance"}).transpose(true);
 
   return 0;
 }

@@ -49,7 +49,7 @@ path = "finance/pricing/finance_06_the_pricing_field"
 page = "manual/finance/pricing/finance_06_the_pricing_field.md"
 title = "The Pricing Field"
 maxdepth = 2
-children = ["finance_06_the_pricing_field/building_a_field", "finance_06_the_pricing_field/engines_and_greeks", "finance_06_the_pricing_field/models_and_parameters", "finance_06_the_pricing_field/losses_and_objectives", "finance_06_the_pricing_field/calibration", "finance_06_the_pricing_field/simulated_paths", "finance_06_the_pricing_field/early_exercise"]
+children = ["finance_06_the_pricing_field/building_a_field", "finance_06_the_pricing_field/engines_and_greeks", "finance_06_the_pricing_field/models_and_parameters", "finance_06_the_pricing_field/losses_and_objectives", "finance_06_the_pricing_field/calibration", "finance_06_the_pricing_field/simulated_paths", "finance_06_the_pricing_field/early_exercise", "finance_06_the_pricing_field/custom_models"]
 
 [[family]]
 path = "finance/pricing/finance_07_interest_rates"
@@ -84,7 +84,7 @@ path = "finance/pricing/finance_11_several_assets"
 page = "manual/finance/pricing/finance_11_several_assets.md"
 title = "Several assets"
 maxdepth = 2
-children = ["finance_11_several_assets/pricing_a_book", "finance_11_several_assets/building_a_chord", "finance_11_several_assets/batching", "finance_11_several_assets/correlated_assets"]
+children = ["finance_11_several_assets/pricing_a_book", "finance_11_several_assets/building_a_chord", "finance_11_several_assets/batching", "finance_11_several_assets/correlated_assets", "finance_11_several_assets/custom_models"]
 
 [[family]]
 path = "finance/pricing"
@@ -276,6 +276,13 @@ page = "manual/finance/pricing/finance_06_the_pricing_field/early_exercise.md"
 summary = "Early exercise: American and Bermudan options"
 
 [[symbol]]
+qualname = "finance::finance_06_the_pricing_field::Your own model: custom Monte Carlo"
+kind = "page"
+family = "finance/pricing/finance_06_the_pricing_field"
+page = "manual/finance/pricing/finance_06_the_pricing_field/custom_models.md"
+summary = "Your own model: custom Monte Carlo"
+
+[[symbol]]
 qualname = "finance::finance_07_interest_rates::Short-rate models"
 kind = "page"
 family = "finance/pricing/finance_07_interest_rates"
@@ -386,3 +393,10 @@ kind = "page"
 family = "finance/pricing/finance_11_several_assets"
 page = "manual/finance/pricing/finance_11_several_assets/correlated_assets.md"
 summary = "Correlated assets"
+[[symbol]]
+qualname = "finance::finance_11_several_assets::Custom models in a Chord"
+kind = "page"
+family = "finance/pricing/finance_11_several_assets"
+page = "manual/finance/pricing/finance_11_several_assets/custom_models.md"
+summary = "Custom models in a Chord"
+

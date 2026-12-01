@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <concepts>
 #include <cstdint>
 #include <functional>
@@ -202,12 +204,13 @@ public:
   Slot dropposinf() const;
   Slot dropneginf() const;
   Slot dropinvalid() const;
-  Slot fillinvalid(double value) const;
-  Slot fillnan(double value) const;
-  Slot fillinf(double value) const;
-  Slot fillposinf(double value) const;
-  Slot fillneginf(double value) const;
+  Slot fillinvalid(const pluss::mic::FillValue& value) const;
+  Slot fillnan(const pluss::mic::FillValue& value) const;
+  Slot fillinf(const pluss::mic::FillValue& value) const;
+  Slot fillposinf(const pluss::mic::FillValue& value) const;
+  Slot fillneginf(const pluss::mic::FillValue& value) const;
   Slot fillnull(double value) const;
+  Slot fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Slot fillnull(std::string_view value) const;
   Slot fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});
@@ -215,6 +218,7 @@ public:
   Slot fillnull(const pluss::Timeline& value) const;
   Slot fillnull(const pluss::Duration& value) const;
   Slot& fillnull_(double value);
+  Slot& fillnull_(const pluss::mic::FillValue& value) { return value.dispatch([&](const auto& v) -> Slot& { return fillnull_(v); }); }
   Slot& fillnull_(std::string_view value);
   Slot& fillnull_(const pluss::Timeline& value);
   Slot& fillnull_(const pluss::Duration& value);

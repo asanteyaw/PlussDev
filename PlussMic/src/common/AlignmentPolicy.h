@@ -19,6 +19,8 @@ public:
   bool implicit() const noexcept { return !gathered_; }
   bool identity_for(std::int64_t source_size) const noexcept;
   ObservationLocation locate(std::int64_t output_row) const noexcept;
+  // The positional domain of an implicit map (nullptr for a gather map).
+  const ObservationDomain* positional_domain() const noexcept { return gathered_ ? nullptr : &domain_; }
 
 private:
   ObservationDomain domain_{};

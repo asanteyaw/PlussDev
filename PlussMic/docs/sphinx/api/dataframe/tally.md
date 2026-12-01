@@ -17,16 +17,15 @@ DataFrameView DataFrame::tally(std::string_view feature, std::int64_t top_n = 0,
 
 Counts how many rows share each distinct combination of values across `features`,
 returning a compact frame with one row per distinct combination plus a `"count"`
-column — sorted by count descending, ties broken alphabetically by the key values
-ascending. This is the `DataFrame`-returning sibling of [`freq()`](freq.md): `freq()`
+column, sorted by count descending. Ties are ordered by the key values themselves,
+ascending: numbers as numbers, text alphabetically, with a missing value first.
+This is the `DataFrame`-returning sibling of [`freq()`](freq.md): `freq()`
 returns a `Shelf` with structured labels, while `tally()` keeps each
 key feature as its own separate output column, which reads more naturally when
 there's more than one key feature to inspect.
 
-Every key column in the result is rendered as text (`Note`), regardless of the
-source feature's original dtype — `tally()` builds its composite key by stringifying
-every value first, the same convention [`freq()`](freq.md) and
-[`duplicated()`](duplicated.md) use.
+Key columns keep their source feature's type: a numeric key stays numeric and a
+text key stays text.
 
 ## Parameters
 
@@ -44,8 +43,8 @@ every row.
 **dropnull** (`bool`, default `true`)
 
 When `true`, a row with a missing value in any key feature is excluded before
-counting. When `false`, a missing key value contributes the literal text `"NULL"`
-to that row's key instead.
+counting. When `false`, a missing value is counted as a value of its own and stays
+missing in the result.
 
 **render** (`bool`, default `false`)
 
@@ -55,9 +54,9 @@ Display toggle for the returned `DataFrameView`, identical to [`head()`](head.md
 ## Returns
 
 `DataFrameView`
-    One row per distinct key combination, one column per key feature (always
-    rendered as text) plus `"count"`, sorted by count descending (ties broken
-    alphabetically by key ascending).
+    One row per distinct key combination, one column per key feature (with the
+    feature's own type) plus `"count"`, sorted by count descending, ties by key
+    ascending.
 
 ## Examples
 
@@ -110,8 +109,8 @@ std::cout << by_pair;
 
 `(Accra, A)` occurs twice (cases `0` and `4`), so it sorts first with `count = 2`.
 The three remaining combinations each occur once, tied at `count = 1`, so they're
-ordered alphabetically by `(city, product)`: `Accra|B`, then `Tema|A`, then `Tema|B`.
-`sales` is untouched by this call — it isn't one of the tallied key features.
+ordered by `(city, product)`: `Accra|B`, then `Tema|A`, then `Tema|B`.
+`sales` is untouched by this call; it isn't one of the tallied key features.
 
 Example 2. Tally a single feature.
 
@@ -132,11 +131,12 @@ std::cout << by_city;
 [2 cs x 2 feat]
 ```
 
-Example 3. Tally over every feature — including a numeric one, compared as text.
+Example 3. Tally over every feature, including a numeric one.
 
 ```cpp
 auto by_row = orders.tally();
 std::cout << by_row;
+std::cout << by_row.dtypes();
 ```
 
 ### Output
@@ -145,31 +145,68 @@ std::cout << by_row;
 ===================================
      | city   product  sales  count
 -----------------------------------
-0    | Accra  A        100    1    
-1    | Accra  A        95     1    
+0    | Accra  A        95     1    
+1    | Accra  A        100    1    
 2    | Accra  B        120    1    
 3    | Tema   A        90     1    
 4    | Tema   B        150    1    
 -----------------------------------
 [5 cs x 4 feat]
+features  dtype
+--------  --------
+city  Note<utf8>
+product  Note<utf8>
+sales  Series<float64>
+count  Series<int64>
 ```
 
 Every combination of `(city, product, sales)` is unique here, so every row's count
-is `1`, and the tie-break sort falls back entirely to alphabetical key order.
-Notice `sales`'s text-comparison ordering within the `Accra`/`A` group: `"100"`
-sorts before `"95"`, because tally's key comparison is lexicographic (character by
-character) on the stringified value, not a numeric comparison — `"1"` is less than
-`"9"` as the very first character, regardless of the numbers' actual magnitude.
+is `1` and the order comes from the keys. Within `Accra`/`A`, `95` comes before
+`100` because `sales` is compared as a number, and it is still a `float64`
+feature in the result.
+
+Example 4. Count missing values with `dropnull = false`.
+
+```cpp
+auto visits = DataFrame({
+    {"city", Shelf(pluss::make_note({"Accra", "", "Accra", "Tema", ""}),
+                   pluss::make_series(std::vector<bool>{true, false, true, true, false}))},
+});
+std::cout << visits.tally("city", 0, false);
+std::cout << visits.tally("city");
+```
+
+### Output
+
+```text
+===================
+     | city   count
+-------------------
+0    | NULL   2    
+1    | Accra  2    
+2    | Tema   1    
+-------------------
+[3 cs x 2 feat]
+===================
+     | city   count
+-------------------
+0    | Accra  2    
+1    | Tema   1    
+-------------------
+[2 cs x 2 feat]
+```
+
+With `dropnull = false`, the two missing cities are counted together as one value;
+it ties with `Accra` at `2` and comes first, because a missing value sorts before
+any value. The cell is missing in the result, not text. With the default
+`dropnull = true`, those two rows are left out.
 
 ## Notes
 
-- Key columns in the result are always `Note` (text), even when the source feature
-  was numeric — sorting and tie-breaking both happen on the stringified value, which
-  can order numbers lexicographically rather than numerically (see Example 3).
 - `top_n` truncation happens **after** sorting by count descending, so it always
   keeps the highest-count rows, never an arbitrary prefix.
-- With `dropnull = false`, a missing key value becomes the literal text `"NULL"`
-  rather than being excluded from the tally.
+- A missing value and a text value that reads `"NULL"` are different values and
+  are counted separately.
 
 ## See Also
 

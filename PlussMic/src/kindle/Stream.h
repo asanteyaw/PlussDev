@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <concepts>
 #include <cstdint>
 #include <functional>
@@ -162,14 +164,15 @@ public:
   Stream dropposinf() const;
   Stream dropneginf() const;
   Stream dropinvalid() const;
-  Stream fillinvalid(double value) const;
-  Stream fillnan(double value) const;
-  Stream fillinf(double value) const;
-  Stream fillposinf(double value) const;
-  Stream fillneginf(double value) const;
+  Stream fillinvalid(const pluss::mic::FillValue& value) const;
+  Stream fillnan(const pluss::mic::FillValue& value) const;
+  Stream fillinf(const pluss::mic::FillValue& value) const;
+  Stream fillposinf(const pluss::mic::FillValue& value) const;
+  Stream fillneginf(const pluss::mic::FillValue& value) const;
 
   // Stream-native transforms (delegates to Shelf where applicable).
   Stream fillnull(double value) const;
+  Stream fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Stream fillnull(std::string_view value) const;
   Stream fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});
@@ -177,6 +180,7 @@ public:
   Stream fillnull(const pluss::Timeline& value) const;
   Stream fillnull(const pluss::Duration& value) const;
   Stream& fillnull_(double value);
+  Stream& fillnull_(const pluss::mic::FillValue& value) { return value.dispatch([&](const auto& v) -> Stream& { return fillnull_(v); }); }
   Stream& fillnull_(std::string_view value);
   Stream& fillnull_(const pluss::Timeline& value);
   Stream& fillnull_(const pluss::Duration& value);
@@ -314,6 +318,23 @@ public:
   Stream arrange(bool ascending = true, bool nulls_last = true) const;
   Stream sort(bool ascending = true, bool nulls_last = true) const;
   Stream interp(std::int64_t limit = -1) const;
+  // Value replacement, as Shelf::replace: cells equal to `from` become `to`
+  // (null on either side replaces or produces a null cell). Labels are kept.
+  Stream replace(double from, double to) const;
+  Stream replace(double from, pluss::null_t to) const;
+  Stream replace(pluss::null_t from, double to) const;
+  Stream replace(const pluss::Series& from, const pluss::Series& to) const;
+  Stream replace(const pluss::Series& from, pluss::null_t to) const;
+  Stream replace(pluss::null_t from, const pluss::Series& to) const;
+  Stream replace(const pluss::Note& from, const pluss::Note& to) const;
+  Stream replace(const pluss::Note& from, pluss::null_t to) const;
+  Stream replace(pluss::null_t from, const pluss::Note& to) const;
+  Stream replace(const pluss::Timeline& from, const pluss::Timeline& to) const;
+  Stream replace(const pluss::Timeline& from, pluss::null_t to) const;
+  Stream replace(pluss::null_t from, const pluss::Timeline& to) const;
+  Stream replace(const pluss::Duration& from, const pluss::Duration& to) const;
+  Stream replace(const pluss::Duration& from, pluss::null_t to) const;
+  Stream replace(pluss::null_t from, const pluss::Duration& to) const;
   // Rebuild the stream through one source record per output row. Record r of
   // `source` is stream position r + shift (shift lets a tail-aligned catalog
   // address its streams); the three ways a row can have no value are kept apart:

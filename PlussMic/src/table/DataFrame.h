@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -80,6 +82,7 @@ decltype(auto) with_stack_name_views(const LeftRange& left, const RightRange& ri
 
 namespace detail {
 class DataFrameImpl;
+struct DataFrameAccess;
 struct GroupStateCache;
 
 struct CaseSelector {
@@ -1454,8 +1457,8 @@ public:
   DataFrame isnan(pluss::msharp::RangeView::Of<std::string_view> features = {}) const;
   DataFrame notnan(pluss::msharp::RangeView::Of<std::string_view> features = {}) const;
   DataFrame dropnan(pluss::msharp::RangeView::Of<std::string_view> features = {}, bool all = false) const;
-  DataFrame fillnan(double value) const;
-  DataFrame fillnan(double value, pluss::msharp::RangeView::Of<std::string_view> features) const;
+  DataFrame fillnan(const pluss::mic::FillValue& value) const;
+  DataFrame fillnan(const pluss::mic::FillValue& value, pluss::msharp::RangeView::Of<std::string_view> features) const;
   DataFrame isinf(pluss::msharp::RangeView::Of<std::string_view> features = {}) const;
   DataFrame isposinf(pluss::msharp::RangeView::Of<std::string_view> features = {}) const;
   DataFrame isneginf(pluss::msharp::RangeView::Of<std::string_view> features = {}) const;
@@ -1463,17 +1466,17 @@ public:
   DataFrame dropinf(pluss::msharp::RangeView::Of<std::string_view> features = {}, bool all = false) const;
   DataFrame dropposinf(pluss::msharp::RangeView::Of<std::string_view> features = {}, bool all = false) const;
   DataFrame dropneginf(pluss::msharp::RangeView::Of<std::string_view> features = {}, bool all = false) const;
-  DataFrame fillinf(double value) const;
-  DataFrame fillposinf(double value) const;
-  DataFrame fillneginf(double value) const;
-  DataFrame fillinf(double value, pluss::msharp::RangeView::Of<std::string_view> features) const;
-  DataFrame fillposinf(double value, pluss::msharp::RangeView::Of<std::string_view> features) const;
-  DataFrame fillneginf(double value, pluss::msharp::RangeView::Of<std::string_view> features) const;
+  DataFrame fillinf(const pluss::mic::FillValue& value) const;
+  DataFrame fillposinf(const pluss::mic::FillValue& value) const;
+  DataFrame fillneginf(const pluss::mic::FillValue& value) const;
+  DataFrame fillinf(const pluss::mic::FillValue& value, pluss::msharp::RangeView::Of<std::string_view> features) const;
+  DataFrame fillposinf(const pluss::mic::FillValue& value, pluss::msharp::RangeView::Of<std::string_view> features) const;
+  DataFrame fillneginf(const pluss::mic::FillValue& value, pluss::msharp::RangeView::Of<std::string_view> features) const;
   // The catch-all: drop / fill every cell invalid() flags (NULL, NaN and +-inf together). dropinvalid drops a row when ANY selected
   // feature is invalid (all = true: only when ALL selected features are).
   DataFrame dropinvalid(pluss::msharp::RangeView::Of<std::string_view> features = {}, bool all = false) const;
-  DataFrame fillinvalid(double value) const;
-  DataFrame fillinvalid(double value, pluss::msharp::RangeView::Of<std::string_view> features) const;
+  DataFrame fillinvalid(const pluss::mic::FillValue& value) const;
+  DataFrame fillinvalid(const pluss::mic::FillValue& value, pluss::msharp::RangeView::Of<std::string_view> features) const;
   // One row per feature, counting how many cells are NULL (no value), NaN, +inf, -inf, and ordinary finite values, plus the total.
   // The first four never overlap, so null + nan + posinf + neginf + finite == total for every feature.
   DataFrame count_kinds() const;
@@ -1504,7 +1507,7 @@ public:
     return dropnan(detail::stack_name_view(owned), all);
   }
   template <detail::StringViewNameRange NameRange>
-  DataFrame fillnan(double value, const NameRange& features) const {
+  DataFrame fillnan(const pluss::mic::FillValue& value, const NameRange& features) const {
     return detail::with_stack_name_view(features, [&](auto names) { return fillnan(value, names); });
   }
   template <detail::StringViewNameRange NameRange>
@@ -1539,15 +1542,15 @@ public:
     return dropneginf(detail::stack_name_view(owned), all);
   }
   template <detail::StringViewNameRange NameRange>
-  DataFrame fillinf(double value, const NameRange& features) const {
+  DataFrame fillinf(const pluss::mic::FillValue& value, const NameRange& features) const {
     return detail::with_stack_name_view(features, [&](auto names) { return fillinf(value, names); });
   }
   template <detail::StringViewNameRange NameRange>
-  DataFrame fillposinf(double value, const NameRange& features) const {
+  DataFrame fillposinf(const pluss::mic::FillValue& value, const NameRange& features) const {
     return detail::with_stack_name_view(features, [&](auto names) { return fillposinf(value, names); });
   }
   template <detail::StringViewNameRange NameRange>
-  DataFrame fillneginf(double value, const NameRange& features) const {
+  DataFrame fillneginf(const pluss::mic::FillValue& value, const NameRange& features) const {
     return detail::with_stack_name_view(features, [&](auto names) { return fillneginf(value, names); });
   }
   DataFrame astype(
@@ -1555,7 +1558,9 @@ public:
   DataFrame astype(
       pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> feature_dtypes) const;
   DataFrame fillnull(double value) const;
+  DataFrame fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   DataFrame fillnull(double value, pluss::msharp::RangeView::Of<std::string_view> features) const;
+  DataFrame fillnull(const pluss::mic::FillValue& value, pluss::msharp::RangeView::Of<std::string_view> features) const { return value.dispatch([&](const auto& v) { return fillnull(v, features); }); }
   template <detail::StringViewNameRange NameRange>
   DataFrame fillnull(double value, const NameRange& features) const {
     return detail::with_stack_name_view(features, [&](auto names) { return fillnull(value, names); });
@@ -1734,6 +1739,7 @@ public:
     return detail::with_stack_name_view(features, [&](auto names) { return replace(from, to, names); });
   }
   DataFrame& fillnull_(double value);
+  DataFrame& fillnull_(const pluss::mic::FillValue& value) { return value.dispatch([&](const auto& v) -> DataFrame& { return fillnull_(v); }); }
   DataFrame& fillnull_(std::string_view value);
   DataFrame& fillnull_(const char* value) {
     return fillnull_(std::string_view{value != nullptr ? value : ""});
@@ -1934,6 +1940,7 @@ private:
   friend class DataFrameFeatureAxisAccessor;
   friend class DataFrameLabelAccessor;
   friend class DataFrameSortBuilder;
+  friend struct detail::DataFrameAccess;
   explicit DataFrame(pluss::msharp::intrusive_ptr<detail::DataFrameImpl> impl);
   detail::DataFrameImpl& mut_impl_();
   const detail::DataFrameImpl& impl_ref_() const;
@@ -2261,6 +2268,7 @@ public:
   }
   Shelf has(const Shelf& values) const;
   Shelf fillnull(double value) const;
+  Shelf fillnull(const pluss::mic::FillValue& value) const { return fillnull(value.number("DataFrameLabelAccessor::fillnull")); }
   Shelf fillnull(std::string_view value) const;
   Shelf fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});

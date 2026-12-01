@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <iosfwd>
@@ -404,11 +406,11 @@ public:
   Shelf dropneginf() const;
   // The catch-all: drop / fill every cell invalid() flags (NULL, NaN and +-inf together).
   Shelf dropinvalid() const;
-  Shelf fillinvalid(double value) const;
-  Shelf fillnan(double value) const;
-  Shelf fillinf(double value) const;
-  Shelf fillposinf(double value) const;
-  Shelf fillneginf(double value) const;
+  Shelf fillinvalid(const pluss::mic::FillValue& value) const;
+  Shelf fillnan(const pluss::mic::FillValue& value) const;
+  Shelf fillinf(const pluss::mic::FillValue& value) const;
+  Shelf fillposinf(const pluss::mic::FillValue& value) const;
+  Shelf fillneginf(const pluss::mic::FillValue& value) const;
   Shelf isfinite() const;
   // How many cells are of each kind. NULL has no value; NaN, +inf and -inf are values; nnull + nnan + nposinf + nneginf never
   // double count a cell, and a column that cannot hold NaN or infinity reports 0 for them.
@@ -420,6 +422,7 @@ public:
 
   // Functional-by-default transforms.
   Shelf fillnull(double value) const;
+  Shelf fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Shelf fillnull(std::string_view value) const;
   Shelf fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});
@@ -434,6 +437,7 @@ public:
 
   // Explicit mutating transforms (copy-on-write when shared).
   Shelf& fillnull_(double value);
+  Shelf& fillnull_(const pluss::mic::FillValue& value) { return value.dispatch([&](const auto& v) -> Shelf& { return fillnull_(v); }); }
   Shelf& fillnull_(std::string_view value);
   Shelf& fillnull_(const char* value) {
     return fillnull_(std::string_view{value != nullptr ? value : ""});
@@ -1210,6 +1214,7 @@ public:
   }
   Shelf slice(std::string_view start, std::string_view stop) const;
   Shelf fillnull(double value) const;
+  Shelf fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Shelf fillnull(std::string_view value) const;
   Shelf fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});

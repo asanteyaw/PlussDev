@@ -22,6 +22,7 @@ Every program is complete and its output is the output of that program.
 | `pricer::Analytic`, `Fft`, `COS`, `MonteCarlo`, `Lattice` | the engines, usable without a `Field` |
 | `instrument::american`, `instrument::bermudan` | instruments with early exercise (page 7) |
 | `instrument::make`, `market::make`, `model::make` | build the members from plain numbers |
+| `field.custom`: `CustomModel`, `SimRequest` | price a model you simulate yourself (page 8) |
 
 ## Programs
 
@@ -32,6 +33,7 @@ Every program is complete and its output is the output of that program.
 - [Calibration](finance_06_the_pricing_field/calibration.md)
 - [Simulated paths](finance_06_the_pricing_field/simulated_paths.md)
 - [Early exercise: American and Bermudan options](finance_06_the_pricing_field/early_exercise.md)
+- [Your own model: custom Monte Carlo](finance_06_the_pricing_field/custom_models.md)
 
 ## Checklist
 
@@ -56,5 +58,6 @@ finance_06_the_pricing_field/losses_and_objectives
 finance_06_the_pricing_field/calibration
 finance_06_the_pricing_field/simulated_paths
 finance_06_the_pricing_field/early_exercise
+finance_06_the_pricing_field/custom_models
 ```
 <!-- apiref:toctree:end -->

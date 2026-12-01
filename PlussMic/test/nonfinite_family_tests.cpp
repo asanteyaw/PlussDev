@@ -127,7 +127,7 @@ void test_invalid_sign_and_counts() {
   expect(Atlas({df, df}).dropinvalid().frame(1).ncases() == 1, "Atlas::dropinvalid delegates");
   const Catalog cat(std::vector<std::pair<std::string, Stream>>{{"a", make_stream()}});
   expect(cat.dropinvalid().keys("a").size() == 2, "Catalog::dropinvalid");
-  expect(cat.count_kinds().features("nan").as_series().to(pluss::codem::ScalarType::Int64).host<std::int64_t>()[0] == 1, "Catalog::count_kinds");
+  expect(cat.count_kinds().keys("nan").as_series().to(pluss::codem::ScalarType::Int64).host<std::int64_t>()[0] == 1, "Catalog::count_kinds");
 }
 
 void test_dataframe_and_atlas() {

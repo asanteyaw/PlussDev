@@ -85,7 +85,7 @@ struct SimRequest {
   std::span<const double> times; // borrowed for this call, starts at zero
   std::int64_t paths;
   std::uint64_t seed; // resolved once per pricing call and shared by all bumps
-  pluss::codem::Config config;
+  pluss::codem::Config config; // dtype and platform for the paths: float64 unless the price call chose otherwise
   std::optional<double> vol; // model's designated volatility parameter for this run
 };
 

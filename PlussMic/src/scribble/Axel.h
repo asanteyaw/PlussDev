@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -92,12 +94,13 @@ public:
   Axel dropinf() const;
   Axel dropposinf() const;
   Axel dropneginf() const;
-  Axel fillnan(double value) const;
-  Axel fillinvalid(double value) const;
-  Axel fillinf(double value) const;
-  Axel fillposinf(double value) const;
-  Axel fillneginf(double value) const;
+  Axel fillnan(const pluss::mic::FillValue& value) const;
+  Axel fillinvalid(const pluss::mic::FillValue& value) const;
+  Axel fillinf(const pluss::mic::FillValue& value) const;
+  Axel fillposinf(const pluss::mic::FillValue& value) const;
+  Axel fillneginf(const pluss::mic::FillValue& value) const;
   Axel fillnull(double value) const;
+  Axel fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Axel fillnull(std::string_view value) const;
   Axel fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});

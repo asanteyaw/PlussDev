@@ -161,27 +161,32 @@ std::int64_t Stream::nnan() const { return to_shelf().nnan(); }
 std::int64_t Stream::nposinf() const { return to_shelf().nposinf(); }
 std::int64_t Stream::nneginf() const { return to_shelf().nneginf(); }
 
-Stream Stream::fillnan(double value) const {
+Stream Stream::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Stream::fillnan");
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.fillnan(value); });
 }
 
-Stream Stream::fillinvalid(double value) const {
+Stream Stream::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Stream::fillinvalid");
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.fillinvalid(value); });
 }
 
-Stream Stream::fillinf(double value) const {
+Stream Stream::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Stream::fillinf");
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.fillinf(value); });
 }
 
-Stream Stream::fillposinf(double value) const {
+Stream Stream::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Stream::fillposinf");
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.fillposinf(value); });
 }
 
-Stream Stream::fillneginf(double value) const {
+Stream Stream::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Stream::fillneginf");
   PLUSS_CHECK(defined(), "Stream: undefined handle");
   return unary_stream_same_label(*this, [&](const pluss::table::Shelf& t) { return t.fillneginf(value); });
 }

@@ -218,6 +218,11 @@ public:
   mutable bool suppress_next_stream_{false};
 };
 
+// Internal access to a frame's stored columns for code in this file.
+struct DataFrameAccess {
+  static const std::vector<Shelf>& columns(const DataFrame& frame) { return frame.impl_ref_().columns_; }
+};
+
 } // namespace detail
 
 namespace {
@@ -1264,14 +1269,10 @@ Shelf apply_cmp_shelf_pair(const Shelf& lhs, const Shelf& rhs, BinaryCmpOp op) {
   PLUSS_FAIL("DataFrame::compare: unsupported binary compare op");
 }
 
+// One column of a rows x columns matrix: a strided view copied to contiguous
+// storage (no index tensor, no gather).
 pluss::Series dataframe_column_from_matrix_(const pluss::Series& matrix, std::int64_t column) {
-  auto index = pluss::series::arange(
-      column,
-      column + 1,
-      1,
-      pluss::codem::ScalarType::Int64,
-      matrix.platform());
-  return matrix.index_select(1, index).reshape({matrix.sizes()[0]});
+  return matrix.slice(1, column, column + 1).reshape({matrix.sizes()[0]}).contiguous();
 }
 
 pluss::Series dataframe_scalar_like_matrix_(const pluss::Series& reference, double value) {
@@ -1313,77 +1314,6 @@ pluss::Series dataframe_apply_math_matrix_pair_(const pluss::Series& lhs,
   PLUSS_FAIL("DataFrame: batched pow is not supported by the Series backend");
 }
 
-pluss::Series dataframe_apply_math_matrix_scalar_(const pluss::Series& matrix,
-                                                  double other,
-                                                  BinaryMathOp op,
-                                                  bool reverse) {
-  if (!reverse) {
-    switch (op) {
-      case BinaryMathOp::Add:
-        return matrix.add(other);
-      case BinaryMathOp::Sub:
-        return matrix.sub(other);
-      case BinaryMathOp::Mul:
-        return matrix.mul(other);
-      case BinaryMathOp::Div:
-        return matrix.div(other);
-      case BinaryMathOp::TrueDiv:
-        return matrix.true_divide(other);
-      case BinaryMathOp::FloorDiv:
-        return dataframe_apply_math_matrix_pair_(
-            matrix, dataframe_scalar_like_matrix_(matrix, other), BinaryMathOp::FloorDiv);
-      case BinaryMathOp::Mod:
-        return matrix.remainder(other);
-      case BinaryMathOp::Pow:
-        break;
-    }
-    PLUSS_FAIL("DataFrame: batched pow is not supported by the Series backend");
-  }
-
-  return dataframe_apply_math_matrix_pair_(
-      dataframe_scalar_like_matrix_(matrix, other), matrix, op);
-}
-
-pluss::Series dataframe_apply_cmp_matrix_scalar_(const pluss::Series& matrix,
-                                                 double other,
-                                                 BinaryCmpOp op) {
-  switch (op) {
-    case BinaryCmpOp::Eq:
-      return matrix.eq(other);
-    case BinaryCmpOp::Ne:
-      return matrix.ne(other);
-    case BinaryCmpOp::Lt:
-      return matrix.lt(other);
-    case BinaryCmpOp::Le:
-      return matrix.le(other);
-    case BinaryCmpOp::Gt:
-      return matrix.gt(other);
-    case BinaryCmpOp::Ge:
-      return matrix.ge(other);
-  }
-  PLUSS_FAIL("DataFrame: unsupported batched comparison op");
-}
-
-pluss::Series dataframe_apply_cmp_matrix_pair_(const pluss::Series& lhs,
-                                               const pluss::Series& rhs,
-                                               BinaryCmpOp op) {
-  switch (op) {
-    case BinaryCmpOp::Eq:
-      return lhs.eq(rhs);
-    case BinaryCmpOp::Ne:
-      return lhs.ne(rhs);
-    case BinaryCmpOp::Lt:
-      return lhs.lt(rhs);
-    case BinaryCmpOp::Le:
-      return lhs.le(rhs);
-    case BinaryCmpOp::Gt:
-      return lhs.gt(rhs);
-    case BinaryCmpOp::Ge:
-      return lhs.ge(rhs);
-  }
-  PLUSS_FAIL("DataFrame: unsupported batched comparison op");
-}
-
 struct NumericBatchKey_ {
   pluss::codem::ScalarType dtype;
   pluss::codem::Platform platform;
@@ -1400,34 +1330,6 @@ std::optional<NumericBatchKey_> numeric_batch_key_(const Shelf& value) {
   return NumericBatchKey_{value.as_series().scalar_type(), value.as_series().platform()};
 }
 
-struct NumericPairBatchKey_ {
-  pluss::codem::ScalarType lhs_dtype;
-  pluss::codem::ScalarType rhs_dtype;
-  pluss::codem::Platform platform;
-
-  bool operator<(const NumericPairBatchKey_& other) const noexcept {
-    return std::tie(lhs_dtype, rhs_dtype, platform)
-           < std::tie(other.lhs_dtype, other.rhs_dtype, other.platform);
-  }
-};
-
-std::optional<NumericPairBatchKey_> numeric_pair_batch_key_(const Shelf& lhs,
-                                                            const Shelf& rhs) {
-  const auto lhs_key = numeric_batch_key_(lhs);
-  const auto rhs_key = numeric_batch_key_(rhs);
-  if (!lhs_key.has_value() || !rhs_key.has_value()) {
-    return std::nullopt;
-  }
-  if (lhs_key->platform != rhs_key->platform) {
-    return std::nullopt;
-  }
-  return NumericPairBatchKey_{
-      lhs_key->dtype,
-      rhs_key->dtype,
-      lhs_key->platform,
-  };
-}
-
 pluss::Series shelf_valid_on_platform_(const Shelf& value,
                                         pluss::codem::Platform platform) {
   auto valid = value.notnull().as_series();
@@ -1437,14 +1339,10 @@ pluss::Series shelf_valid_on_platform_(const Shelf& value,
   return valid;
 }
 
+// The stored column handles, without attaching case labels or names (the
+// caller rebuilds a frame with the case labels it wants).
 std::vector<Shelf> dataframe_columns_(const DataFrame& frame) {
-  std::vector<Shelf> columns;
-  const auto& names = frame.features();
-  columns.reserve(names.size());
-  for (const auto& name : names) {
-    columns.push_back(frame.features(name));
-  }
-  return columns;
+  return detail::DataFrameAccess::columns(frame);
 }
 
 Shelf null_shelf_like_(const Shelf& value, std::int64_t size, std::string_view where);
@@ -1454,39 +1352,10 @@ DataFrame dataframe_math_scalar(const DataFrame& frame, double other, BinaryMath
   const auto& names = frame.features();
   std::vector<Shelf> out(cols.size());
 
-  std::map<NumericBatchKey_, std::vector<std::size_t>> batches;
   for (std::size_t i = 0; i < cols.size(); ++i) {
-    const auto key = numeric_batch_key_(cols[i]);
-    if (key.has_value() && op != BinaryMathOp::Pow) {
-      batches[*key].push_back(i);
-    } else {
-      out[i] = apply_math_shelf_scalar(cols[i], other, op, reverse);
-    }
+    out[i] = apply_math_shelf_scalar(cols[i], other, op, reverse);
   }
 
-  for (const auto& [key, indices] : batches) {
-    std::vector<pluss::Series> values;
-    std::vector<pluss::Series> valids;
-    values.reserve(indices.size());
-    valids.reserve(indices.size());
-    for (const auto i : indices) {
-      values.push_back(cols[i].as_series());
-      auto valid = cols[i].notnull().as_series();
-      if (valid.platform() != key.platform) {
-        valid = valid.to(key.platform);
-      }
-      valids.push_back(std::move(valid));
-    }
-    const auto value_matrix = pack_series_columns(values, "DataFrame::numeric_batch", true);
-    const auto valid_matrix = pack_series_columns(valids, "DataFrame::numeric_batch", true);
-    const auto result_matrix =
-        dataframe_apply_math_matrix_scalar_(value_matrix, other, op, reverse);
-    for (std::size_t pos = 0; pos < indices.size(); ++pos) {
-      out[indices[pos]] = Shelf(
-          dataframe_column_from_matrix_(result_matrix, static_cast<std::int64_t>(pos)),
-          dataframe_column_from_matrix_(valid_matrix, static_cast<std::int64_t>(pos)));
-    }
-  }
 
   std::vector<std::pair<std::string, Shelf>> columns;
   columns.reserve(cols.size());
@@ -1626,41 +1495,10 @@ DataFrame dataframe_math_frame(const DataFrame& lhs,
   const auto& names = matched.left.features();
 
   std::vector<Shelf> out(lhs_cols.size());
-  std::map<NumericPairBatchKey_, std::vector<std::size_t>> batches;
   for (std::size_t i = 0; i < lhs_cols.size(); ++i) {
-    const auto key = numeric_pair_batch_key_(lhs_cols[i], rhs_cols[i]);
-    if (key.has_value() && op != BinaryMathOp::Pow) {
-      batches[*key].push_back(i);
-    } else {
-      out[i] = apply_math_shelf_pair(lhs_cols[i], rhs_cols[i], op);
-    }
+    out[i] = apply_math_shelf_pair(lhs_cols[i], rhs_cols[i], op);
   }
 
-  for (const auto& [key, indices] : batches) {
-    std::vector<pluss::Series> lhs_values;
-    std::vector<pluss::Series> rhs_values;
-    std::vector<pluss::Series> valids;
-    lhs_values.reserve(indices.size());
-    rhs_values.reserve(indices.size());
-    valids.reserve(indices.size());
-    for (const auto i : indices) {
-      lhs_values.push_back(lhs_cols[i].as_series());
-      rhs_values.push_back(rhs_cols[i].as_series());
-      valids.push_back(
-          shelf_valid_on_platform_(lhs_cols[i], key.platform)
-              .logical_and(shelf_valid_on_platform_(rhs_cols[i], key.platform)));
-    }
-
-    const auto lhs_matrix = pack_series_columns(lhs_values, "DataFrame::numeric_pair_batch", true);
-    const auto rhs_matrix = pack_series_columns(rhs_values, "DataFrame::numeric_pair_batch", true);
-    const auto valid_matrix = pack_series_columns(valids, "DataFrame::numeric_pair_batch", true);
-    const auto result_matrix = dataframe_apply_math_matrix_pair_(lhs_matrix, rhs_matrix, op);
-    for (std::size_t pos = 0; pos < indices.size(); ++pos) {
-      out[indices[pos]] = Shelf(
-          dataframe_column_from_matrix_(result_matrix, static_cast<std::int64_t>(pos)),
-          dataframe_column_from_matrix_(valid_matrix, static_cast<std::int64_t>(pos)));
-    }
-  }
 
   std::vector<std::pair<std::string, Shelf>> columns;
   columns.reserve(lhs_cols.size());
@@ -1863,39 +1701,10 @@ DataFrame dataframe_cmp_scalar(const DataFrame& frame, double other, BinaryCmpOp
   const auto& names = frame.features();
   std::vector<Shelf> out(cols.size());
 
-  std::map<NumericBatchKey_, std::vector<std::size_t>> batches;
   for (std::size_t i = 0; i < cols.size(); ++i) {
-    const auto key = numeric_batch_key_(cols[i]);
-    if (key.has_value()) {
-      batches[*key].push_back(i);
-    } else {
-      out[i] = apply_cmp_shelf_scalar(cols[i], other, op);
-    }
+    out[i] = apply_cmp_shelf_scalar(cols[i], other, op);
   }
 
-  for (const auto& [key, indices] : batches) {
-    std::vector<pluss::Series> values;
-    std::vector<pluss::Series> valids;
-    values.reserve(indices.size());
-    valids.reserve(indices.size());
-    for (const auto i : indices) {
-      values.push_back(cols[i].as_series());
-      auto valid = cols[i].notnull().as_series();
-      if (valid.platform() != key.platform) {
-        valid = valid.to(key.platform);
-      }
-      valids.push_back(std::move(valid));
-    }
-    const auto value_matrix = pack_series_columns(values, "DataFrame::numeric_batch", true);
-    const auto valid_matrix = pack_series_columns(valids, "DataFrame::numeric_batch", true);
-    const auto result_matrix =
-        dataframe_apply_cmp_matrix_scalar_(value_matrix, other, op);
-    for (std::size_t pos = 0; pos < indices.size(); ++pos) {
-      out[indices[pos]] = Shelf(
-          dataframe_column_from_matrix_(result_matrix, static_cast<std::int64_t>(pos)),
-          dataframe_column_from_matrix_(valid_matrix, static_cast<std::int64_t>(pos)));
-    }
-  }
 
   std::vector<std::pair<std::string, Shelf>> columns;
   columns.reserve(cols.size());
@@ -1926,41 +1735,10 @@ DataFrame dataframe_cmp_frame(const DataFrame& lhs,
   const auto& names = matched.left.features();
 
   std::vector<Shelf> out(lhs_cols.size());
-  std::map<NumericPairBatchKey_, std::vector<std::size_t>> batches;
   for (std::size_t i = 0; i < lhs_cols.size(); ++i) {
-    const auto key = numeric_pair_batch_key_(lhs_cols[i], rhs_cols[i]);
-    if (key.has_value()) {
-      batches[*key].push_back(i);
-    } else {
-      out[i] = apply_cmp_shelf_pair(lhs_cols[i], rhs_cols[i], op);
-    }
+    out[i] = apply_cmp_shelf_pair(lhs_cols[i], rhs_cols[i], op);
   }
 
-  for (const auto& [key, indices] : batches) {
-    std::vector<pluss::Series> lhs_values;
-    std::vector<pluss::Series> rhs_values;
-    std::vector<pluss::Series> valids;
-    lhs_values.reserve(indices.size());
-    rhs_values.reserve(indices.size());
-    valids.reserve(indices.size());
-    for (const auto i : indices) {
-      lhs_values.push_back(lhs_cols[i].as_series());
-      rhs_values.push_back(rhs_cols[i].as_series());
-      valids.push_back(
-          shelf_valid_on_platform_(lhs_cols[i], key.platform)
-              .logical_and(shelf_valid_on_platform_(rhs_cols[i], key.platform)));
-    }
-
-    const auto lhs_matrix = pack_series_columns(lhs_values, "DataFrame::numeric_pair_batch", true);
-    const auto rhs_matrix = pack_series_columns(rhs_values, "DataFrame::numeric_pair_batch", true);
-    const auto valid_matrix = pack_series_columns(valids, "DataFrame::numeric_pair_batch", true);
-    const auto result_matrix = dataframe_apply_cmp_matrix_pair_(lhs_matrix, rhs_matrix, op);
-    for (std::size_t pos = 0; pos < indices.size(); ++pos) {
-      out[indices[pos]] = Shelf(
-          dataframe_column_from_matrix_(result_matrix, static_cast<std::int64_t>(pos)),
-          dataframe_column_from_matrix_(valid_matrix, static_cast<std::int64_t>(pos)));
-    }
-  }
 
   std::vector<std::pair<std::string, Shelf>> columns;
   columns.reserve(lhs_cols.size());

@@ -1,4 +1,5 @@
 #include "table/DataFrame.h"
+#include "CodeM/core/TypePromotion.h"
 
 #include <algorithm>
 #include <array>
@@ -222,43 +223,50 @@ std::string axis_value_key(const Shelf& values, std::int64_t row) {
 
 } // namespace
 
+// Cases become features and features become cases. Values keep their type
+// (numbers promoted to one dtype) and a null stays null. A feature holds one
+// kind, so features of different kinds cannot be transposed: a case would
+// become a feature mixing kinds (a Registry holds mixed kinds).
 DataFrameView DataFrame::transpose(bool render) const {
   const auto rows = ncases();
   const auto cols = nfeatures();
 
-  std::vector<Shelf> src_columns;
-  src_columns.reserve(features().size());
-  for (const auto& name : features()) {
-    src_columns.push_back(this->features(name));
+  std::vector<Shelf> blocks;
+  blocks.reserve(features().size());
+  for (const auto& name : features()) blocks.push_back(this->features(name).clear_labels());
+  const bool one_kind = std::all_of(blocks.begin(), blocks.end(),
+                                    [&](const Shelf& b) { return b.kind() == blocks.front().kind(); });
+  if (!one_kind) {
+    const auto names = features();
+    std::size_t other = 0;
+    while (blocks[other].kind() == blocks.front().kind()) ++other;
+    PLUSS_FAIL("DataFrame::transpose: feature '" + names[other] + "' holds " +
+               std::string(shelf_kind_name(blocks[other].kind())) + " values and '" + names.front() + "' holds " +
+               std::string(shelf_kind_name(blocks.front().kind())) +
+               "; a transposed feature would mix kinds. Transpose features of one kind, or use a Registry for "
+               "mixed kinds");
   }
-  std::vector<pluss::Note> src_notes;
-  src_notes.reserve(src_columns.size());
-  for (const auto& col : src_columns) {
-    src_notes.push_back(col.cast().note().as_note());
+  if (!blocks.empty() && blocks.front().kind() == ShelfKind::Series) {
+    auto dtype = blocks.front().as_series().scalar_type();
+    for (const auto& b : blocks) dtype = pluss::codem::promote_types(dtype, b.as_series().scalar_type());
+    for (auto& b : blocks)
+      if (b.as_series().scalar_type() != dtype) b = b.astype(dtype);
   }
 
   std::unordered_set<std::string> used_names;
   used_names.reserve(static_cast<std::size_t>(std::max<std::int64_t>(8, rows * 2)));
-
   std::vector<std::pair<std::string, Shelf>> out_cols;
   out_cols.reserve(static_cast<std::size_t>(rows));
-
-  for (std::int64_t r = 0; r < rows; ++r) {
-    std::string feature_name;
-    feature_name = normalize_case_label(case_label_from_axis(caselbl(), r));
-    feature_name = unique_feature_name(std::move(feature_name), used_names, r);
-
-    std::vector<std::string> values;
-    values.reserve(static_cast<std::size_t>(cols));
-    for (std::int64_t c = 0; c < cols; ++c) {
-      if (!detail::valid_at(src_columns[static_cast<std::size_t>(c)], r)) {
-        values.emplace_back("NULL");
-      } else {
-        values.emplace_back(src_notes[static_cast<std::size_t>(c)].at(r));
-      }
+  if (cols > 0) {
+    // One column-major run of every feature; output feature r takes row r of each.
+    const auto cells = concatenate_reshape_shelves(blocks);
+    std::vector<std::int64_t> at(static_cast<std::size_t>(cols));
+    for (std::int64_t r = 0; r < rows; ++r) {
+      auto feature_name = normalize_case_label(case_label_from_axis(caselbl(), r));
+      feature_name = unique_feature_name(std::move(feature_name), used_names, r);
+      for (std::int64_t c = 0; c < cols; ++c) at[static_cast<std::size_t>(c)] = c * rows + r;
+      out_cols.emplace_back(std::move(feature_name), cells.take(at));
     }
-
-    out_cols.emplace_back(std::move(feature_name), Shelf(note_from_strings(values)));
   }
 
   Shelf out_cases(note_from_strings(features()));

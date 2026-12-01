@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -160,12 +162,13 @@ public:
   Registry dropinf() const;
   Registry dropposinf() const;
   Registry dropneginf() const;
-  Registry fillnan(double value) const;
-  Registry fillinvalid(double value) const;
-  Registry fillinf(double value) const;
-  Registry fillposinf(double value) const;
-  Registry fillneginf(double value) const;
+  Registry fillnan(const pluss::mic::FillValue& value) const;
+  Registry fillinvalid(const pluss::mic::FillValue& value) const;
+  Registry fillinf(const pluss::mic::FillValue& value) const;
+  Registry fillposinf(const pluss::mic::FillValue& value) const;
+  Registry fillneginf(const pluss::mic::FillValue& value) const;
   Registry fillnull(double value) const;
+  Registry fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Registry fillnull(std::string_view value) const;
   Registry fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});

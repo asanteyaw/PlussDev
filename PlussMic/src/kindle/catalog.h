@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -57,6 +59,7 @@ class CatalogImpl;
 
 class CatalogKeyAccessor;
 class CatalogKeyAxisAccessor;
+class CatalogLabelAccessor;
 class CatalogCastAccessor;
 class CatalogNoteAccessor;
 class CatalogTimelineAccessor;
@@ -64,6 +67,7 @@ class CatalogTimeSeriesAccessor;
 class CatalogPlotAccessor;
 class CatalogPlot3DAccessor;
 class CatalogGroupBuilder;
+class Archive;
 
 enum class Align : std::uint8_t {
   Strict = 0,
@@ -336,6 +340,12 @@ public:
   std::int64_t maxentries() const;
   std::int64_t size() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
+  // DataFrame's size words for a Catalog: height is the longest key's entry
+  // count (as shape()), width the number of keys, length the number of
+  // entries the keys hold (no padding).
+  std::int64_t height() const;
+  std::int64_t width() const;
+  std::int64_t length() const;
   bool empty() const;
 
   const std::vector<std::string>& keys() const;
@@ -345,6 +355,9 @@ public:
   template <pluss::detail::StringViewNameRange NameRange>
   Catalog keys(const NameRange& field_names) const;
   CatalogKeyAxisAccessor keyaxis() const;
+  // The entry labels: the labels of the rows (an entry position across all
+  // keys), as DataFrame::labels() gives the case labels.
+  CatalogLabelAccessor labels() const;
   CatalogGroupBuilder group() const;
   bool has(std::string_view key) const;
   std::optional<Stream> get(std::string_view key) const;
@@ -395,13 +408,13 @@ public:
     return pluss::detail::with_name_span(fields, [&](auto names) { return sort(names, ascending); });
   }
   Catalog fillnull(double value) const;
+  Catalog fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Catalog fillnull(std::string_view value) const;
   Catalog fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});
   }
   Catalog fillnull(const pluss::Timeline& value) const;
   Catalog fillnull(const pluss::Duration& value) const;
-  Catalog fill_null(double value) const { return fillnull(value); }
   Catalog abs() const;
   Catalog clip(double min_value, double max_value) const;
   Catalog log() const;
@@ -417,6 +430,12 @@ public:
   Catalog rdiv(double other) const;
   Catalog pow(double other) const;
   Catalog rpow(double other) const;
+  Catalog truediv(double other) const;
+  Catalog rtruediv(double other) const;
+  Catalog floordiv(double other) const;
+  Catalog rfloordiv(double other) const;
+  Catalog mod(double other) const;
+  Catalog rmod(double other) const;
   Catalog eq(double other) const;
   Catalog eq(std::string_view other) const;
   Catalog ne(double other) const;
@@ -425,6 +444,158 @@ public:
   Catalog lt(std::string_view other, bool strict = true) const;
   Catalog gt(double other, bool strict = true) const;
   Catalog gt(std::string_view other, bool strict = true) const;
+  Catalog ge(double other) const;
+  Catalog ge(std::string_view other) const;
+  Catalog ge(const char* other) const { return ge(std::string_view{other != nullptr ? other : ""}); }
+  Catalog le(double other) const;
+  Catalog le(std::string_view other) const;
+  Catalog le(const char* other) const { return le(std::string_view{other != nullptr ? other : ""}); }
+  // As DataFrame::compare(double): true where a cell differs from `other`.
+  Catalog compare(double other) const;
+  // Catalog with Catalog: keys match by name (a key on one side only is kept
+  // unchanged); entries match by label when both streams are labelled, by
+  // position from the head otherwise. By default a result key holds the
+  // entries both sides have (an entry on one side only stays absent, not
+  // null); a RaggedPolicy materializes the outer domain (absent = Null or
+  // Fill), narrows or requires it (domain = Shortest / Exact), or lines the
+  // streams up from their ends (alignment = Tail).
+  Catalog add(const Catalog& other) const;
+  Catalog add(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog sub(const Catalog& other) const;
+  Catalog sub(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog mul(const Catalog& other) const;
+  Catalog mul(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog div(const Catalog& other) const;
+  Catalog div(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog truediv(const Catalog& other) const;
+  Catalog truediv(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog floordiv(const Catalog& other) const;
+  Catalog floordiv(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog mod(const Catalog& other) const;
+  Catalog mod(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog pow(const Catalog& other) const;
+  Catalog pow(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog eq(const Catalog& other) const;
+  Catalog eq(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog ne(const Catalog& other) const;
+  Catalog ne(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog le(const Catalog& other) const;
+  Catalog le(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog ge(const Catalog& other) const;
+  Catalog ge(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog compare(const Catalog& other) const;
+  Catalog compare(const Catalog& other, const RaggedPolicy& policy) const;
+  Catalog lt(const Catalog& other, bool strict = true) const;
+  Catalog lt(const Catalog& other, const RaggedPolicy& policy, bool strict = true) const;
+  Catalog gt(const Catalog& other, bool strict = true) const;
+  Catalog gt(const Catalog& other, const RaggedPolicy& policy, bool strict = true) const;
+  Catalog land(const Catalog& other) const;
+  Catalog rand(const Catalog& other) const;
+  Catalog lor(const Catalog& other) const;
+  Catalog ror(const Catalog& other) const;
+  Catalog lxor(const Catalog& other) const;
+  Catalog rxor(const Catalog& other) const;
+  // Row-coherent operations (an entry position across all keys is a row;
+  // entries match by label when every key is labelled, by position from the
+  // head otherwise). A rectangular catalog behaves exactly as DataFrame; on a
+  // ragged one each key keeps only the entries it has, labelled by row so the
+  // keys still line up.
+  Catalog arrange(pluss::msharp::RangeView::Of<std::string_view> keys, bool ascending = true,
+                  bool nulls_last = true) const;
+  Catalog top(std::string_view key, std::int64_t n) const;
+  Catalog bottom(std::string_view key, std::int64_t n) const;
+  Catalog drop_duplicates(bool keep_first = true, bool keep_last = false) const;
+  Catalog drop_duplicates(pluss::msharp::RangeView::Of<std::string_view> keys, bool keep_first = true,
+                          bool keep_last = false) const;
+  // One entry per row: true where the row repeats an earlier (or later) row;
+  // an absent entry and a null entry are different.
+  Stream duplicated(bool keep_first = true, bool keep_last = false) const;
+  Stream repeated() const;
+  // Null the chosen keys' entries in the rows where bool_mask is true.
+  Catalog mask(const Stream& bool_mask, pluss::msharp::RangeView::Of<std::string_view> keys = {}) const;
+  // Write `value` into the rows where bool_mask is true (never into an
+  // absent entry).
+  Catalog put(const Stream& bool_mask, const Stream& value) const;
+  Catalog put(const Stream& bool_mask, double value) const;
+  Catalog& put_(std::string_view key, const Stream& bool_mask, const Stream& value);
+  Catalog& put_(std::string_view key, const Stream& bool_mask, double value);
+  Catalog shuffle(std::optional<std::uint64_t> random_state = std::nullopt) const;
+  Catalog reshuffle(Axis axis = Axis::Entry, std::optional<std::uint64_t> random_state = std::nullopt) const;
+  Catalog view(std::int64_t start, std::int64_t stop) const;
+  Catalog zoom(std::int64_t entry_start, std::int64_t entry_stop, std::int64_t key_start,
+               std::int64_t key_stop) const;
+  Catalog observe(std::int64_t row) const;
+  std::pair<Catalog, Catalog> split(double frac) const;
+  std::pair<Catalog, Catalog> split(double frac, Axis axis, bool shuffle = false) const;
+  Catalog shownull(Axis axis = Axis::Entry, bool all = false) const;
+  Catalog copy() const;
+
+  // F6: structure and reshape, with DataFrame's names. Key edits (assign,
+  // insert, place, reorder) work on keys and never touch entries. Row
+  // reshapes run on the row frame (D2): an absent entry is never read as
+  // data, and a result cell that came from no observed entry is absent.
+  Catalog assign(std::string_view key, const Stream& value) const;
+  Catalog assign(std::string_view key, const std::function<Stream(const Catalog&)>& expr) const;
+  Catalog assign(pluss::msharp::RangeView::Of<std::pair<std::string, Stream>> assignments) const;
+  Catalog insert(std::int64_t key_index, std::string key, const Stream& value) const;
+  Catalog place(std::string key, const Stream& value, std::string_view anchor_key, bool after = false) const;
+  Catalog place(std::string_view key, std::string_view anchor_key, bool after = false) const;
+  Catalog reorder(pluss::msharp::RangeView::Of<std::string_view> keys) const;
+  Catalog align(const Stream& new_labels) const;
+  Catalog align(const Stream& new_labels, std::optional<double> fill) const;
+  Catalog extend(const Catalog& other,
+                 pluss::table::FrameMatchRule keys = pluss::table::FrameMatchRule::Unite,
+                 bool fresh_labels = false,
+                 bool reject_repeated_labels = false) const;
+  Catalog unify(std::string_view left_on,
+                const Catalog& right,
+                std::string_view right_on = "",
+                std::string_view how = "common",
+                std::string right_suffix = "_right",
+                std::string_view validate = "many_to_many") const;
+  Catalog unify(pluss::msharp::RangeView::Of<std::string_view> left_on,
+                const Catalog& right,
+                pluss::msharp::RangeView::Of<std::string_view> right_on = {},
+                std::string_view how = "common",
+                std::string right_suffix = "_right",
+                std::string_view validate = "many_to_many") const;
+  Catalog stack(std::string key_name = "feature", std::string value_name = "value") const;
+  Catalog lengthen(pluss::msharp::RangeView::Of<std::string_view> id_keys = {},
+                   pluss::msharp::RangeView::Of<std::string_view> value_keys = {},
+                   std::string key_name = "feature",
+                   std::string value_name = "value",
+                   bool fresh_labels = true) const;
+  Catalog transpose() const;
+  Catalog pivot(std::string_view label_key, std::string_view key_key, std::string_view value_key,
+                bool dropnull_keys = true) const;
+  Catalog pivot_table(std::string_view label_key, std::string_view key_key, std::string_view value_key,
+                      pluss::table::DataFrame::GroupOp op = pluss::table::DataFrame::GroupOp::Mean,
+                      bool dropnull_keys = true) const;
+  Catalog contingency(std::string_view row_key, std::string_view column_key) const;
+  Catalog contingency(pluss::msharp::RangeView::Of<std::string_view> row_keys,
+                      pluss::msharp::RangeView::Of<std::string_view> column_keys) const;
+  Catalog tally(std::int64_t top_n = 0, bool dropnull = true) const;
+  Catalog tally(pluss::msharp::RangeView::Of<std::string_view> keys, std::int64_t top_n = 0,
+                bool dropnull = true) const;
+  Catalog aggregate(pluss::msharp::RangeView::Of<pluss::table::DataFrame::SummarySpec> specs) const;
+  Catalog factor(std::string_view key, bool ordered = false, bool sort_levels = false) const;
+  Catalog flow(const std::function<Catalog(const Catalog&)>& fn) const;
+  Stream fold(const std::function<Stream(const Catalog&)>& fn,
+              pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
+  Archive unsqueeze() const;
+  Archive unsqueeze(const Stream& depth_labels) const;
+  // Matrix product; both catalogs must be rectangular.
+  Catalog matmul(const Catalog& other) const;
+  // Replace (overwrite) or fill nulls of (no overwrite) this catalog's entries
+  // from the other catalog's matching keys and entries; this catalog's keys and
+  // entries are kept.
+  Catalog update(const Catalog& other, bool overwrite = true) const;
+  // Same keys in the same order and equal streams (values, nulls, labels).
+  bool equals(const Catalog& other) const;
+  bool equals(const Catalog& other, double atol, double rtol) const;
+  // This catalog's keys in the other's key order, each aligned to the other
+  // key's labels when both are labelled.
+  Catalog conform(const Catalog& other) const;
   Catalog cumsum(bool skip_nulls = true) const;
   Catalog cumprod(bool skip_nulls = true) const;
   Catalog cummin(bool skip_nulls = true) const;
@@ -432,18 +603,44 @@ public:
   Catalog dropnull() const;
   Catalog ffill() const;
   Catalog bfill() const;
+  // Value replacement in the chosen keys (all keys when none are named); keys
+  // whose kind does not match the values pass through unchanged.
+  Catalog replace(double from, double to, pluss::msharp::RangeView::Of<std::string_view> keys = {}) const;
+  Catalog replace(double from, pluss::null_t to, pluss::msharp::RangeView::Of<std::string_view> keys = {}) const;
+  Catalog replace(pluss::null_t from, double to, pluss::msharp::RangeView::Of<std::string_view> keys = {}) const;
+  // Linear interpolation of null cells in numeric keys (all numeric keys when
+  // none are named); limit -1 means no limit.
+  Catalog interp(pluss::msharp::RangeView::Of<std::string_view> keys = {}, std::int64_t limit = -1) const;
+  // Move every entry `periods` places within its own key; vacated entries
+  // are null and each key keeps its length.
+  Catalog shift(std::int64_t periods = 1) const;
+  // Per-key rank of numeric keys; other keys pass through.
+  Catalog rank(pluss::table::RankTieRule ties = pluss::table::RankTieRule::Average,
+               pluss::table::RankNullRule nulls = pluss::table::RankNullRule::Keep,
+               bool ascending = true,
+               bool percentage = false) const;
+  // Running statistic down each numeric key.
+  Catalog scan(pluss::table::ScanStatistic statistic, bool skip_nulls = true) const;
+  Catalog& fillnull_(double value);
+  Catalog& fillnull_(const pluss::mic::FillValue& value) { return value.dispatch([&](const auto& v) -> Catalog& { return fillnull_(v); }); }
+  Catalog& fillnull_(std::string_view value);
+  Catalog& fillnull_(const char* value) { return fillnull_(std::string_view{value != nullptr ? value : ""}); }
+  Catalog& fillnull_(const pluss::Timeline& value);
+  Catalog& fillnull_(const pluss::Duration& value);
   Catalog isnull() const;
-  // State predicates use the selected outer entry domain (labels when every
-  // key has labels, positions otherwise). Each result key is a dense Bool
-  // Stream: absent means no source cell, null means an existing invalid cell.
-  Catalog is_null(const TabelizePolicy& policy = {}) const;
-  Catalog is_absent(const TabelizePolicy& policy = {}) const;
-  Catalog is_valid(const TabelizePolicy& policy = {}) const;
+  // With a policy, the state predicates answer over the outer entry domain
+  // (labels when every key has labels, positions otherwise); each result key
+  // is a dense Bool Stream over that domain. isnull: an existing null cell;
+  // isabsent: the key has no entry there; notnull: an existing cell with a
+  // value. The three are disjoint and cover every position.
+  Catalog isnull(const TabelizePolicy& policy) const;
+  Catalog isabsent(const TabelizePolicy& policy = {}) const;
+  Catalog notnull(const TabelizePolicy& policy) const;
   // Extend numeric keys to that domain and replace only absent cells.
   // Existing nulls remain null; nonnumeric keys are unchanged.
-  Catalog fill_absent(double value, const TabelizePolicy& policy = {}) const;
+  Catalog fillabsent(const pluss::mic::FillValue& value, const TabelizePolicy& policy = {}) const;
   // One row per stream counting NULL / NaN / +inf / -inf / finite cells (see DataFrame::count_kinds); streams may differ in length.
-  pluss::table::DataFrame count_kinds() const;
+  Catalog count_kinds() const;
   Catalog notnull() const;
   Catalog invalid() const;
   // NaN and infinity are values, not missing cells (see table/NonFinite.h): isnull / dropnull / fillnull never touch them and
@@ -459,11 +656,11 @@ public:
   Catalog dropposinf() const;
   Catalog dropneginf() const;
   Catalog dropinvalid() const;
-  Catalog fillinvalid(double value) const;
-  Catalog fillnan(double value) const;
-  Catalog fillinf(double value) const;
-  Catalog fillposinf(double value) const;
-  Catalog fillneginf(double value) const;
+  Catalog fillinvalid(const pluss::mic::FillValue& value) const;
+  Catalog fillnan(const pluss::mic::FillValue& value) const;
+  Catalog fillinf(const pluss::mic::FillValue& value) const;
+  Catalog fillposinf(const pluss::mic::FillValue& value) const;
+  Catalog fillneginf(const pluss::mic::FillValue& value) const;
   CatalogCastAccessor cast() const;
   CatalogCastAccessor cast(const pluss::table::ShelfCastOptions& options) const;
   Catalog cast(pluss::table::ShelfCastTarget target,
@@ -510,6 +707,44 @@ public:
   Stream std() const;
   Stream std(Axis axis) const;
   Stream std(const CatalogReduceOptions& options) const;
+  // More reductions with DataFrame's signatures. Axis::Entry (the default)
+  // reduces down each key and returns one entry per key, labelled by key;
+  // Axis::Key reduces across keys at each entry position (positions from the
+  // head, an absent entry contributes nothing) and returns one entry per
+  // position. skipnull = false makes a result null wherever an existing null
+  // took part; an absent entry is never treated as a null.
+  Stream count(Axis axis = Axis::Entry) const;
+  Stream median(Axis axis = Axis::Entry, bool skipnull = true) const;
+  Stream prod(Axis axis = Axis::Entry, bool skipnull = true) const;
+  Stream any(bool skipnull = true) const;
+  Stream any(Axis axis, bool skipnull = true) const;
+  Stream all(bool skipnull = true) const;
+  Stream all(Axis axis, bool skipnull = true) const;
+  Stream csmin(Axis axis = Axis::Entry, bool skipnull = true) const;
+  Stream csmax(Axis axis = Axis::Entry, bool skipnull = true) const;
+  Stream skew(Axis axis = Axis::Entry, std::int64_t min_count = 3) const;
+  Stream kurtosis(Axis axis = Axis::Entry, std::int64_t min_count = 4) const;
+  Stream se(Axis axis = Axis::Entry,
+            pluss::table::ErrorTarget target = pluss::table::ErrorTarget::Mean,
+            const pluss::table::StatisticOptions& options = {}) const;
+  // Per-key shapes (2D in, 2D out): one key per input key.
+  //   percentiles  one entry per point
+  //   mode         each key keeps its own number of modes (ragged)
+  //   describe     one entry per statistic, numeric keys
+  //   corr, covar  one entry per numeric key: a square table of pairwise-complete
+  //                statistics (entries matched by label when every key is
+  //                labelled, by position otherwise)
+  Catalog percentiles(pluss::msharp::RangeView::Double points = {0.25, 0.5, 0.75},
+                      std::int64_t min_count = 1) const;
+  Catalog mode(bool drop_nulls = true) const;
+  Catalog describe() const;
+  Catalog corr(pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson) const;
+  Catalog covar(const pluss::table::StatisticOptions& options = {}) const;
+  // One entry per key present in both catalogs (by name, in this catalog's
+  // order): the correlation of the two streams.
+  Stream corr_with(const Catalog& other,
+                   pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
+                   std::int64_t min_count = 1) const;
   // merge keeps every record the policy keeps; how = inner | left | right | outer.
   Catalog merge(const Catalog& other, std::string_view on, std::string_view how = "inner") const;
   // Relational join of two catalogs: match on the key streams alone, then rebuild
@@ -560,6 +795,17 @@ public:
 
   void display() const;
   void info() const;
+  std::string info_string() const;
+  // One entry per key, labelled by the key: the payload type ("Series") or the
+  // payload type and element type ("Series<float64>").
+  Stream ptypes() const;
+  Stream dtypes() const;
+  // Display title, kept by copies; empty when unset.
+  std::string title() const;
+  Catalog title(std::string title) const;
+  Catalog& title_(std::string title);
+  // Kindle bridge: a Catalog is already kindle (identity).
+  Catalog kindelize() const;
   void save_csv(std::string_view filename) const;
   void save_csv(std::string_view filename, const pluss::loader::Config& config) const;
   void save_txt(std::string_view filename) const;
@@ -592,7 +838,6 @@ private:
   // the public single-key lookup now; this stays as its implementation.
   Stream at(std::string_view key) const;
   std::int64_t nstreams() const;
-  std::int64_t count() const;
   std::vector<Stream> streams() const;
   Catalog set_stream(std::string_view key, const Stream& value) const;
   Catalog& set_stream_(std::string_view key, const Stream& value);
@@ -613,6 +858,59 @@ struct CatalogJoinResult {
   CatalogJoinReport report{};
 };
 
+// Entry labels of a Catalog: the row labels shared by its keys (the outer
+// union when every key is labelled, positions otherwise). Mirrors
+// DataFrameLabelAccessor: queries return a Stream, label edits a Catalog.
+// Entry labels have no named levels; keys() manages the keys. Edits that keep
+// rows in place (set, reset) relabel each key's entries where they are; edits
+// that move or select rows (sort, align) follow the rows, and a key keeps only
+// the entries it has.
+class CatalogLabelAccessor {
+public:
+  explicit CatalogLabelAccessor(const Catalog& catalog);
+
+  Stream values() const;
+  bool has() const;
+  bool monotonic(bool ascending = true, bool strict = false, bool nulls_last = true) const;
+
+  Catalog set(const Stream& labels) const;
+  Catalog set(const pluss::Note& labels) const;
+  Catalog set(std::string_view key, bool drop_key = true) const;
+  Catalog set(pluss::msharp::RangeView::Of<std::string_view> keys, bool drop_keys = true,
+              std::string_view separator = "\x1F") const;
+  Catalog reset(std::string entry_key = {}) const;
+  Catalog sort(bool ascending = true, bool nulls_last = true) const;
+  Catalog align(const Stream& new_labels) const;
+  Catalog align(const Stream& new_labels, std::optional<double> fill) const;
+
+  Stream codes() const;
+  Stream unite(const Stream& other) const;
+  Stream intersect(const Stream& other) const;
+  Stream diff(const Stream& other) const;
+  Stream symdiff(const Stream& other) const;
+  Stream find(const Stream& targets) const;
+  Stream pos(double value) const;
+  Stream pos(std::string_view value) const;
+  Stream pos(const char* value) const { return pos(std::string_view{value != nullptr ? value : ""}); }
+  Stream slice(std::string_view start, std::string_view stop) const;
+  Stream slice(std::int64_t start, std::int64_t stop) const;
+  Stream take(pluss::msharp::RangeView::Int indices) const;
+  Stream duplicated(bool keep_first = true, bool keep_last = false) const;
+  Stream repeated() const;
+  Stream distinct(bool dropnull = true) const;
+  Stream freq(std::int64_t top_n = 0, bool dropnull = true) const;
+  Stream has(double value) const;
+  Stream has(std::string_view value) const;
+  Stream has(const char* value) const { return has(std::string_view{value != nullptr ? value : ""}); }
+  Stream has(const Stream& values) const;
+  Stream fillnull(const pluss::mic::FillValue& value) const;
+  Stream isnull() const;
+  Stream notnull() const;
+
+private:
+  Catalog base_{};
+};
+
 class CatalogKeyAccessor {
 public:
   CatalogKeyAccessor(Catalog base, std::vector<std::string> keys);
@@ -624,6 +922,7 @@ public:
   CatalogTimeSeriesAccessor ts() const;
 
   Catalog fillnull(double value) const;
+  Catalog fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Catalog fillnull(std::string_view value) const;
   Catalog fillnull(const char* value) const {
     return fillnull(std::string_view{value != nullptr ? value : ""});

@@ -785,7 +785,9 @@ Paths run_custom_(const Field& field, const MarketSlice& market, std::span<const
                   std::uint64_t seed, std::optional<double> vol) {
   const auto [spot, rate, yield, maturity] = market;
   const auto& mc = field.controls.mc;
-  Paths out = field.custom->simulate({spot, rate, yield, times, mc.paths, seed, cfg, vol});
+  // Like the rest of finance, a simulator works in float64 unless the call chose a dtype (or the platform has no float64).
+  const Config request_cfg = cfg.has_dtype() || cfg.platform == pluss::pMPS ? cfg : cfg.with_dtype(ScalarType::Float64);
+  Paths out = field.custom->simulate({spot, rate, yield, times, mc.paths, seed, request_cfg, vol});
   const auto count = static_cast<std::int64_t>(times.size());
   PLUSS_CHECK(out.asset.defined() && out.asset.dim() == 2 && out.asset.size(0) == mc.paths &&
                   out.asset.size(1) == count && out.asset.dtype().is_floating(),

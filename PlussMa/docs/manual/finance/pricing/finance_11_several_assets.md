@@ -28,6 +28,7 @@ Every program is complete and its output is the output of that program.
 - [Building a Chord](finance_11_several_assets/building_a_chord.md)
 - [Batching](finance_11_several_assets/batching.md)
 - [Correlated assets](finance_11_several_assets/correlated_assets.md)
+- [Custom models in a Chord](finance_11_several_assets/custom_models.md)
 
 ## Checklist
 
@@ -45,5 +46,6 @@ finance_11_several_assets/pricing_a_book
 finance_11_several_assets/building_a_chord
 finance_11_several_assets/batching
 finance_11_several_assets/correlated_assets
+finance_11_several_assets/custom_models
 ```
 <!-- apiref:toctree:end -->

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "common/FillValue.h"
+
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -199,15 +201,16 @@ public:
   Locus dropposinf() const;
   Locus dropneginf() const;
   Locus fillnull(double value) const;
+  Locus fillnull(const pluss::mic::FillValue& value) const { return value.dispatch([&](const auto& v) { return fillnull(v); }); }
   Locus fillnull(std::string_view value) const;
   Locus fillnull(const char* value) const { return fillnull(std::string_view{value != nullptr ? value : ""}); }
   Locus fillnull(const pluss::Timeline& value) const;
   Locus fillnull(const pluss::Duration& value) const;
-  Locus fillnan(double value) const;
-  Locus fillinvalid(double value) const;
-  Locus fillinf(double value) const;
-  Locus fillposinf(double value) const;
-  Locus fillneginf(double value) const;
+  Locus fillnan(const pluss::mic::FillValue& value) const;
+  Locus fillinvalid(const pluss::mic::FillValue& value) const;
+  Locus fillinf(const pluss::mic::FillValue& value) const;
+  Locus fillposinf(const pluss::mic::FillValue& value) const;
+  Locus fillneginf(const pluss::mic::FillValue& value) const;
 
   // Table metadata (grain, keys, time field, provenance...), shared with Nexus.
   bool has_meta(std::string_view name) const;

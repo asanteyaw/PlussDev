@@ -766,11 +766,14 @@ public:
     // A plain CPU column already is the Shelf view of this Slot. Keep it and
     // pack the per-cell buffers only when a cell-level operation needs them,
     // so a Shelf result becomes a Slot without copying it.
-    if (profile_cache_->kind != SlotKind::Null && !pluss::table::detail::has_labels(shelf) &&
-        !shelf.named() &&
+    // A Slot has no case labels or name, so they are dropped from the kept
+    // view (the payload and validity are shared, not copied).
+    if (profile_cache_->kind != SlotKind::Null &&
         (shelf.kind() != pluss::table::ShelfKind::Series ||
          shelf.as_series().platform() == pluss::codem::Platform::CPU)) {
-      shelf_cache_ = shelf;
+      auto view = pluss::table::detail::has_labels(shelf) ? pluss::table::detail::clear_labels(shelf) : shelf;
+      if (view.named()) view = view.unname();
+      shelf_cache_ = std::move(view);
       return;
     }
     pack_shelf(shelf);

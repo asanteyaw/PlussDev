@@ -1631,6 +1631,8 @@ Series pow(const Series& a, double s) {
   if (base_is_int && exponent_is_integer && s >= 0.0) {
     return pow(a, pluss::codem::factory::full({}, s, ScalarType::Int64).to(a.platform()));
   }
+  // A scalar exponent never widens a floating base (float32.pow(0.5) stays float32), as for mul and div.
+  if (!base_is_int) return pow(a, scalar_like_(a, s));
   const ScalarType scalar_dt = (a.platform() == Platform::MPS) ? ScalarType::Float32 : ScalarType::Float64;
   return pow(a, pluss::codem::factory::full({}, s, scalar_dt).to(a.platform()));
 }

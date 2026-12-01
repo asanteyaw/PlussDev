@@ -7857,6 +7857,13 @@ Series invoke_any(std::string_view op, const Series& self, const Args& args) {
       // reverse-mode" case. Since the sync-mode fix alone already closes
       // the buffer race, this identity multiply is once again just a minor,
       // safe inefficiency rather than something worth the correctness risk.
+      // The identity multiply is skipped only when neither operand is tracked
+      // by reverse mode: then no tape exists whose shape it could change (see
+      // the note above), and a plain add/sub saves a full allocation and pass.
+      if ((op == "add" || op == "sub") && s == 1.0 && !series_tape::tracks_slope(self) &&
+          !series_tape::tracks_slope(other)) {
+        return op == "add" ? ops_internal::add(self, other) : ops_internal::sub(self, other);
+      }
       if (op == "add") return ops_internal::add(self, mul_scalar(other, s));
       if (op == "sub") return ops_internal::sub(self, mul_scalar(other, s));
       if (op == "where") return ops_internal::where(other, pluss::codem::factory::full({}, s, self.scalar_type()).expand_as(self), self);

@@ -204,23 +204,28 @@ Axel Axel::dropneginf() const {
   return map([](const Registry& reg) { return reg.dropneginf(); });
 }
 
-Axel Axel::fillnan(double value) const {
+Axel Axel::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Axel::fillnan");
   return map([&](const Registry& reg) { return reg.fillnan(value); });
 }
 
-Axel Axel::fillinvalid(double value) const {
+Axel Axel::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Axel::fillinvalid");
   return map([&](const Registry& reg) { return reg.fillinvalid(value); });
 }
 
-Axel Axel::fillinf(double value) const {
+Axel Axel::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Axel::fillinf");
   return map([&](const Registry& reg) { return reg.fillinf(value); });
 }
 
-Axel Axel::fillposinf(double value) const {
+Axel Axel::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Axel::fillposinf");
   return map([&](const Registry& reg) { return reg.fillposinf(value); });
 }
 
-Axel Axel::fillneginf(double value) const {
+Axel Axel::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Axel::fillneginf");
   return map([&](const Registry& reg) { return reg.fillneginf(value); });
 }
 

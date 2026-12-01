@@ -370,23 +370,28 @@ Nexus Nexus::fillnull(const pluss::Duration& value) const {
   return map_frames([&](const pluss::table::DataFrame& f) { return f.fillnull(value); });
 }
 
-Nexus Nexus::fillnan(double value) const {
+Nexus Nexus::fillnan(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Nexus::fillnan");
   return map_frames([&](const pluss::table::DataFrame& f) { return f.fillnan(value); });
 }
 
-Nexus Nexus::fillinvalid(double value) const {
+Nexus Nexus::fillinvalid(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Nexus::fillinvalid");
   return map_frames([&](const pluss::table::DataFrame& f) { return f.fillinvalid(value); });
 }
 
-Nexus Nexus::fillinf(double value) const {
+Nexus Nexus::fillinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Nexus::fillinf");
   return map_frames([&](const pluss::table::DataFrame& f) { return f.fillinf(value); });
 }
 
-Nexus Nexus::fillposinf(double value) const {
+Nexus Nexus::fillposinf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Nexus::fillposinf");
   return map_frames([&](const pluss::table::DataFrame& f) { return f.fillposinf(value); });
 }
 
-Nexus Nexus::fillneginf(double value) const {
+Nexus Nexus::fillneginf(const pluss::mic::FillValue& fill_value) const {
+  const double value = fill_value.number("Nexus::fillneginf");
   return map_frames([&](const pluss::table::DataFrame& f) { return f.fillneginf(value); });
 }
 

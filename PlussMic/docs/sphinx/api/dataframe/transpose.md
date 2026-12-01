@@ -15,13 +15,15 @@ DataFrameView DataFrame::transpose(bool render = false) const
 
 Flips rows and features: each original **case** becomes a new **feature** (named
 after that case's original label), and each original **feature name** becomes a new
-**case label**. Every value in the result is converted to its text representation —
-transposing mixes together whatever types were in each row (numbers, strings, and so
-on), and a single output column can no longer be a single-typed `Series` once it holds
-values that used to live in different feature columns of different types. This makes
-`transpose()` best suited for quick visual inspection of a small, wide-vs-tall
-swap — not as a step in a numeric pipeline, since every value becomes text and a
-missing value becomes the literal string `"NULL"`.
+**case label**. Values keep their type, and a missing value stays missing.
+
+Every feature holds one kind of value, so `transpose()` needs every feature to hold
+the same kind: all numbers, all text, all timestamps or all durations. Numbers of
+different dtypes are promoted to one dtype (an `int64` feature next to a `float64`
+feature gives `float64` values). Features of different kinds cannot be transposed,
+because a case would become a feature holding, say, a number and a text value
+together; `transpose()` raises `pluss::Error` instead. Select the features of one
+kind first, or use a `Registry`, which holds mixed kinds.
 
 ## Parameters
 
@@ -33,8 +35,13 @@ Display toggle for the returned `DataFrameView`, identical in behavior to
 ## Returns
 
 `DataFrameView`
-    A new frame where the original feature names are the case labels, and the
-    original case labels are the feature names, with every cell converted to text.
+    A new frame where the original feature names are the case labels and the
+    original case labels are the feature names, with values of the original kind.
+
+## Errors
+
+`pluss::Error` when the features hold different kinds (for example, one numeric
+feature and one text feature).
 
 ## Examples
 
@@ -50,6 +57,7 @@ auto orders_small = DataFrame({
 
 auto flipped = orders_small.transpose();
 std::cout << flipped;
+std::cout << flipped.dtypes();
 ```
 
 ### Output
@@ -62,23 +70,64 @@ units      | 2     5     1
 unit_price | 1200  45.5  NULL
 -----------------------------
 [2 cs x 3 feat]
+features  dtype
+--------  --------
+0  Series<float64>
+1  Series<float64>
+2  Series<float64>
 ```
 
-The original two features (`units`, `unit_price`) are now the row labels; the original
-three cases (default labels `0`, `1`, `2`) are now the feature names. `unit_price`'s
-missing third value became the literal text `"NULL"` — a text cell reading the word
-"NULL", not a typed missing value — because the result is text throughout. Note also
-that `1200.0` prints as `1200`: whole-valued floats are rendered without a trailing
-`.0` in the transposed text form.
+The original two features (`units`, `unit_price`) are now the case labels; the
+original three cases (default labels `0`, `1`, `2`) are now the feature names.
+`units` holds `int64` values and `unit_price` holds `float64` values, so every new
+feature is `float64`. `unit_price`'s missing third value is still missing in
+feature `2`.
+
+Example 2. Features of different kinds raise.
+
+```cpp
+using namespace pluss::table;
+
+auto people = DataFrame({
+    {"age",     Shelf(pluss::make_series({41, 29, 35}))},
+    {"job",     Shelf(pluss::make_note({"admin", "tech", "retired"}))},
+    {"balance", Shelf(pluss::make_series({900.0, 0.0, 1200.0}), pluss::make_series(std::vector<bool>{true, false, true}))},
+});
+
+try {
+    auto flipped = people.transpose();
+} catch (const pluss::Error& e) {
+    std::cout << e.message();
+}
+```
+
+### Output
+
+```text
+DataFrame::transpose: feature 'job' holds Note values and 'age' holds Series; a transposed feature would mix kinds. Transpose features of one kind, or use a Registry for mixed kinds
+```
+
+Feature `0` would have to hold `41`, `"admin"` and `900` together. Selecting the
+numeric features first gives a frame that transposes:
+
+```cpp
+std::cout << people.features({"age", "balance"}).transpose();
+```
+
+### Output
+
+```text
+==========================
+        | 0     1     2   
+--------------------------
+age     | 41    29    35  
+balance | 900   NULL  1200
+--------------------------
+[2 cs x 3 feat]
+```
 
 ## Notes
 
-- Every cell in the result is text, regardless of the original column's type — a
-  transposed frame is not meant for further numeric computation, only inspection.
-- A missing source cell becomes the literal text `"NULL"` (the word, as a text cell),
-  not a typed missing value — this is different from every other reshaping method in
-  this reference, which preserve an actual missing cell instead of a text
-  representation of one.
 - The new feature names come from the original case labels; if those labels would
   collide as feature names (for example, duplicate case labels), they are
   disambiguated automatically.
@@ -87,8 +136,7 @@ that `1200.0` prints as `1200`: whole-valued floats are rendered without a trail
 ## See Also
 
 - [`DataFrame::stack`](stack.md) / [`DataFrame::unstack`](unstack.md): reshape between
-  wide and long form while preserving each feature's original dtype, unlike
-  `transpose()`.
+  wide and long form.
 - [`DataFrame::to_string`](to_string.md): a plain-text rendering of the frame without
   swapping rows and features.
 - [`DataFrame::head`](head.md): another `DataFrameView`-returning method sharing the

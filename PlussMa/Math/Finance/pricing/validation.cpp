@@ -233,14 +233,16 @@ Report check(const market::State &mkt) {
   return r;
 }
 
-static Report check_controls(const module::Controls &c, const module::Model *model, const instrument::Vanilla &inst) {
+// model is null for a custom simulator, named by custom_name.
+static Report check_controls(const module::Controls &c, const module::Model *model, const instrument::Vanilla &inst,
+                             const std::string &custom_name = "Custom") {
   Report r;
   const auto supported = model ? supported_engines(model->kind()) : std::vector{Engine::MonteCarlo};
   if (std::find(supported.begin(), supported.end(), c.engine) == supported.end()) {
     std::string list;
     for (const auto e : supported) list += (list.empty() ? "" : ", ") + engine_label(e);
     error(r, "controls.engine",
-          engine_label(c.engine) + " is not supported for model " + (model ? model->name() : "Custom") + ". Supported engines: " + list);
+          engine_label(c.engine) + " is not supported for model " + (model ? model->name() : custom_name) + ". Supported engines: " + list);
   }
   const bool early = inst.exercise != ExerciseStyle::European;
   if (inst.exercise == ExerciseStyle::Bermudan && c.engine == Engine::Spectral) {
@@ -312,7 +314,7 @@ Report check(const module::Field &f) {
   r.merge(check(f.instrument));
   r.merge(check(f.market));
   if (f.custom) {
-    r.merge(check_controls(f.controls, nullptr, f.instrument));
+    r.merge(check_controls(f.controls, nullptr, f.instrument, f.custom->name));
     if (!f.custom->simulate) error(r, "custom.simulate", "a simulator is required");
     if (f.custom->vol && (!std::isfinite(*f.custom->vol) || *f.custom->vol <= 0.0))
       error(r, "custom.vol", "the vega parameter must be finite and positive");
