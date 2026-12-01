@@ -10,18 +10,16 @@ Ragged Ragged::defaults(Operation op) {
   switch (op) {
     case Operation::Reduce:
     case Operation::Plot:
+    case Operation::Rows:
       break;
     case Operation::Elementwise:
     case Operation::Relational:
-      p.absent = Absent::Null;
-      break;
+      break;  // absence stays absence: padding is the user's choice (absent Null, Fill, ...)
     case Operation::Pairwise:
       p.domain = Domain::Shortest;
       break;
     case Operation::Rectangular:
-      p.absent = Absent::Null;
-      p.materialize = Materialize::Pad;
-      break;
+      break;  // a ragged input is refused unless the user opts into padding
     case Operation::Persist:
       p.loss = Loss::Error;
       break;

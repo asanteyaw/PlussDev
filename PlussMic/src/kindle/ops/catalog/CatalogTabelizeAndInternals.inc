@@ -1,8 +1,24 @@
 pluss::table::DataFrame Catalog::tabelize(const TabelizePolicy& policy) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   if (empty()) return pluss::table::DataFrame(std::vector<std::pair<std::string, pluss::table::Shelf>>{});
+  // Called with the default policy: the policy the Catalog carries decides.
+  const TabelizePolicy plain{};
+  if (const auto carried = impl_ref_().policy_;
+      carried && policy.align == plain.align && policy.align_by == plain.align_by && policy.fill == plain.fill &&
+      !policy.fill_scalar && !policy.anchor && policy.include_label_feature == plain.include_label_feature)
+    return tabelize(*carried);
 
-  const auto plan = build_alignment_plan(impl_ref_().keys_, impl_ref_().streams_, policy);
+  const auto plan = [&] {
+    if (policy.align != Align::Strict) return build_alignment_plan(impl_ref_().keys_, impl_ref_().streams_, policy);
+    try {
+      return build_alignment_plan(impl_ref_().keys_, impl_ref_().streams_, policy);
+    } catch (const pluss::Error&) {
+      PLUSS_FAIL_FROM("Catalog::tabelize: the keys differ in length or labels, and padding is opt-in. Pad with nulls by "
+                      "tabelize({.align = Align::Outer}), with a value by adding .fill = FillPolicy::Scalar and "
+                      ".fill_scalar, or pass a RaggedPolicy with absent = Null or Fill",
+                      std::current_exception());
+    }
+  }();
   auto case_axis = plan.label_axis;
 
   std::vector<std::pair<std::string, pluss::table::Shelf>> out_cols;
@@ -65,14 +81,31 @@ detail::CatalogImpl& Catalog::mut_impl_() {
       copied.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i]);
     }
     auto title = impl_ref_().title_;
+    auto policy = impl_ref_().policy_;
     impl_ = pluss::msharp::make_intrusive<detail::CatalogImpl>(std::move(copied));
     impl_->title_ = std::move(title);
+    impl_->policy_ = std::move(policy);
   }
   return *impl_;
 }
 
 pluss::table::DataFrame Catalog::tabelize(const RaggedPolicy& policy) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  (void)RaggedLayout::of(*this, policy, "Catalog::tabelize");  // Exact / loss = Error are enforced here
+  const auto layout = RaggedLayout::of(*this, policy, "Catalog::tabelize");  // Exact / loss = Error are enforced here
+  // Padding is opt-in: a ragged Catalog needs absent = Null, Fill or a fill
+  // mode, or materialize = Pad, to become one table.
+  const bool pads = policy.absent != RaggedAbsent::Skip && policy.absent != RaggedAbsent::Error;
+  if (!pads && policy.materialize != RaggedMaterialize::Pad) {
+    std::optional<std::int64_t> length;
+    bool same = true;
+    for (const auto& stream : impl_ref_().streams_) {
+      if (length && *length != stream.size()) same = false;
+      length = stream.size();
+    }
+    PLUSS_CHECK(same || policy.domain == RaggedDomain::Shortest,
+                "Catalog::tabelize: the keys differ in length and the policy does not pad (absent Skip); padding is "
+                "opt-in: set absent = Null, Fill (with fill), ForwardFill or BackwardFill, or materialize = Pad");
+  }
+  (void)layout;
   return tabelize(to_tabelize(policy, "Catalog::tabelize"));
 }

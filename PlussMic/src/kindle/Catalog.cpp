@@ -97,7 +97,9 @@ Catalog project_catalog(const Catalog& catalog,
     PLUSS_CHECK(catalog.has(name), std::string(where) + ": unknown key '" + name + "'");
     out.emplace_back(name, catalog.keys(name));
   }
-  return Catalog(std::move(out));
+  Catalog projected(std::move(out));
+  if (auto policy = catalog.ragged()) return projected.ragged(*policy);  // a selection keeps the policy
+  return projected;
 }
 
 std::unordered_set<std::string> normalize_name_set(std::initializer_list<std::string_view> names) {
@@ -739,6 +741,7 @@ public:
   std::vector<Stream> streams_{};
   std::unordered_map<std::string, std::int64_t> key_to_pos_{};
   std::string title_{};
+  std::optional<RaggedPolicy> policy_{};  // the ragged policy the Catalog carries
 };
 } // namespace detail
 

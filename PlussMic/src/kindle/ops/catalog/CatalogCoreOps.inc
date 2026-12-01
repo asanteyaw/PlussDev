@@ -1,31 +1,47 @@
-Catalog Catalog::head(std::int64_t n) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].head(n));
+// Row selections. A row is an entry position across the keys (D2): by label
+// when every key is labelled, by position from the head otherwise. When every
+// key has the same rows each key is cut directly; otherwise the selection
+// runs on the row frame and each key keeps its own entries in the rows chosen
+// (see CatalogRows.inc).
+namespace {
+
+bool same_rows(const Catalog& catalog) {
+  const auto& keys = catalog.keys();
+  if (keys.empty()) return true;
+  const auto first = catalog.keys(keys.front());
+  for (const auto& key : keys) {
+    const auto stream = catalog.keys(key);
+    if (stream.size() != first.size() || stream.has_label() != first.has_label()) return false;
+    if (!stream.has_label()) continue;
+    const auto& a = *stream.label();
+    const auto& b = *first.label();
+    if (pluss::table::detail::same_payload(a, b)) continue;
+    // Equal labels, as tabelize's shared-label rule reads them.
+    if (a.kind() != b.kind() || pluss::table::detail::has_mask(a) || pluss::table::detail::has_mask(b) ||
+        a.eq(b).all().to_int() == 0)
+      return false;
   }
-  return Catalog(std::move(out));
+  return true;
+}
+
+template <typename PerKey, typename PerRow>
+Catalog select_rows(const Catalog& catalog, PerKey&& per_key, PerRow&& per_row);
+
+} // namespace
+
+Catalog Catalog::head(std::int64_t n) const {
+  return select_rows(*this, [&](const Stream& s) { return s.head(n); },
+                     [&](const pluss::table::DataFrame& f) { return pluss::table::DataFrame(f.head(n, false)); });
 }
 
 Catalog Catalog::tail(std::int64_t n) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].tail(n));
-  }
-  return Catalog(std::move(out));
+  return select_rows(*this, [&](const Stream& s) { return s.tail(n); },
+                     [&](const pluss::table::DataFrame& f) { return pluss::table::DataFrame(f.tail(n, false)); });
 }
 
 Catalog Catalog::slice(std::int64_t start, std::int64_t stop) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].slice(start, stop));
-  }
-  return Catalog(std::move(out));
+  return select_rows(*this, [&](const Stream& s) { return s.slice(start, stop); },
+                     [&](const pluss::table::DataFrame& f) { return f.slice(start, stop); });
 }
 
 Catalog Catalog::eloc(std::int64_t entry) const {
@@ -37,27 +53,19 @@ Catalog Catalog::eloc(std::int64_t start, std::int64_t stop) const {
 }
 
 Catalog Catalog::take(std::span<const std::int64_t> indices) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].take(indices));
-  }
-  return Catalog(std::move(out));
+  const std::vector<std::int64_t> rows(indices.begin(), indices.end());
+  return select_rows(*this, [&](const Stream& s) { return s.take(rows); },
+                     [&](const pluss::table::DataFrame& f) { return f.take(pluss::msharp::RangeView::Int(rows)); });
 }
 
+// n rows at random (a row keeps every key's entries together).
 Catalog Catalog::sample(std::int64_t n, std::optional<std::uint64_t> random_state) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   PLUSS_CHECK(n >= 0, "Catalog::sample: n must be >= 0");
   if (empty()) {
     return *this;
   }
-
-  const auto nrows = impl_ref_().streams_.front().size();
-  for (std::size_t i = 1; i < impl_ref_().streams_.size(); ++i) {
-    PLUSS_CHECK(impl_ref_().streams_[i].size() == nrows,
-                "Catalog::sample: requires aligned stream lengths");
-  }
+  const auto nrows = same_rows(*this) ? impl_ref_().streams_.front().size() : height();
   const auto clipped = std::clamp<std::int64_t>(n, 0, nrows);
   std::vector<std::int64_t> idx(static_cast<std::size_t>(nrows));
   std::iota(idx.begin(), idx.end(), static_cast<std::int64_t>(0));
@@ -67,18 +75,19 @@ Catalog Catalog::sample(std::int64_t n, std::optional<std::uint64_t> random_stat
   return take(idx);
 }
 
+// The rows where `condition` is true (one flag per row).
 Catalog Catalog::filter(const pluss::Series& condition) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   PLUSS_CHECK(condition.defined(), "Catalog::filter: condition is undefined");
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto& s = impl_ref_().streams_[i];
-    PLUSS_CHECK(s.size() == condition.numel(),
-                "Catalog::filter: mask length must match stream length for key '" + impl_ref_().keys_[i] + "'");
-    out.emplace_back(impl_ref_().keys_[i], s.filter(condition));
-  }
-  return Catalog(std::move(out));
+  return select_rows(*this,
+                     [&](const Stream& s) {
+                       PLUSS_CHECK(s.size() == condition.numel(), "Catalog::filter: the condition needs one flag per row");
+                       return s.filter(condition);
+                     },
+                     [&](const pluss::table::DataFrame& f) {
+                       PLUSS_CHECK(f.ncases() == condition.numel(), "Catalog::filter: the condition needs one flag per row");
+                       return f.filter(condition);
+                     });
 }
 
 Catalog Catalog::where(const pluss::Series& condition) const {

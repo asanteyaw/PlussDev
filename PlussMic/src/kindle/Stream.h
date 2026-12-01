@@ -827,7 +827,8 @@ Stream operator>=(const Stream& lhs, const Stream& rhs);
 
 // Elementwise `lhs op rhs` between streams that may differ in length, decided by
 // a RaggedPolicy (default: OpClass::Elementwise = longest domain, head aligned,
-// an absent operand makes the result null there; nothing dropped). op is one of
+// an operand absent at a position gives no result there (absent Skip): padding
+// is opt-in (absent Null pads with nulls, Fill with a value). op is one of
 // + - * / % == != < <= > >= (or add sub mul div mod eq ne lt le gt ge). Knobs:
 // domain Shortest/Exact, alignment Tail, absent Fill (uses policy.fill; numeric
 // streams, float result) / ForwardFill / BackwardFill / Error, loss Error.

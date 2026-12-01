@@ -9,8 +9,10 @@ namespace pluss::mic::Policy {
 
 // Shared observation policy. Table's dense domain is the fast case; Kindle
 // and Scribble can also use shorter, anchored, or sparse domains.
+// Rows: selecting or reordering rows (an entry position across keys), whose
+// defaults keep absence as absence and pad nothing.
 enum class Operation : std::uint8_t {
-  Reduce, Elementwise, Relational, Pairwise, Plot, Rectangular, Persist,
+  Reduce, Elementwise, Relational, Pairwise, Plot, Rectangular, Persist, Rows,
 };
 enum class Domain : std::uint8_t { Longest, Shortest, Exact, Anchor };
 enum class Matching : std::uint8_t { Head, Tail, Label };

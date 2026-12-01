@@ -91,8 +91,9 @@ Stream ragged_binary(const Stream& lhs, const Stream& rhs, std::string_view op, 
   PLUSS_CHECK(policy.alignment != RaggedAlignment::Label,
               "ragged_binary: label alignment is not supported here; align the streams by label first (Stream::align)");
   PLUSS_CHECK(policy.domain != RaggedDomain::Anchor, "ragged_binary: there is no named stream to anchor on");
-  PLUSS_CHECK(policy.absent != RaggedAbsent::Skip,
-              "ragged_binary: an absent operand cannot be skipped; use absent=Null, Fill or a fill mode, or domain=Shortest");
+  // absent Skip (the default): a position with an absent operand has no result,
+  // so the result holds the positions both operands have; nothing is padded.
+  const bool skip = policy.absent == RaggedAbsent::Skip;
   const auto kind = parse_binary_op(op);
   const std::int64_t n = lhs.size(), m = rhs.size();
   const std::int64_t longest = std::max(n, m), shortest = std::min(n, m);
@@ -102,17 +103,18 @@ Stream ragged_binary(const Stream& lhs, const Stream& rhs, std::string_view op, 
                 pluss::tils::OutputEngine::format("ragged_binary: streams have different lengths ({} vs {}) and the policy requires equal lengths", n, m));
     PLUSS_CHECK(policy.absent != RaggedAbsent::Error,
                 pluss::tils::OutputEngine::format("ragged_binary: streams have different lengths ({} vs {}) and absence is an error", n, m));
-    PLUSS_CHECK(!(policy.domain == RaggedDomain::Shortest && policy.loss == RaggedLoss::Error),
-                pluss::tils::OutputEngine::format("ragged_binary: domain=Shortest would drop {} record(s) and loss=Error refuses that",
+    PLUSS_CHECK(!((policy.domain == RaggedDomain::Shortest || skip) && policy.loss == RaggedLoss::Error),
+                pluss::tils::OutputEngine::format("ragged_binary: {} record(s) have no partner and loss=Error refuses to leave them out",
                             longest - shortest));
   }
 
-  const std::int64_t width = policy.domain == RaggedDomain::Shortest ? shortest : longest;
+  const bool narrow = policy.domain == RaggedDomain::Shortest || skip;
+  const std::int64_t width = narrow ? shortest : longest;
   // Position of each stream's first record in the shared index space.
   const bool tail = policy.alignment == RaggedAlignment::Tail;
   std::int64_t off_l = tail ? longest - n : 0, off_r = tail ? longest - m : 0;
   std::int64_t begin = 0;
-  if (policy.domain == RaggedDomain::Shortest) begin = tail ? longest - shortest : 0;
+  if (narrow) begin = tail ? longest - shortest : 0;
   // Shift so the kept window starts at index 0.
   off_l -= begin;
   off_r -= begin;

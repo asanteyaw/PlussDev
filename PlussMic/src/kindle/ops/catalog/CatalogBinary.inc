@@ -19,6 +19,12 @@ RaggedPolicy catalog_binary_default() {
   return policy;
 }
 
+// A result keeps the ragged policy its source carries.
+Catalog carry_policy(Catalog out, const Catalog& from) {
+  if (auto policy = from.ragged()) return out.ragged(*policy);
+  return out;
+}
+
 struct AlignedPair {
   pluss::table::Shelf left;
   pluss::table::Shelf right;
@@ -112,9 +118,13 @@ AlignedPair align_pair(const Stream& a, const Stream& b, const RaggedPolicy& pol
 }
 
 template <typename Op>
-Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolicy& policy, bool automatic,
+Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolicy& passed, bool automatic,
                        std::string_view where, Op&& op) {
   PLUSS_CHECK(lhs.defined() && rhs.defined(), std::string(where) + ": undefined catalog");
+  // No policy passed: the left Catalog's carried policy, applied literally.
+  const auto carried = automatic ? lhs.ragged() : std::nullopt;
+  const RaggedPolicy& policy = carried ? *carried : passed;
+  if (carried) automatic = false;
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(lhs.keys().size() + rhs.keys().size());
   for (const auto& key : lhs.keys()) {
@@ -132,7 +142,7 @@ Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolic
   }
   for (const auto& key : rhs.keys())
     if (!lhs.has(key)) out.emplace_back(key, rhs.keys(key));
-  return Catalog(std::move(out));
+  return carry_policy(Catalog(std::move(out)), lhs);
 }
 
 } // namespace

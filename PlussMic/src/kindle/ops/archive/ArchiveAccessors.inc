@@ -483,7 +483,7 @@ std::vector<pluss::table::DataFrame> archive_tabelized_frames(const Archive& arc
       catalogs.begin(),
       catalogs.end(),
       frames.begin(),
-      [](const Catalog& catalog) { return catalog.tabelize(); });
+      [](const Catalog& catalog) { return catalog.tabelize(TabelizePolicy{.align = Align::Outer}); });  // for drawing only
   return frames;
 }
 

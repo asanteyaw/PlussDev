@@ -107,9 +107,11 @@ SortedRows sorted_rows(const Catalog& base, const std::optional<RaggedPolicy>& g
                        std::string_view where) {
   SortedRows out;
   GroupPlan plan;
-  plan.policy = given.value_or(RaggedPolicy::defaults(pol::Operation::Reduce));
+  // The policy passed, else the one the Catalog carries, else the Rows defaults.
+  const auto resolved = resolve_policy(base, pol::Operation::Rows, given);
+  plan.policy = resolved.policy;
   plan.policy.validate(where);
-  plan.rf = catalog_row_frame(base, given ? std::optional<pol::Matching>(plan.policy.alignment) : std::nullopt);
+  plan.rf = catalog_row_frame(base, resolved.given ? std::optional<pol::Matching>(plan.policy.alignment) : std::nullopt);
   out.rf = plan.rf;
   const auto n = static_cast<std::size_t>(plan.rf.frame.ncases());
   const auto absent_of = [&](const std::string& key) -> const std::vector<bool>& {
@@ -141,6 +143,13 @@ SortedRows sorted_rows(const Catalog& base, const std::optional<RaggedPolicy>& g
     }
   }
   out.every_row = std::find(domain.begin(), domain.end(), false) == domain.end();
+  if (!out.every_row && plan.policy.loss == pol::Loss::Error)
+    for (const auto& key : base.keys()) {
+      const auto& a = absent_of(key);
+      for (std::size_t r = 0; r < n; ++r)
+        PLUSS_CHECK(domain[r] || (!a.empty() && a[r]),
+                    std::string(where) + ": the domain leaves out an entry of '" + key + "' (loss Error)");
+    }
   // What an absent sort-key entry sorts as.
   auto frame = plan.rf.frame;
   std::vector<bool> apart(n, false);  // Skip: rows kept apart, after the others
@@ -181,7 +190,7 @@ SortedRows sorted_rows(const Catalog& base, const std::optional<RaggedPolicy>& g
 Catalog sorted_catalog(const Catalog& base, const SortedRows& sorted, const std::vector<std::int64_t>& rows) {
   const auto frame = sorted.rf.frame.take(rows);
   if (sorted.rf.rectangular && sorted.every_row) return catalog_from_rows(base, sorted.rf, frame);
-  return catalog_from_rows_at(base, sorted.rf, frame, rows, false, true);
+  return catalog_from_rows_at(base, sorted.rf, frame, rows, false, true);  // both carry the policy
 }
 
 } // namespace

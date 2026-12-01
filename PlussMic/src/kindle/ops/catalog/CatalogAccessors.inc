@@ -2088,48 +2088,46 @@ Catalog CatalogNoteAccessor::fullmatch(std::string_view pattern) const {
   return keysel_.map_selected_([&](const Stream& stream) { return stream.nt().fullmatch(pattern); });
 }
 
-std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::findall(std::string_view pattern) const {
-  std::unordered_map<std::string, pluss::table::DataFrame> out;
-  out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().findall(pattern).tabelize());
-  return out;
+namespace {
+
+// The one key a text expansion reads, as DataFrame's single-feature rule.
+Stream one_text_key(const Catalog& base, const std::vector<std::string>& keys, std::string_view method) {
+  PLUSS_CHECK(keys.size() == 1, "Catalog::nt()." + std::string(method) +
+                                    " requires one key; select it with keys({\"name\"}).nt()");
+  const auto stream = base.keys(keys.front());
+  PLUSS_CHECK(stream.kind() == StreamKind::Note, "Catalog::nt()." + std::string(method) + ": the key must hold text");
+  return stream;
 }
 
-std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::findall(
+} // namespace
+
+Catalog CatalogNoteAccessor::findall(std::string_view pattern) const {
+  return one_text_key(keysel_.base_, keysel_.keys_, "findall").nt().findall(pattern);
+}
+
+Catalog CatalogNoteAccessor::findall(
     std::string_view pattern,
     const pluss::table::TextOptions& options) const {
-  std::unordered_map<std::string, pluss::table::DataFrame> out;
-  out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().findall(pattern, options).tabelize());
-  return out;
+  return one_text_key(keysel_.base_, keysel_.keys_, "findall").nt().findall(pattern, options);
 }
 
-std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::split(
+Catalog CatalogNoteAccessor::split(
     std::string_view delimiter,
     std::int64_t limit,
     std::string prefix) const {
-  std::unordered_map<std::string, pluss::table::DataFrame> out;
-  out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().split(delimiter, limit, prefix).tabelize());
-  return out;
+  return one_text_key(keysel_.base_, keysel_.keys_, "split").nt().split(delimiter, limit, prefix);
 }
 
-std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::split(
+Catalog CatalogNoteAccessor::split(
     std::string_view pattern,
     const pluss::table::TextOptions& options) const {
-  std::unordered_map<std::string, pluss::table::DataFrame> out;
-  out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().split(pattern, options).tabelize());
-  return out;
+  return one_text_key(keysel_.base_, keysel_.keys_, "split").nt().split(pattern, options);
 }
 
-std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::partition(
+Catalog CatalogNoteAccessor::partition(
     std::string_view separator,
     std::string prefix) const {
-  std::unordered_map<std::string, pluss::table::DataFrame> out;
-  out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().partition(separator, prefix).tabelize());
-  return out;
+  return one_text_key(keysel_.base_, keysel_.keys_, "partition").nt().partition(separator, prefix);
 }
 
 Catalog CatalogNoteAccessor::pad(std::int64_t width,
@@ -2152,13 +2150,10 @@ Catalog CatalogNoteAccessor::encode(std::string_view encoding) const {
   return keysel_.map_selected_([&](const Stream& stream) { return stream.nt().encode(encoding); });
 }
 
-std::unordered_map<std::string, pluss::table::DataFrame> CatalogNoteAccessor::indicate(
+Catalog CatalogNoteAccessor::indicate(
     std::string_view delimiter,
     std::string prefix) const {
-  std::unordered_map<std::string, pluss::table::DataFrame> out;
-  out.reserve(keysel_.keys_.size());
-  for (const auto& key : keysel_.keys_) out.emplace(key, keysel_.base_.keys(key).nt().indicate(delimiter, prefix).tabelize());
-  return out;
+  return one_text_key(keysel_.base_, keysel_.keys_, "indicate").nt().indicate(delimiter, prefix);
 }
 
 Catalog CatalogNoteAccessor::replace(std::string_view from, std::string_view to) const {

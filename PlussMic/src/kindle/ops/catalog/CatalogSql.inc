@@ -53,7 +53,10 @@ std::unordered_set<std::string> named_identifiers(std::string_view statement) {
 
 pluss::table::DataFrame rectangular(const Catalog& catalog, const CatalogSqlOptions& options, std::string_view name) {
   try {
-    return options.ragged ? catalog.tabelize(*options.ragged) : catalog.tabelize(options.tabelize);
+    // The policy passed in the options, else the one the Catalog carries, else the TabelizePolicy.
+    if (options.ragged) return catalog.tabelize(*options.ragged);
+    if (auto carried = catalog.ragged()) return catalog.tabelize(*carried);
+    return catalog.tabelize(options.tabelize);
   } catch (const pluss::Error&) {
     PLUSS_FAIL_FROM("Catalog::sql: '" + std::string(name) +
                         "' cannot be one rectangular table under this policy (the keys differ in length or labels). "

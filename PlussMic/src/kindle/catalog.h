@@ -159,6 +159,11 @@ struct CatalogReduceOptions {
   RaggedEnd ended{RaggedEnd::Skip};
   RaggedAnchor anchor{RaggedAnchor::Head};
   std::int64_t min_streams{1};
+  // The blueprint's ragged policy for a reduction across keys. When set it
+  // decides alignment, domain, absent entries, nulls and support instead of
+  // the fields above (which stay for existing calls); when unset and the
+  // Catalog carries a policy, the carried one is used.
+  std::optional<RaggedPolicy> ragged{};
 };
 
 struct KindelizePolicy {
@@ -171,8 +176,12 @@ struct KindelizePolicy {
 // default it pads: every record of the longest stream is kept and missing
 // ones become nulls. (It used to inner-join by label, which dropped ragged
 // records silently; ask for Align::Inner explicitly if that is what you want.)
+// The default is Strict: keys that share rows convert as they are, and a
+// ragged Catalog is refused. Padding is opt-in: Align::Outer (or Inner, Left,
+// Right) pads with nulls, FillPolicy::Scalar with fill_scalar pads with a
+// value, ForwardFill/BackwardFill with a neighbour.
 struct TabelizePolicy {
-  Align align{Align::Outer};
+  Align align{Align::Strict};
   AlignBy align_by{AlignBy::Label};
   FillPolicy fill{FillPolicy::Null};
   std::optional<double> fill_scalar{std::nullopt};
@@ -386,6 +395,13 @@ public:
   // The entry labels: the labels of the rows (an entry position across all
   // keys), as DataFrame::labels() gives the case labels.
   CatalogLabelAccessor labels() const;
+  // The blueprint's ragged policy this Catalog carries: every method that
+  // lines keys up (rows, reductions across keys, reshapes, grouping, sort,
+  // time-series pairing, SQL) uses it when no policy is passed to the call,
+  // and results carry it on. Without one, each method uses the defaults of
+  // its kind of operation, with labels aligned when every key has them.
+  Catalog ragged(const RaggedPolicy& policy) const;
+  std::optional<RaggedPolicy> ragged() const;
   // Grouping (F8) with DataFrame's options; the blueprint's ragged policy
   // decides which rows take part and what an absent entry is (see
   // CatalogGrouped).
@@ -593,6 +609,11 @@ public:
   Catalog observe(std::int64_t row) const;
   std::pair<Catalog, Catalog> split(double frac) const;
   std::pair<Catalog, Catalog> split(double frac, Axis axis, bool shuffle = false) const;
+  // DataFrame's other two forms: its options (axis Case is entries, Feature
+  // is keys) and a seeded, reproducible shuffle.
+  std::pair<Catalog, Catalog> split(double frac, const pluss::table::DataFrame::SplitOptions& options) const;
+  std::pair<Catalog, Catalog> split(double frac, std::uint64_t random_state, Axis axis = Axis::Entry,
+                                    bool shuffle = true) const;
   Catalog shownull(Axis axis = Axis::Entry, bool all = false) const;
   Catalog copy() const;
 
@@ -706,11 +727,13 @@ public:
   // isabsent: the key has no entry there; notnull: an existing cell with a
   // value. The three are disjoint and cover every position.
   Catalog isnull(const TabelizePolicy& policy) const;
-  Catalog isabsent(const TabelizePolicy& policy = {}) const;
+  // isabsent reports, and fillabsent pads (the user's explicit opt-in): both
+  // read the outer domain unless told otherwise.
+  Catalog isabsent(const TabelizePolicy& policy = {.align = Align::Outer}) const;
   Catalog notnull(const TabelizePolicy& policy) const;
   // Extend numeric keys to that domain and replace only absent cells.
   // Existing nulls remain null; nonnumeric keys are unchanged.
-  Catalog fillabsent(const pluss::mic::FillValue& value, const TabelizePolicy& policy = {}) const;
+  Catalog fillabsent(const pluss::mic::FillValue& value, const TabelizePolicy& policy = {.align = Align::Outer}) const;
   // One row per stream counting NULL / NaN / +inf / -inf / finite cells (see DataFrame::count_kinds); streams may differ in length.
   Catalog count_kinds() const;
   Catalog notnull() const;
@@ -1116,18 +1139,20 @@ public:
                 const pluss::table::TextOptions& options) const;
   Catalog matches(std::string_view pattern, bool full = false) const;
   Catalog fullmatch(std::string_view pattern) const;
-  std::unordered_map<std::string, pluss::table::DataFrame> findall(std::string_view pattern) const;
-  std::unordered_map<std::string, pluss::table::DataFrame> findall(
+  // The text expansions (findall, split, partition, indicate, extract) take
+  // one key, as DataFrame's do, and return Stream's Catalog for it.
+  Catalog findall(std::string_view pattern) const;
+  Catalog findall(
       std::string_view pattern,
       const pluss::table::TextOptions& options) const;
-  std::unordered_map<std::string, pluss::table::DataFrame> split(
+  Catalog split(
       std::string_view delimiter,
       std::int64_t limit = -1,
       std::string prefix = "part") const;
-  std::unordered_map<std::string, pluss::table::DataFrame> split(
+  Catalog split(
       std::string_view pattern,
       const pluss::table::TextOptions& options) const;
-  std::unordered_map<std::string, pluss::table::DataFrame> partition(
+  Catalog partition(
       std::string_view separator,
       std::string prefix = "part") const;
   Catalog pad(std::int64_t width,
@@ -1138,7 +1163,7 @@ public:
                 std::int64_t step = 1) const;
   Catalog normalize(pluss::table::UnicodeForm form = pluss::table::UnicodeForm::NFC) const;
   Catalog encode(std::string_view encoding = "base64") const;
-  std::unordered_map<std::string, pluss::table::DataFrame> indicate(
+  Catalog indicate(
       std::string_view delimiter = "|",
       std::string prefix = "") const;
   Catalog replace(std::string_view from, std::string_view to) const;

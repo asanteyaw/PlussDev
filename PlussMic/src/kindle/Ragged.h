@@ -85,6 +85,7 @@ struct RaggedLayout {
 // skipnull -> nulls. fill_scalar / label alignment have no jagged equivalent and
 // stay on the padding path (see CatalogReduceOptions).
 RaggedPolicy to_ragged(const CatalogReduceOptions& options);
+CatalogReduceOptions from_ragged(const RaggedPolicy& policy, const CatalogReduceOptions& base);
 
 // Tabelize: Strict/Inner/Outer (+ Left with an anchor stream) and the fill modes.
 RaggedPolicy to_ragged(const TabelizePolicy& policy);

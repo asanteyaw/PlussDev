@@ -393,3 +393,71 @@ rolling(20) on 3 keys, 1M rows: DataFrame 76 ms, Catalog 73 ms, ragged 81 ms.
   case selection on the row frame; tested for parity and on a ragged Catalog.
 - For F12: `eloc` and `take` slice each key by its own positions; on a
   labelled ragged Catalog that is not the same row (D2).
+
+### F12 — audit (2026-12-01)
+
+Done:
+- Return rule: `nt().findall/split/partition/indicate` returned a map of
+  DataFrames (padding ragged expansions); now one key, a Catalog, as
+  DataFrame's rule and Stream's result. `tabelize` is the only DataFrame out.
+- Row selections follow D2 rows: `eloc`, `slice`, `take`, `head`, `tail`,
+  `filter`, `sample` cut each key directly when every key has the same rows,
+  else select rows on the row frame (each key keeps its entries in them).
+  Before: per-key positions (wrong rows on labelled ragged Catalogs, `tail`
+  wrong on unlabelled ragged), `filter`/`sample` refused ragged Catalogs.
+- `split`: DataFrame's four forms (adds `split(frac, SplitOptions)` and the
+  seeded `split(frac, random_state, axis, shuffle)`, same rows as DataFrame).
+
+Policy audit (which cross-key methods honour the blueprint's Ragged policy):
+
+| Family | Policy taken | Fields honoured |
+|---|---|---|
+| group().by (F8) | Ragged | all nine |
+| sort() builder (F9) | Ragged | alignment, domain, absent; not loss |
+| add..gt, compare (F4) | Ragged | binary engine: alignment, domain, absent, materialize |
+| join, merge, combine | Ragged | join engine |
+| tabelize, sql one-table view | TabelizePolicy or Ragged | both |
+| sum mean min max var std across keys | CatalogReduceOptions | its own older vocabulary |
+| isnull notnull isabsent fillabsent | TabelizePolicy | alignment only |
+| corr covar corr_with describe mode percentiles (F3) | none | fixed outer union by label |
+| F5 row ops, F6 reshape, labels() edits, loc/eloc/take/head/tail/filter/sample, ts() pairing | none | fixed D2 rule (automatic alignment, longest domain, absence kept) |
+
+Proposed fix (awaiting the user's choice of how the policy is passed): a
+policy-aware row engine (`catalog_row_frame(catalog, policy)`: alignment,
+domain, anchor; absent, materialize, loss in one place) under every row
+method, CatalogReduceOptions and the TabelizePolicy predicates mapped onto
+the Ragged vocabulary (old fields kept), and loss in sort. Passing: (a) an
+overload per method, or (b) `ct.ragged(policy)` returning a Catalog that
+carries the policy for every row-engine method on it.
+
+### F12 — the policy system and opt-in padding (2026-12-01)
+
+Agreed with the user: (b), and no default pads.
+
+- One resolution for every method that lines keys up: the policy passed to
+  the call, else the one the Catalog carries (`ct.ragged(policy)`, read with
+  `ct.ragged()`; results and selections carry it on), else the blueprint's
+  defaults for the method's kind, with alignment automatic (labels when every
+  key has them). New kind `Operation::Rows` for row selection and order.
+- One policy-aware row engine (`catalog_row_frame`): alignment, domain
+  (Longest, Shortest, Exact, Anchor), loss, absent (Skip, Null, Fill,
+  ForwardFill, BackwardFill, Error) and materialize applied in one place, so
+  F3 statistics, F5 row ops, F6 reshapes, labels() edits, loc/eloc/take/
+  head/tail/filter/sample and ts() pairing all obey a carried policy.
+  Grouping, sort (now with loss), Catalog-with-Catalog operations, reductions
+  across keys (`CatalogReduceOptions::ragged`, or the carried policy;
+  `from_ragged` maps it onto the jagged kernel), tabelize and SQL resolve the
+  same way.
+- No default pads: every kind's default keeps absence (absent Skip,
+  materialize Preserve). `ragged_binary`/`combine` give results only where
+  both operands have entries by default; `tabelize()` (TabelizePolicy now
+  Strict by default) converts keys that share rows and refuses ragged ones,
+  naming the opt-in; joins and Locus pulls accept Skip (their unmatched-row
+  nulls come from the join type the user chose). Padding is opt-in: absent
+  Null (nulls), Fill (a value), ForwardFill/BackwardFill (a neighbour).
+  `fillabsent`/`isabsent` keep an outer default (they are the opt-in / a
+  report). Tests that read ragged Catalogs as tables now say so (`kPadded`).
+- Open: `fill` as any kind of value (FillValue) and absent Interpolate,
+  proposed to the user; Locus's own default policy (Outer by label) and the
+  plot accessors' alignment options are their own vocabularies, to review with
+  the bundle and plotting work.

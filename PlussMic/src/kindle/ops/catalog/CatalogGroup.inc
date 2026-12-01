@@ -63,9 +63,12 @@ GroupPlan plan_groups(const Catalog& base, const std::vector<std::string>& keys,
                       const pluss::table::DataFrame::GroupOptions& options, const std::optional<RaggedPolicy>& policy,
                       const std::vector<std::string>& involved, std::string_view where) {
   GroupPlan plan;
-  plan.policy = effective_policy(policy);
+  // The policy passed, else the one the Catalog carries, else the Reduce defaults.
+  const auto resolved = resolve_policy(base, pol::Operation::Reduce, policy);
+  plan.policy = resolved.policy;
+  plan.policy.validate(where);
   plan.keys = keys;
-  plan.rf = catalog_row_frame(base, policy ? std::optional<pol::Matching>(plan.policy.alignment) : std::nullopt);
+  plan.rf = catalog_row_frame(base, resolved.given ? std::optional<pol::Matching>(plan.policy.alignment) : std::nullopt);
   const auto rows = static_cast<std::size_t>(plan.rf.frame.ncases());
   const auto present = [&](const std::string& key) {
     const auto& a = plan.rf.absent[key_index(base, key, where)];
@@ -403,10 +406,10 @@ Catalog CatalogGrouped::agg(pluss::msharp::RangeView::Of<GroupSpec> specs) const
   auto plan = plan_groups(base_, keys_, options_, policy_, involved, "CatalogGrouped::agg");
   if (plain_grouping(base_, plan, involved)) {
     const auto frame = plan.rf.frame.features(std::vector<std::string_view>(involved.begin(), involved.end()));
-    return plain_frame_catalog(frame.group(options_).by(std::vector<std::string_view>(keys_.begin(), keys_.end())).agg(specs));
+    return carry_policy(plain_frame_catalog(frame.group(options_).by(std::vector<std::string_view>(keys_.begin(), keys_.end())).agg(specs)), base_);
   }
   index_groups(plan, options_, false);
-  return grouped_catalog(plan, reduce_specs(base_, plan, specs, options_, "CatalogGrouped::agg"));
+  return carry_policy(grouped_catalog(plan, reduce_specs(base_, plan, specs, options_, "CatalogGrouped::agg")), base_);
 }
 
 Catalog CatalogGrouped::agg(std::initializer_list<GroupSpec> specs) const {
@@ -445,7 +448,7 @@ Catalog CatalogGrouped::transform(pluss::msharp::RangeView::Of<GroupSpec> specs)
     }
     keyed.emplace_back(reduced.name, Stream::from_shelf(reduced.values.take(take)).with_label(labels.take(entries)));
   }
-  return Catalog(std::move(keyed));
+  return carry_policy(Catalog(std::move(keyed)), base_);
 }
 
 Catalog CatalogGrouped::transform(std::initializer_list<GroupSpec> specs) const {

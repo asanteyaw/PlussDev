@@ -24,6 +24,9 @@
 
 namespace {
 
+// Tests that read a ragged Catalog as one table opt in to padding (it is not a default).
+const pluss::kindle::TabelizePolicy kPadded{.align = pluss::kindle::Align::Outer};
+
 using pluss::kindle::Catalog;
 using pluss::kindle::CatalogReduceOptions;
 using pluss::kindle::Axis;
@@ -1081,19 +1084,19 @@ void test_ragged_policy_and_layout() {
 
   // The documented default for every operation class.
   expect(d(OpClass::Reduce) == RaggedPolicy{}, "Reduce: longest, head, skip absent, skip nulls, preserve");
-  expect(d(OpClass::Elementwise).absent == RaggedAbsent::Null && d(OpClass::Elementwise).domain == RaggedDomain::Longest,
-         "Elementwise: an absent operand makes the value unknown");
-  expect(d(OpClass::Relational).absent == RaggedAbsent::Null && d(OpClass::Relational).materialize == RaggedMaterialize::Preserve &&
-             d(OpClass::Relational).domain == RaggedDomain::Longest,
-         "Relational: keep every record, no-partner rows are nulls, stay ragged");
+  // No default pads: absence stays absence until the user opts in.
+  for (const auto c : {OpClass::Reduce, OpClass::Elementwise, OpClass::Relational, OpClass::Pairwise, OpClass::Plot,
+                       OpClass::Rectangular, OpClass::Persist, OpClass::Rows}) {
+    expect(d(c).absent == RaggedAbsent::Skip && d(c).materialize == RaggedMaterialize::Preserve,
+           "no kind of operation pads by default");
+  }
+  expect(d(OpClass::Elementwise).domain == RaggedDomain::Longest && d(OpClass::Relational).domain == RaggedDomain::Longest,
+         "Elementwise, Relational: every record considered");
   expect(d(OpClass::Pairwise).domain == RaggedDomain::Shortest, "Pairwise: complete pairs only");
-  expect(d(OpClass::Plot) == RaggedPolicy{}, "Plot: draw what exists");
-  expect(d(OpClass::Rectangular).materialize == RaggedMaterialize::Pad && d(OpClass::Rectangular).absent == RaggedAbsent::Null &&
-             d(OpClass::Rectangular).domain == RaggedDomain::Longest,
-         "Rectangular: pad with nulls, never trim");
+  expect(d(OpClass::Plot) == RaggedPolicy{} && d(OpClass::Rows) == RaggedPolicy{}, "Plot, Rows: draw or keep what exists");
   expect(d(OpClass::Persist).loss == RaggedLoss::Error, "Persist: lossless");
   for (const auto c : {OpClass::Reduce, OpClass::Elementwise, OpClass::Relational, OpClass::Pairwise, OpClass::Plot,
-                       OpClass::Rectangular, OpClass::Persist}) {
+                       OpClass::Rectangular, OpClass::Persist, OpClass::Rows}) {
     d(c).validate("defaults");  // every default is a valid policy
   }
 
@@ -1189,9 +1192,8 @@ void test_ragged_policy_and_layout() {
   expect(converted.domain == RaggedDomain::Shortest && converted.absent == RaggedAbsent::Null &&
              converted.alignment == RaggedAlignment::Tail && converted.min_support == 2 && converted.nulls == RaggedNulls::Propagate,
          "CatalogReduceOptions convert field by field");
-  expect(TabelizePolicy{}.align == Align::Outer, "tabelize now pads by default instead of inner-joining");
-  expect(to_ragged(TabelizePolicy{}).domain == RaggedDomain::Longest && to_ragged(TabelizePolicy{}).absent == RaggedAbsent::Null,
-         "the default TabelizePolicy is the Rectangular default");
+  expect(TabelizePolicy{}.align == Align::Strict, "tabelize does not pad by default: padding is opt-in");
+  expect(to_ragged(TabelizePolicy{}).domain == RaggedDomain::Exact, "the default TabelizePolicy refuses ragged keys");
   expect(to_tabelize(d(OpClass::Rectangular), "t").align == Align::Outer, "Rectangular maps to Outer");
   RaggedPolicy fill = d(OpClass::Rectangular);
   fill.absent = RaggedAbsent::Fill;
@@ -1201,12 +1203,16 @@ void test_ragged_policy_and_layout() {
   tail_policy.alignment = RaggedAlignment::Tail;
   expect_throw([&] { (void)to_tabelize(tail_policy, "t"); }, "tabelize cannot honour Tail alignment and must say so");
 
-  // tabelize pads by default and drops only when asked.
-  expect(catalog.tabelize().ncases() == 6, "default tabelize keeps every record of the longest stream");
+  // tabelize does not pad by default; padding and trimming are the user's choice.
+  expect_throw([&] { (void)catalog.tabelize(); }, "default tabelize refuses ragged keys");
+  expect(catalog.tabelize(TabelizePolicy{.align = Align::Outer}).ncases() == 6, "Align::Outer opts in to padding with nulls");
   TabelizePolicy inner;
   inner.align = Align::Inner;
   expect(catalog.tabelize(inner).ncases() == 3, "Align::Inner is still available explicitly");
-  expect(catalog.tabelize(d(OpClass::Rectangular)).ncases() == 6, "tabelize(RaggedPolicy) with the Rectangular defaults pads");
+  expect_throw([&] { (void)catalog.tabelize(d(OpClass::Rectangular)); }, "the Rectangular defaults do not pad either");
+  RaggedPolicy padded = d(OpClass::Rectangular);
+  padded.absent = RaggedAbsent::Null;
+  expect(catalog.tabelize(padded).ncases() == 6, "absent Null opts in to padding");
   RaggedPolicy cut = d(OpClass::Rectangular);
   cut.domain = RaggedDomain::Shortest;
   cut.loss = RaggedLoss::Error;
@@ -1278,7 +1284,7 @@ void test_observation_domains() {
       {"short", Stream(pluss::make_series({10.0, 0.0}), bool_mask({true, false}))},
       {"long", Stream(pluss::make_series({1.0, 2.0, 3.0}))},
   });
-  const auto frame = catalog.tabelize();
+  const auto frame = catalog.tabelize(kPadded);
   const auto short_nulls = frame.features("short").isnull().as_series().host<bool>();
   expect(short_nulls == std::vector<bool>({false, true, true}) &&
              frame.features("long").as_series().host<double>() ==
@@ -1289,7 +1295,7 @@ void test_observation_domains() {
   const Catalog exact(std::vector<std::pair<std::string, Stream>>{
       {"wide", Stream(pluss::make_series(std::vector<std::uint64_t>{precise, precise + 1}, {2}))},
   });
-  expect(exact.tabelize().features("wide").as_series().host<std::uint64_t>() ==
+  expect(exact.tabelize(kPadded).features("wide").as_series().host<std::uint64_t>() ==
              std::vector<std::uint64_t>({precise, precise + 1}),
          "rectangular interop preserves wide integers without text conversion");
 }
@@ -1324,8 +1330,9 @@ void test_catalog_join_policy() {
   bad_policy.ragged.alignment = RaggedAlignment::Label;
   expect_throw([&] { (void)left.join(right, spec, bad_policy); }, "label alignment is not a join mode");
   CatalogJoinOptions bad_absent;
-  bad_absent.ragged.absent = RaggedAbsent::Skip;
-  expect_throw([&] { (void)left.join(right, spec, bad_absent); }, "a join cannot skip rows that have no partner");
+  bad_absent.ragged.absent = RaggedAbsent::Fill;
+  bad_absent.ragged.fill = 0.0;
+  expect_throw([&] { (void)left.join(right, spec, bad_absent); }, "a join has no padding to fill: absent must be Skip or Null");
 }
 
 
@@ -1682,20 +1689,20 @@ void test_catalog_observation_states() {
   expect(catalog.isabsent().keys("short").as_series().host<bool>() ==
              std::vector<bool>({false, true, true}),
          "Catalog::isabsent should mark positions beyond a stream's domain");
-  expect(catalog.isnull(pluss::kindle::TabelizePolicy{}).keys("long").as_series().host<bool>() ==
+  expect(catalog.isnull(pluss::kindle::TabelizePolicy{.align = pluss::kindle::Align::Outer}).keys("long").as_series().host<bool>() ==
              std::vector<bool>({false, true, false}),
          "Catalog::isnull(policy) should mark existing null cells only");
-  expect(catalog.isnull(pluss::kindle::TabelizePolicy{}).keys("short").as_series().host<bool>() ==
+  expect(catalog.isnull(pluss::kindle::TabelizePolicy{.align = pluss::kindle::Align::Outer}).keys("short").as_series().host<bool>() ==
              std::vector<bool>({false, false, false}),
          "Catalog::isnull(policy) should not classify absent cells as null");
-  expect(catalog.notnull(pluss::kindle::TabelizePolicy{}).keys("long").as_series().host<bool>() ==
+  expect(catalog.notnull(pluss::kindle::TabelizePolicy{.align = pluss::kindle::Align::Outer}).keys("long").as_series().host<bool>() ==
              std::vector<bool>({true, false, true}),
          "Catalog::notnull(policy) should mark existing valid cells only");
   const auto filled = catalog.fillabsent(0.0);
   expect(filled.keys("short").as_series().host<double>() ==
              std::vector<double>({2.0, 0.0, 0.0}),
          "Catalog::fillabsent should extend and fill only missing positions");
-  expect(filled.isnull(pluss::kindle::TabelizePolicy{}).keys("long").as_series().host<bool>() ==
+  expect(filled.isnull(pluss::kindle::TabelizePolicy{.align = pluss::kindle::Align::Outer}).keys("long").as_series().host<bool>() ==
              std::vector<bool>({false, true, false}),
          "Catalog::fillabsent should preserve existing null cells");
   expect(filled.isabsent().keys("short").as_series().host<bool>() ==
@@ -1934,7 +1941,7 @@ void test_catalog_mutation_tabelize_io() {
       {"city", pluss::make_note({"Accra", "Tema", "Kumasi"})},
       {"units", pluss::make_series({10.0, 7.0, 12.0})},
   });
-  const auto default_cases_roundtrip = default_cases.kindelize().tabelize();
+  const auto default_cases_roundtrip = default_cases.kindelize().tabelize(kPadded);
   expect(default_cases_roundtrip.equals(default_cases),
          "kindelize/tabelize should preserve a numeric default case axis");
 
@@ -2178,8 +2185,8 @@ void test_archive_to_table_bridge() {
   expect(ndistinct.catalog(0).keys("city").size() == 1,
          "Archive::keys().ndistinct should produce scalar streams for selected keys");
 
-  const auto atlas_a = archive.tabelize();
-  const auto atlas_b = archive.tabelize();
+  const auto atlas_a = archive.tabelize(kPadded);
+  const auto atlas_b = archive.tabelize(kPadded);
   expect(atlas_a.depth() == atlas_b.depth(), "Archive::tabelize depth mismatch");
   expect(atlas_a.ncases() == atlas_b.ncases(), "Archive::tabelize nrows mismatch");
   expect(atlas_a.nfeatures() == atlas_b.nfeatures(), "Archive::tabelize ncols mismatch");
@@ -2603,16 +2610,21 @@ void test_ragged_binary() {
   const auto a = dstream({1, 2, 3, 4, 5});
   const auto b = dstream({10, 20, 30});
 
-  // Default: longest domain, absent operand -> null; nothing dropped.
+  // Default: an operand absent at a position gives no result there (nothing padded).
   const auto sum = pluss::kindle::ragged_binary(a, b, "+");
-  expect(sum.size() == 5, "default keeps the longest extent");
-  expect(stream_valid(sum) == std::vector<bool>({true, true, true, false, false}),
-         "absent operand gives null, present pairs stay valid");
-  expect(near_all({stream_values(sum)[0], stream_values(sum)[1], stream_values(sum)[2]}, {11, 22, 33}),
-         "valid positions hold the pairwise sums");
-  // Symmetric: absent on the left.
+  expect(sum.size() == 3 && near_all(stream_values(sum), {11, 22, 33}), "default: only the positions both operands have");
   const auto rsum = pluss::kindle::ragged_binary(b, a, "+");
-  expect(rsum.size() == 5 && stream_valid(rsum) == stream_valid(sum), "operand order does not change the shape");
+  expect(rsum.size() == 3, "operand order does not change the shape");
+  auto keep_skip = RaggedPolicy::defaults(OpClass::Elementwise);
+  keep_skip.loss = RaggedLoss::Error;
+  expect_throw([&] { (void)pluss::kindle::ragged_binary(a, b, "+", keep_skip); },
+               "loss=Error refuses to leave out the entries without a partner");
+  // Padding is opt-in: absent = Null pads with nulls over the longest extent.
+  auto padded = RaggedPolicy::defaults(OpClass::Elementwise);
+  padded.absent = RaggedAbsent::Null;
+  const auto pad = pluss::kindle::ragged_binary(a, b, "+", padded);
+  expect(pad.size() == 5 && stream_valid(pad) == std::vector<bool>({true, true, true, false, false}),
+         "absent Null: the absent operand gives a null, present pairs stay valid");
 
   // Equal lengths equal the plain operator.
   const auto same = pluss::kindle::ragged_binary(a, dstream({1, 1, 1, 1, 1}), "-");
@@ -2627,6 +2639,9 @@ void test_ragged_binary() {
 
   auto tail = RaggedPolicy::defaults(OpClass::Elementwise);
   tail.alignment = RaggedAlignment::Tail;
+  expect(near_all(stream_values(pluss::kindle::ragged_binary(a, b, "+", tail)), {13, 24, 35}),
+         "Tail alignment, default absent Skip: only the aligned positions");
+  tail.absent = RaggedAbsent::Null;  // opt in to padding
   const auto tl = pluss::kindle::ragged_binary(a, b, "+", tail);  // b lines up with a[2..4]
   expect(stream_valid(tl) == std::vector<bool>({false, false, true, true, true}) &&
              near_all({stream_values(tl)[2], stream_values(tl)[3], stream_values(tl)[4]}, {13, 24, 35}),
@@ -2654,13 +2669,13 @@ void test_ragged_binary() {
 
   // Comparison of ragged streams, and nulls already in the data stay null.
   const auto cmp = pluss::kindle::ragged_binary(a, b, ">");
-  expect(cmp.size() == 5, "comparisons are ragged-aware too");
+  expect(cmp.size() == 3, "comparisons are ragged-aware too: the positions both have");
 
   // Catalog level.
   const Catalog cat(std::vector<std::pair<std::string, Stream>>{{"x", a}, {"y", b}});
   const auto out = cat.combine("x", "y", "+");
-  expect(out.has("x+y") && out.get("x+y")->size() == 5 && out.get("x")->size() == 5 && out.get("y")->size() == 3,
-         "combine adds the result and leaves the operands ragged");
+  expect(out.has("x+y") && out.get("x+y")->size() == 3 && out.get("x")->size() == 5 && out.get("y")->size() == 3,
+         "combine adds the result (where both operands have entries) and leaves the operands ragged");
   expect_throw([&] { (void)cat.combine("x", "nope", "+"); }, "combine rejects unknown keys");
 }
 
@@ -2804,12 +2819,12 @@ void test_tabelize_fast_paths() {
   };
 
   // Shared labels: identity.
-  const auto same = full.tabelize();
+  const auto same = full.tabelize(kPadded);
   expect(same.ncases() == 8 && *value_at(same, "a", 7) == 70.0, "shared labels tabelize as identity");
 
   // b keeps only its last three rows (labels 5..7); a is complete.
   auto tailed = full.set("b", full.keys("b").tail(3));
-  const auto outer = tailed.tabelize();
+  const auto outer = tailed.tabelize(kPadded);
   expect(outer.ncases() == 8, "outer keeps every label");
   for (std::int64_t r = 0; r < 8; ++r) {
     expect(label_at(outer, r) == r, "outer label order follows the longest stream");
@@ -2823,7 +2838,7 @@ void test_tabelize_fast_paths() {
   // starts with its labels; the frame must follow that order, not the
   // longest stream's.
   auto tail_first = pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"b", full.keys("b").tail(3)}, {"a", full.keys("a")}});
-  const auto ordered = tail_first.tabelize();
+  const auto ordered = tail_first.tabelize(kPadded);
   expect(ordered.ncases() == 8 && label_at(ordered, 0) == 5 && label_at(ordered, 3) == 0,
          "outer union keeps the anchor's labels first");
   expect(*value_at(ordered, "a", 0) == 50.0 && *value_at(ordered, "b", 0) == 5.0 && !value_at(ordered, "b", 3),
@@ -2831,7 +2846,7 @@ void test_tabelize_fast_paths() {
 
   // Head-shortened stream first: the union equals the longest stream's order.
   auto head_first = pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"b", full.keys("b").head(5)}, {"a", full.keys("a")}});
-  const auto head_outer = head_first.tabelize();
+  const auto head_outer = head_first.tabelize(kPadded);
   expect(head_outer.ncases() == 8 && label_at(head_outer, 7) == 7 && !value_at(head_outer, "b", 6) &&
              *value_at(head_outer, "b", 4) == 4.0,
          "head-shortened anchor: union in the longest stream's order, padded");
@@ -2843,7 +2858,7 @@ void test_tabelize_fast_paths() {
   auto dup = pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2}))
                  .with_label(Shelf(pluss::make_series(std::vector<std::int64_t>{3, 3})));
   const auto dup_frame =
-      pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"x", dup}, {"y", dup}}).tabelize();
+      pluss::kindle::Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{{"x", dup}, {"y", dup}}).tabelize(kPadded);
   expect(dup_frame.ncases() == 2 && label_at(dup_frame, 0) == 3 && label_at(dup_frame, 1) == 3,
          "shared repeated labels keep their rows in order");
   // Repeated labels that must be matched across keys are ambiguous.
@@ -2898,7 +2913,7 @@ void test_catalog_elementwise_parity() {
   });
   const auto ct = df.kindelize();
   const auto same = [](const pluss::kindle::Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
-    expect(c.tabelize().equals(d), std::string("Catalog matches DataFrame: ") + std::string(what));
+    expect(c.tabelize(kPadded).equals(d), std::string("Catalog matches DataFrame: ") + std::string(what));
   };
   same(ct.truediv(2.0), df.truediv(2.0), "truediv");
   same(ct.rtruediv(2.0), df.rtruediv(2.0), "rtruediv");
@@ -2994,10 +3009,10 @@ void test_catalog_reduction_parity() {
     check(same_reduction(ct.kurtosis(axis), df.kurtosis(ta)), "kurtosis");
     check(same_reduction(ct.se(axis), df.se(ta)), "se");
   }
-  expect(ct.percentiles().tabelize().equals(df.percentiles()), "percentiles match DataFrame");
-  expect(ct.describe().tabelize().equals(pluss::table::DataFrame(df.describe())), "describe matches DataFrame");
-  expect(ct.corr().tabelize().equals(pluss::table::DataFrame(df.corr())), "corr matches DataFrame");
-  expect(ct.covar().tabelize().equals(pluss::table::DataFrame(df.covar())), "covar matches DataFrame");
+  expect(ct.percentiles().tabelize(kPadded).equals(df.percentiles()), "percentiles match DataFrame");
+  expect(ct.describe().tabelize(kPadded).equals(pluss::table::DataFrame(df.describe())), "describe matches DataFrame");
+  expect(ct.corr().tabelize(kPadded).equals(pluss::table::DataFrame(df.corr())), "corr matches DataFrame");
+  expect(ct.covar().tabelize(kPadded).equals(pluss::table::DataFrame(df.covar())), "covar matches DataFrame");
   check(same_reduction(ct.corr_with(ct), df.corr_with(df)), "corr_with");
   const auto modes = ct.mode();
   for (const auto& key : ct.keys())
@@ -3068,7 +3083,7 @@ void test_catalog_binary() {
                               {"y", Shelf(pluss::make_series(std::vector<double>{1, 3, 7, 0}))}});
   const auto c1 = d1.kindelize(), c2 = d2.kindelize();
   const auto same = [](const Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
-    expect(c.tabelize().equals(d), std::string("Catalog with Catalog matches DataFrame: ") + std::string(what));
+    expect(c.tabelize(kPadded).equals(d), std::string("Catalog with Catalog matches DataFrame: ") + std::string(what));
   };
   same(c1.add(c2), d1.add(d2), "add");
   same(c1.sub(c2), d1.sub(d2), "sub");
@@ -3106,6 +3121,7 @@ void test_catalog_binary() {
   expect(sum.keys("v").size() == 3 && sum.keys("v").as_series().items<double>()[2] == 33.0,
          "default: entries both sides have; the rest stay absent");
   auto nulls = RaggedPolicy::defaults(pluss::kindle::OpClass::Elementwise);
+  nulls.absent = pluss::kindle::RaggedAbsent::Null;  // opt in to padding
   const auto outer = a.add(b, nulls);
   expect(outer.keys("v").size() == 5 && outer.keys("v").nnull() == 2, "absent = Null materializes the outer domain");
   auto fill = nulls;
@@ -3146,7 +3162,7 @@ void test_catalog_rows() {
   });
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
-    expect(c.tabelize().equals(d), std::string("row operation matches DataFrame: ") + std::string(what));
+    expect(c.tabelize(kPadded).equals(d), std::string("row operation matches DataFrame: ") + std::string(what));
   };
   same(ct.arrange({"a"}), df.arrange({"a"}), "arrange");
   same(ct.arrange({"a", "b"}, false), df.arrange({"a", "b"}, false), "arrange descending, two keys");
@@ -3181,7 +3197,7 @@ void test_catalog_rows() {
   expect(a_vals == std::vector<double>({1, 2, 3, 5}), "the sort key is ordered");
   expect(b_vals == std::vector<double>({10, 30}) && b_rows == std::vector<std::int64_t>({1, 0}),
          "a shorter key keeps only its entries, labelled by row, in the new order");
-  const auto realigned = sorted.tabelize();
+  const auto realigned = sorted.tabelize(kPadded);
   expect(realigned.ncases() == 4, "the keys line up again by row label");
 
   // An absent entry and a null entry are not duplicates.
@@ -3214,7 +3230,7 @@ void test_catalog_labels() {
   const auto df = plain.labels().set(text_note({"z", "x", "y"}));
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const pluss::table::DataFrame& d, std::string_view what) {
-    expect(c.tabelize().equals(d), std::string("labels() matches DataFrame: ") + std::string(what));
+    expect(c.tabelize(kPadded).equals(d), std::string("labels() matches DataFrame: ") + std::string(what));
   };
   expect(ct.labels().has(), "labels().has: every key carries entry labels");
   const auto multi_ct = ct.labels().set(std::vector<std::string_view>{"a", "b"}, false, "|");
@@ -3267,7 +3283,7 @@ void test_catalog_reshape() {
   });
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     const bool ok = got.features() == d.features() && got.ncases() == d.ncases() &&
                     [&] {
                       for (const auto& key : d.features())
@@ -3363,7 +3379,7 @@ void test_catalog_sql() {
   });
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     bool ok = got.features() == d.features() && got.ncases() == d.ncases();
     for (const auto& key : d.features())
       ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
@@ -3434,6 +3450,7 @@ void test_catalog_sql() {
          "labelled keys join by their labels");
   pluss::kindle::CatalogSqlOptions blueprint;
   blueprint.ragged = pluss::kindle::RaggedPolicy::defaults(pluss::mic::Policy::Operation::Rectangular);
+  blueprint.ragged->absent = pluss::mic::Policy::Absent::Null;  // padding is opt-in
   expect(ragged.sql(blueprint).execute("SELECT a, b FROM df").keys("a").size() == 3,
          "the blueprint's ragged policy builds the one-table view");
   const auto prepared_keys = ragged.prep_sql("SELECT COUNT(*) AS n FROM {@key}");
@@ -3462,7 +3479,7 @@ void test_catalog_grouping() {
   });
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     bool ok = got.features() == d.features() && got.ncases() == d.ncases();
     for (const auto& key : d.features())
       ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
@@ -3558,7 +3575,7 @@ void test_catalog_grouping() {
       {"v", Stream(pluss::make_series(std::vector<double>{5, 7}))}});
   const auto kept = partial.group().by("city").sum();
   expect(kept.keys("city").size() == 3 && kept.keys("v_sum").size() == 2, "Preserve: v has no entry for group C");
-  const auto aligned = kept.tabelize();
+  const auto aligned = kept.tabelize(kPadded);
   expect(aligned.ncases() == 3, "the result keys line up by group");
   policy = RaggedPolicy::defaults(pol::Operation::Reduce);
   policy.materialize = pol::Materialize::Pad;
@@ -3583,7 +3600,7 @@ void test_catalog_sort_builder() {
   });
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     bool ok = got.features() == d.features() && got.ncases() == d.ncases();
     for (const auto& key : d.features())
       ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
@@ -3660,7 +3677,7 @@ void test_catalog_time_series() {
   }, axis);
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     bool ok = got.ncases() == d.ncases();
     for (const auto& key : d.features())
       ok = ok && got.get(key).has_value() &&
@@ -3726,7 +3743,7 @@ void test_catalog_extract_and_span() {
   using pluss::kindle::Catalog;
   using pluss::kindle::Stream;
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     bool ok = got.ncases() == d.ncases() && got.features().size() == d.features().size();
     for (const auto& key : d.features())
       ok = ok && got.get(key).has_value() &&
@@ -3766,7 +3783,7 @@ void test_catalog_loc() {
                       .labels().set(text_note({"p", "q", "r", "s"}));
   const auto ct = df.kindelize();
   const auto same = [](const Catalog& c, const DataFrame& d, std::string_view what) {
-    const auto got = c.tabelize();
+    const auto got = c.tabelize(kPadded);
     bool ok = got.ncases() == d.ncases() && got.features() == d.features();
     for (const auto& key : d.features())
       ok = ok && DataFrame({{key, pluss::table::detail::clear_labels(got.features(key))}})
@@ -3792,6 +3809,137 @@ void test_catalog_loc() {
   expect(from_q.keys("v").as_series().items<double>() == std::vector<double>({2, 3, 4}) &&
              from_q.keys("w").as_series().items<double>() == std::vector<double>({20, 40}),
          "rows q to s: each key keeps its own entries in them");
+}
+
+void test_catalog_row_selection_audit() {
+  using pluss::table::DataFrame;
+  using pluss::table::Shelf;
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const auto values = [](const Catalog& c, const std::string& key) { return c.keys(key).as_series().items<double>(); };
+  // Labelled ragged: v has rows p q r s, w only q and s.
+  const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4})).with_label(Shelf(text_note({"p", "q", "r", "s"})))},
+      {"w", Stream(pluss::make_series(std::vector<double>{20, 40})).with_label(Shelf(text_note({"q", "s"})))}});
+  const auto first = ragged.eloc(0);
+  expect(values(first, "v") == std::vector<double>({1}) && first.keys("w").size() == 0,
+         "eloc(0) is row p: w has no entry there (it used to give w's first entry, q)");
+  const auto rows13 = ragged.take(std::vector<std::int64_t>{1, 3});
+  expect(values(rows13, "v") == std::vector<double>({2, 4}) && values(rows13, "w") == std::vector<double>({20, 40}),
+         "take rows 1 and 3 (q, s): both keys have them");
+  expect(values(ragged.head(2), "w") == std::vector<double>({20}), "head(2) is rows p, q: w has q only");
+  expect(values(ragged.tail(2), "w") == std::vector<double>({40}) && values(ragged.tail(2), "v") == std::vector<double>({3, 4}),
+         "tail(2) is rows r, s");
+  const auto kept = ragged.filter(pluss::make_series(std::vector<bool>{false, true, true, false}));
+  expect(values(kept, "v") == std::vector<double>({2, 3}) && values(kept, "w") == std::vector<double>({20}),
+         "filter takes one flag per row (it used to refuse a ragged Catalog)");
+  expect(ragged.sample(4, 7).keys("v").size() == 4 && ragged.sample(4, 7).keys("w").size() == 2,
+         "sample draws rows; each key keeps its own entries in them");
+  // Unlabelled ragged: rows are positions from the head, so tail is the last rows.
+  const auto heads = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20}))}});
+  expect(heads.tail(2).keys("b").size() == 0 && values(heads.tail(2), "a") == std::vector<double>({3, 4}),
+         "tail(2) is rows 2 and 3, which b does not reach");
+  expect(values(heads.eloc(1), "b") == std::vector<double>({20}), "eloc on positional rows is unchanged");
+
+  // Text expansions return a Catalog for one key and keep its raggedness.
+  const auto text = Catalog(std::vector<std::pair<std::string, Stream>>{{"s", Stream(text_note({"a1b22", "c333"}))}});
+  const auto found = text.nt().findall("[0-9]+", {.regex = true});
+  expect(found.nkeys() > 0, "findall returns a Catalog");
+  const auto two = Catalog(std::vector<std::pair<std::string, Stream>>{{"s", Stream(text_note({"a"}))}, {"t", Stream(text_note({"b"}))}});
+  expect_pluss_error([&] { (void)two.nt().split("-"); }, "a text expansion needs exactly one key");
+
+  // split: DataFrame's four forms, the seeded one reproducibly.
+  const auto df = DataFrame({{"x", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5, 6, 7, 8}))}});
+  const auto ct = df.kindelize();
+  const auto seeded = ct.split(0.5, std::uint64_t{11});
+  const auto df_seeded = df.split(0.5, std::uint64_t{11});
+  expect(values(seeded.first, "x") == df_seeded.first.features("x").as_series().items<double>() &&
+             values(seeded.second, "x") == df_seeded.second.features("x").as_series().items<double>(),
+         "split with a seed draws DataFrame's rows");
+  const auto by_options = ct.split(0.5, DataFrame::SplitOptions{.shuffle = true, .random_state = 11});
+  expect(values(by_options.first, "x") == values(seeded.first, "x"), "split with options is the same split");
+}
+
+void test_catalog_policy_system() {
+  using pluss::kindle::Catalog;
+  using pluss::kindle::RaggedPolicy;
+  using pluss::kindle::Stream;
+  namespace pol = pluss::mic::Policy;
+  const auto values = [](const Catalog& c, const std::string& key) {
+    return c.keys(key).as_series().to(pluss::codem::ScalarType::Float64).items<double>();
+  };
+  // a has rows 0-3, b rows 0-1.
+  const auto ct = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20}))}});
+  expect(!ct.ragged().has_value(), "a new Catalog carries no policy");
+
+  // No policy: the Rows defaults keep absence (nothing padded).
+  expect(ct.head(10).keys("b").size() == 2 && ct.head(10).keys("a").size() == 4, "default: absence stays absence");
+
+  // Carried domain Shortest: only rows every key has.
+  auto shortest = RaggedPolicy::defaults(pol::Operation::Rows);
+  shortest.domain = pol::Domain::Shortest;
+  const auto narrow = ct.ragged(shortest);
+  expect(narrow.ragged().has_value() && narrow.ragged()->domain == pol::Domain::Shortest, "ragged(p) carries p");
+  expect(values(narrow.head(10), "a") == std::vector<double>({1, 2}), "head under Shortest: rows 0-1 only");
+  expect(values(narrow.sort().by("a").desc().yield(), "a") == std::vector<double>({2, 1}), "sort under Shortest");
+  expect(narrow.head(10).ragged().has_value() && narrow.keys({"a"}).ragged().has_value(),
+         "results and selections carry the policy on");
+  shortest.loss = pol::Loss::Error;
+  expect_pluss_error([&] { (void)ct.ragged(shortest).head(10); }, "loss Error refuses to leave a's rows 2-3 out");
+
+  // Carried padding (opt-in): absent Null, Fill, ForwardFill.
+  auto nulls = RaggedPolicy::defaults(pol::Operation::Rows);
+  nulls.absent = pol::Absent::Null;
+  const auto pad_null = ct.ragged(nulls).head(10);
+  expect(pad_null.keys("b").size() == 4 && pad_null.keys("b").isnull().as_series().items<bool>() ==
+                                                std::vector<bool>({false, false, true, true}),
+         "absent Null pads b with nulls");
+  auto fill = RaggedPolicy::defaults(pol::Operation::Rows);
+  fill.absent = pol::Absent::Fill;
+  fill.fill = 0.0;
+  expect(values(ct.ragged(fill).head(10), "b") == std::vector<double>({10, 20, 0, 0}), "absent Fill pads with the value");
+  auto ffill = RaggedPolicy::defaults(pol::Operation::Rows);
+  ffill.absent = pol::Absent::ForwardFill;
+  expect(values(ct.ragged(ffill).head(10), "b") == std::vector<double>({10, 20, 20, 20}), "absent ForwardFill pads with the neighbour");
+  auto refuse = RaggedPolicy::defaults(pol::Operation::Rows);
+  refuse.absent = pol::Absent::Error;
+  expect_pluss_error([&] { (void)ct.ragged(refuse).head(10); }, "absent Error refuses a ragged Catalog");
+
+  // Carried alignment Tail: b lines up with a's last rows.
+  auto tail = RaggedPolicy::defaults(pol::Operation::Rows);
+  tail.alignment = pol::Matching::Tail;
+  const auto last = ct.ragged(tail).tail(1);
+  expect(values(last, "a") == std::vector<double>({4}) && values(last, "b") == std::vector<double>({20}),
+         "Tail alignment: the last row holds a's 4 and b's 20");
+
+  // Grouping, binary operations, reductions across keys, tabelize and SQL use the carried policy.
+  const auto groups = Catalog(std::vector<std::pair<std::string, Stream>>{
+      {"g", Stream(text_note({"x", "y", "x", "y"}))}, {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))}});
+  auto g_short = RaggedPolicy::defaults(pol::Operation::Reduce);
+  g_short.domain = pol::Domain::Shortest;
+  expect(values(groups.ragged(g_short).group().by("g").sum(), "v_sum") == std::vector<double>({4, 2}),
+         "grouping reads the carried policy");
+  auto explicit_default = RaggedPolicy::defaults(pol::Operation::Reduce);
+  expect(values(groups.ragged(nulls).group({}, explicit_default).by("g").sum(), "v_sum") == std::vector<double>({4, 2}),
+         "a policy passed to the call wins over the carried one");
+  auto bin_null = RaggedPolicy::defaults(pol::Operation::Elementwise);
+  bin_null.absent = pol::Absent::Null;
+  const auto sum_padded = ct.ragged(bin_null).add(ct.keys({"b"}).rename("b", "a"));
+  expect(sum_padded.keys("a").size() == 4, "binary operations read the carried policy (absent Null pads)");
+  auto red_short = RaggedPolicy::defaults(pol::Operation::Reduce);
+  red_short.domain = pol::Domain::Shortest;
+  expect(values(Catalog(ct.ragged(red_short)), "a").size() == 4 &&
+             ct.ragged(red_short).sum(pluss::kindle::CatalogReduceOptions{.axis = pluss::kindle::Axis::Key}).size() == 2,
+         "a reduction across keys reads the carried policy (Shortest: rows 0-1)");
+  expect(ct.sum(pluss::kindle::CatalogReduceOptions{.axis = pluss::kindle::Axis::Key, .ragged = red_short}).size() == 2,
+         "or the policy given in the options");
+  expect_throw([&] { (void)ct.tabelize(); }, "tabelize without a policy refuses ragged keys");
+  expect(ct.ragged(nulls).tabelize().ncases() == 4, "tabelize reads the carried policy (absent Null pads)");
+  expect(ct.ragged(nulls).sql().execute("SELECT a, b FROM df").keys("a").size() == 4, "SQL's table reads the carried policy");
 }
 
 } // namespace
@@ -3842,6 +3990,8 @@ int main(int argc, char** argv) {
     test_catalog_time_series();
     test_catalog_extract_and_span();
     test_catalog_loc();
+    test_catalog_row_selection_audit();
+    test_catalog_policy_system();
     test_catalog_stream_math_parity();
     test_catalog_observation_states();
     test_catalog_sort_group_missing();

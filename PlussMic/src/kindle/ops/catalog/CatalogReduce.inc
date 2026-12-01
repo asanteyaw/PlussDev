@@ -33,6 +33,31 @@ Stream reduce_recordwise(const Catalog& catalog,
                 pluss::table::Shelf(pluss::make_note(catalog.keys())));
 }
 
+// The options a cross-key reduction runs with: options.ragged when set, else
+// the Catalog's carried policy when the options are the defaults, else the
+// options as given. absent Error and loss Error are checked here.
+CatalogReduceOptions effective_reduce_options(const Catalog& catalog, const CatalogReduceOptions& given) {
+  const CatalogReduceOptions defaults{.axis = given.axis, .unbiased = given.unbiased};
+  const bool untouched = given.align == defaults.align && given.align_by == defaults.align_by &&
+                         given.skipnull == defaults.skipnull && !given.fill_scalar.has_value() &&
+                         given.ended == defaults.ended && given.anchor == defaults.anchor &&
+                         given.min_streams == defaults.min_streams;
+  std::optional<RaggedPolicy> policy = given.ragged;
+  if (!policy && untouched && given.axis == Axis::Key) policy = catalog.ragged();
+  if (!policy) return given;
+  if (policy->absent == RaggedAbsent::Error || (policy->loss == RaggedLoss::Error && policy->domain != RaggedDomain::Longest)) {
+    std::optional<std::int64_t> length;
+    for (const auto& key : catalog.keys()) {
+      const auto n = catalog.keys(key).size();
+      PLUSS_CHECK(!length || *length == n, "Catalog reduction: keys differ in length (" +
+                                                std::string(policy->absent == RaggedAbsent::Error ? "absent" : "loss") +
+                                                " Error)");
+      length = n;
+    }
+  }
+  return from_ragged(*policy, given);
+}
+
 TabelizePolicy reduce_tabelize_policy(const CatalogReduceOptions& options) {
   TabelizePolicy policy;
   policy.align = options.align;
@@ -335,7 +360,8 @@ Stream reduce_catalog(const Catalog& catalog,
     return method(with_reduce_axis(CatalogReduceOptions{}, axis)); \
   }
 
-Catalog Catalog::reduce(std::initializer_list<std::string_view> ops, const CatalogReduceOptions& options) const {
+Catalog Catalog::reduce(std::initializer_list<std::string_view> ops, const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   return reduce(std::vector<std::string>(ops.begin(), ops.end()), options);
 }
 
@@ -381,7 +407,8 @@ Catalog Catalog::combine(std::string_view lhs, std::string_view rhs, std::string
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(sum)
-Stream Catalog::sum(const CatalogReduceOptions& options) const {
+Stream Catalog::sum(const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "sum", JaggedOp::Sum, options, "Catalog::sum");
   }
@@ -397,7 +424,8 @@ Stream Catalog::sum(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(mean)
-Stream Catalog::mean(const CatalogReduceOptions& options) const {
+Stream Catalog::mean(const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "mean", JaggedOp::Mean, options, "Catalog::mean");
   }
@@ -413,7 +441,8 @@ Stream Catalog::mean(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(min)
-Stream Catalog::min(const CatalogReduceOptions& options) const {
+Stream Catalog::min(const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "min", JaggedOp::Min, options, "Catalog::min");
   }
@@ -429,7 +458,8 @@ Stream Catalog::min(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(max)
-Stream Catalog::max(const CatalogReduceOptions& options) const {
+Stream Catalog::max(const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "max", JaggedOp::Max, options, "Catalog::max");
   }
@@ -445,7 +475,8 @@ Stream Catalog::max(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(var)
-Stream Catalog::var(const CatalogReduceOptions& options) const {
+Stream Catalog::var(const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "var", JaggedOp::Var, options, "Catalog::var");
   }
@@ -466,7 +497,8 @@ Stream Catalog::var(const CatalogReduceOptions& options) const {
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(std)
-Stream Catalog::std(const CatalogReduceOptions& options) const {
+Stream Catalog::std(const CatalogReduceOptions& options_in) const {
+  const auto options = effective_reduce_options(*this, options_in);
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "std", JaggedOp::Std, options, "Catalog::std");
   }
@@ -568,10 +600,10 @@ Stream catalog_frame_reduce(const Catalog& catalog, Axis axis, bool skipnull, Fr
   return stream_from_reduced(null_where_existing_null(catalog, axis, op(frame, table_axis, true)));
 }
 
-pluss::table::DataFrame catalog_frame(const Catalog& catalog) {
-  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
-  return catalog.tabelize(TabelizePolicy{});
-}
+// The rows the cross-key statistics read: the row engine's frame (absent
+// entries are nulls there and the statistics skip them), so a carried policy
+// applies. Nothing padded reaches a result.
+pluss::table::DataFrame catalog_frame(const Catalog& catalog);
 
 pluss::table::DataFrame::CorrMethod frame_corr_method(pluss::table::ShelfCorrMethod method) {
   switch (method) {

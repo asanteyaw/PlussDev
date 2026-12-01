@@ -49,7 +49,9 @@ RowFrame catalog_row_frame(const Catalog& catalog, const std::vector<std::string
   return rf;
 }
 
-RowFrame catalog_row_frame(const Catalog& catalog) {
+// The row frame as the keys line up by themselves: labels when every key has
+// them, positions from the head otherwise. No policy applied.
+RowFrame catalog_row_frame_auto(const Catalog& catalog) {
   std::vector<Stream> streams;
   streams.reserve(catalog.keys().size());
   for (const auto& key : catalog.keys()) streams.push_back(catalog.keys(key));
@@ -62,7 +64,7 @@ RowFrame catalog_row_frame(const Catalog& catalog) {
 // them, positions from the head otherwise.
 RowFrame catalog_row_frame(const Catalog& catalog, std::optional<pluss::mic::Policy::Matching> alignment) {
   using pluss::mic::Policy::Matching;
-  if (!alignment) return catalog_row_frame(catalog);
+  if (!alignment) return catalog_row_frame_auto(catalog);
   std::vector<Stream> streams;
   streams.reserve(catalog.keys().size());
   for (const auto& key : catalog.keys()) streams.push_back(catalog.keys(key));
@@ -85,6 +87,133 @@ RowFrame catalog_row_frame(const Catalog& catalog, std::optional<pluss::mic::Pol
   rf.frame = rf.frame.take(back).labels().set(pluss::table::Shelf(pluss::make_series(positions)));
   for (auto& flags : rf.absent) std::reverse(flags.begin(), flags.end());
   return rf;
+}
+
+// ---------------------------------------------------------------------------
+// The policy system. Every method that lines keys up resolves one policy: the
+// one passed to the call, else the one the Catalog carries, else the
+// blueprint's defaults for the method's kind of operation (with alignment
+// automatic: labels when every key has them, positions otherwise). A policy
+// that is passed or carried is applied literally.
+// ---------------------------------------------------------------------------
+
+struct ResolvedPolicy {
+  RaggedPolicy policy;
+  bool given{false};  // passed or carried (else the kind's defaults)
+};
+
+ResolvedPolicy resolve_policy(const Catalog& catalog, pluss::mic::Policy::Operation kind,
+                              const std::optional<RaggedPolicy>& passed = std::nullopt) {
+  if (passed) return {*passed, true};
+  if (auto carried = catalog.ragged()) return {*carried, true};
+  return {RaggedPolicy::defaults(kind), false};
+}
+
+// Applies a policy's domain, anchor, loss, absent and materialize rules to a
+// row frame (its alignment chose the rows already).
+void apply_row_policy(RowFrame& rf, const Catalog& catalog, const RaggedPolicy& policy, std::string_view where) {
+  namespace P = pluss::mic::Policy;
+  policy.validate(where);
+  const auto& keys = catalog.keys();
+  const auto n = static_cast<std::size_t>(rf.frame.ncases());
+  const auto absent_at = [&](std::size_t k, std::size_t r) { return !rf.absent[k].empty() && rf.absent[k][r]; };
+  std::vector<bool> domain(n, true);
+  switch (policy.domain) {
+    case P::Domain::Longest:
+      break;
+    case P::Domain::Shortest:
+      for (std::size_t k = 0; k < keys.size(); ++k)
+        for (std::size_t r = 0; r < n; ++r)
+          if (absent_at(k, r)) domain[r] = false;
+      break;
+    case P::Domain::Exact:
+      for (std::size_t k = 0; k < keys.size(); ++k)
+        for (std::size_t r = 0; r < n; ++r)
+          PLUSS_CHECK(!absent_at(k, r), std::string(where) + ": key '" + keys[k] +
+                                            "' lacks rows the others have (domain Exact)");
+      break;
+    case P::Domain::Anchor: {
+      const auto it = std::find(keys.begin(), keys.end(), *policy.anchor_stream);
+      PLUSS_CHECK(it != keys.end(), std::string(where) + ": the anchor key '" + *policy.anchor_stream + "' is not in the Catalog");
+      const auto a = static_cast<std::size_t>(it - keys.begin());
+      for (std::size_t r = 0; r < n; ++r) domain[r] = !absent_at(a, r);
+      break;
+    }
+  }
+  if (std::find(domain.begin(), domain.end(), false) != domain.end()) {
+    if (policy.loss == P::Loss::Error)
+      for (std::size_t r = 0; r < n; ++r)
+        if (!domain[r])
+          for (std::size_t k = 0; k < keys.size(); ++k)
+            PLUSS_CHECK(absent_at(k, r), std::string(where) + ": the domain leaves out an entry of '" + keys[k] + "' (loss Error)");
+    rf.frame = rf.frame.filter(pluss::make_series(domain));
+    for (auto& flags : rf.absent) {
+      if (flags.empty()) continue;
+      std::vector<bool> kept;
+      for (std::size_t r = 0; r < n; ++r)
+        if (domain[r]) kept.push_back(flags[r]);
+      flags = std::move(kept);
+    }
+    if (!rf.labelled) {  // positional rows are numbered again from 0
+      std::vector<std::int64_t> positions(static_cast<std::size_t>(rf.frame.ncases()));
+      std::iota(positions.begin(), positions.end(), std::int64_t{0});
+      rf.frame = rf.frame.labels().set(pluss::table::Shelf(pluss::make_series(positions)));
+    }
+  }
+  const auto m = static_cast<std::size_t>(rf.frame.ncases());
+  bool materialize = policy.materialize == P::Materialize::Pad;
+  for (std::size_t k = 0; k < keys.size(); ++k) {
+    auto& flags = rf.absent[k];
+    if (flags.empty() || std::find(flags.begin(), flags.end(), true) == flags.end()) {
+      flags.clear();
+      continue;
+    }
+    switch (policy.absent) {
+      case P::Absent::Skip:
+        if (materialize) flags.clear();  // padded with nulls
+        break;
+      case P::Absent::Null:
+        flags.clear();  // the row frame already holds a null there
+        break;
+      case P::Absent::Error:
+        PLUSS_FAIL(std::string(where) + ": key '" + keys[k] + "' has an absent entry (absent Error)");
+      case P::Absent::Fill: {
+        const auto column = rf.frame.features(keys[k]).put(pluss::table::Shelf(pluss::make_series(flags)), *policy.fill);
+        rf.frame = rf.frame.assign(keys[k], pluss::table::detail::clear_labels(column));
+        flags.clear();
+        break;
+      }
+      case P::Absent::ForwardFill:
+      case P::Absent::BackwardFill: {
+        const bool forward = policy.absent == P::Absent::ForwardFill;
+        std::vector<std::int64_t> source(m);
+        std::int64_t last = -1;
+        for (std::size_t i = 0; i < m; ++i) {
+          const std::size_t r = forward ? i : m - 1 - i;
+          if (!flags[r]) last = static_cast<std::int64_t>(r);
+          source[r] = flags[r] ? (last < 0 ? static_cast<std::int64_t>(r) : last) : static_cast<std::int64_t>(r);
+        }
+        const auto column = pluss::table::detail::clear_labels(rf.frame.features(keys[k])).take(source);
+        rf.frame = rf.frame.assign(keys[k], column);
+        flags.clear();  // with no neighbour the entry stays a null
+        break;
+      }
+    }
+  }
+  rf.rectangular = std::all_of(rf.absent.begin(), rf.absent.end(), [](const std::vector<bool>& f) { return f.empty(); });
+}
+
+// The row frame every row method reads: the Catalog's own policy (passed or
+// carried), else the Rows defaults (alignment automatic, absence kept).
+RowFrame catalog_row_frame(const Catalog& catalog, const ResolvedPolicy& resolved, std::string_view where) {
+  if (!resolved.given) return catalog_row_frame_auto(catalog);
+  auto rf = catalog_row_frame(catalog, std::optional<pluss::mic::Policy::Matching>(resolved.policy.alignment));
+  apply_row_policy(rf, catalog, resolved.policy, where);
+  return rf;
+}
+
+RowFrame catalog_row_frame(const Catalog& catalog) {
+  return catalog_row_frame(catalog, resolve_policy(catalog, pluss::mic::Policy::Operation::Rows), "Catalog");
 }
 
 // Row positions (in rf.frame) of the rows of `out`, read from its case labels.
@@ -139,18 +268,18 @@ Catalog catalog_from_rows_at(const Catalog& catalog, const RowFrame& rf, const p
     if (with_labels) stream = stream.with_label(all ? labels : labels.take(keep));
     keyed.emplace_back(key, std::move(stream));
   }
-  return Catalog(std::move(keyed));
+  return carry_policy(Catalog(std::move(keyed)), catalog);
 }
 
 // Rebuild a Catalog from the frame a row operation produced on rf.frame.
 Catalog catalog_from_rows(const Catalog& catalog, const RowFrame& rf, const pluss::table::DataFrame& out) {
   if (rf.rectangular) {
     auto result = out.kindelize();
-    if (rf.labelled) return result;
+    if (rf.labelled) return carry_policy(result, catalog);
     std::vector<std::pair<std::string, Stream>> plain;
     plain.reserve(result.keys().size());
     for (const auto& key : result.keys()) plain.emplace_back(key, result.keys(key).clear_label());
-    return Catalog(std::move(plain));
+    return carry_policy(Catalog(std::move(plain)), catalog);
   }
   return catalog_from_rows_at(catalog, rf, out, catalog_frame_rows(rf, out), false, true);
 }
@@ -318,23 +447,44 @@ std::pair<Catalog, Catalog> Catalog::split(double frac) const {
   return split(frac, Axis::Entry, false);
 }
 
-std::pair<Catalog, Catalog> Catalog::split(double frac, Axis axis, bool shuffle) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+namespace {
+
+std::pair<Catalog, Catalog> split_catalog(const Catalog& catalog, double frac, Axis axis, bool shuffle,
+                                          std::optional<std::uint64_t> seed) {
+  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
   if (axis == Axis::Key) {
     PLUSS_CHECK(frac >= 0.0 && frac <= 1.0, "Catalog::split: frac must lie in [0, 1]");
-    auto order = keys();
+    auto order = catalog.keys();
     if (shuffle) {
-      std::mt19937_64 rng(static_cast<std::uint64_t>(std::random_device{}()));
+      std::mt19937_64 rng(seed.value_or(static_cast<std::uint64_t>(std::random_device{}())));
       std::shuffle(order.begin(), order.end(), rng);
     }
     const auto cut = static_cast<std::size_t>(std::llround(frac * static_cast<double>(order.size())));
     std::vector<std::pair<std::string, Stream>> a, b;
-    for (std::size_t i = 0; i < order.size(); ++i) (i < cut ? a : b).emplace_back(order[i], this->keys(order[i]));
+    for (std::size_t i = 0; i < order.size(); ++i) (i < cut ? a : b).emplace_back(order[i], catalog.keys(order[i]));
     return {Catalog(std::move(a)), Catalog(std::move(b))};
   }
-  const auto rf = catalog_row_frame(*this);
-  const auto parts = rf.frame.split(frac, pluss::table::Axis::Case, shuffle);
-  return {catalog_from_rows(*this, rf, parts.first), catalog_from_rows(*this, rf, parts.second)};
+  // Rows, through DataFrame's split on the row frame (so the same seed
+  // splits the same rows as DataFrame).
+  const auto rf = catalog_row_frame(catalog);
+  const auto parts = seed ? rf.frame.split(frac, *seed, pluss::table::Axis::Case, shuffle)
+                          : rf.frame.split(frac, pluss::table::Axis::Case, shuffle);
+  return {catalog_from_rows(catalog, rf, parts.first), catalog_from_rows(catalog, rf, parts.second)};
+}
+
+} // namespace
+
+std::pair<Catalog, Catalog> Catalog::split(double frac, Axis axis, bool shuffle) const {
+  return split_catalog(*this, frac, axis, shuffle, std::nullopt);
+}
+
+std::pair<Catalog, Catalog> Catalog::split(double frac, std::uint64_t random_state, Axis axis, bool shuffle) const {
+  return split_catalog(*this, frac, axis, shuffle, random_state);
+}
+
+std::pair<Catalog, Catalog> Catalog::split(double frac, const pluss::table::DataFrame::SplitOptions& options) const {
+  const auto axis = options.axis == pluss::table::Axis::Feature ? Axis::Key : Axis::Entry;
+  return split_catalog(*this, frac, axis, options.shuffle, options.random_state);
 }
 
 // Rows (Axis::Entry) or keys (Axis::Key) that hold an existing null; with
@@ -436,3 +586,45 @@ Catalog Catalog::loc(std::int64_t start, std::int64_t stop) const {
 Catalog Catalog::loc(double start, double stop) const {
   return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
 }
+
+// Row selections of CatalogCoreOps.inc: each key cut directly when every key
+// has the same rows, else the selection on the row frame (D2).
+namespace {
+
+template <typename PerKey, typename PerRow>
+Catalog select_rows(const Catalog& catalog, PerKey&& per_key, PerRow&& per_row) {
+  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
+  if (catalog.empty()) return catalog;
+  if (same_rows(catalog) && !catalog.ragged()) {
+    std::vector<std::pair<std::string, Stream>> out;
+    out.reserve(catalog.keys().size());
+    for (const auto& key : catalog.keys()) out.emplace_back(key, per_key(catalog.keys(key)));
+    return carry_policy(Catalog(std::move(out)), catalog);
+  }
+  const auto rf = catalog_row_frame(catalog);
+  return catalog_from_rows(catalog, rf, per_row(rf.frame));
+}
+
+} // namespace
+
+Catalog Catalog::ragged(const RaggedPolicy& policy) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  policy.validate("Catalog::ragged");
+  auto out = *this;
+  out.mut_impl_().policy_ = policy;
+  return out;
+}
+
+std::optional<RaggedPolicy> Catalog::ragged() const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  return impl_ref_().policy_;
+}
+
+namespace {
+
+pluss::table::DataFrame catalog_frame(const Catalog& catalog) {
+  PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
+  return catalog_row_frame(catalog).frame;
+}
+
+} // namespace

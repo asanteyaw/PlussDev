@@ -12,8 +12,11 @@ void check_join_policy(const RaggedPolicy& p, std::string_view where) {
               std::string(where) + ": label alignment is not a join mode; join on key columns instead");
   PLUSS_CHECK(p.domain != RaggedDomain::Anchor,
               std::string(where) + ": an anchor-stream domain is not supported for joins");
-  PLUSS_CHECK(p.absent == RaggedAbsent::Null,
-              std::string(where) + ": a row with no partner is always an explicit null; absent must be Null");
+  // A row with no partner is null only when the join type keeps it (how =
+  // Left, Right, Outer): that is the user's choice of join, not padding, so
+  // absent Skip (the default) and Null mean the same here.
+  PLUSS_CHECK(p.absent == RaggedAbsent::Skip || p.absent == RaggedAbsent::Null,
+              std::string(where) + ": absent must be Skip or Null for a join; the join type decides unmatched rows");
   PLUSS_CHECK(p.nulls == RaggedNulls::Skip && p.min_support == 1,
               std::string(where) + ": nulls and min_support do not apply to joins (null keys never match)");
 }

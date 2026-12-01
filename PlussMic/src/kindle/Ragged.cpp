@@ -202,4 +202,35 @@ TabelizePolicy to_tabelize(const RaggedPolicy& policy, std::string_view where) {
   return out;
 }
 
+// The inverse of to_ragged: the reduction options a ragged policy amounts to.
+CatalogReduceOptions from_ragged(const RaggedPolicy& p, const CatalogReduceOptions& base) {
+  constexpr const char* where = "Catalog reduction";
+  p.validate(where);
+  CatalogReduceOptions o = base;
+  o.ragged.reset();
+  switch (p.domain) {
+    case RaggedDomain::Exact: o.align = Align::Strict; break;
+    case RaggedDomain::Shortest: o.align = Align::Inner; break;
+    case RaggedDomain::Longest: o.align = Align::Outer; break;
+    case RaggedDomain::Anchor:
+      PLUSS_FAIL(std::string(where) + ": domain Anchor is not a reduction across keys; select the rows first (loc, filter)");
+  }
+  o.align_by = p.alignment == RaggedAlignment::Label ? AlignBy::Label : AlignBy::Pos;
+  o.anchor = p.alignment == RaggedAlignment::Tail ? RaggedAnchor::Tail : RaggedAnchor::Head;
+  o.skipnull = p.nulls == RaggedNulls::Skip;
+  o.min_streams = p.min_support;
+  o.fill_scalar.reset();
+  o.ended = RaggedEnd::Skip;
+  switch (p.absent) {
+    case RaggedAbsent::Skip: break;
+    case RaggedAbsent::Null: o.ended = RaggedEnd::Null; break;
+    case RaggedAbsent::Fill: o.fill_scalar = p.fill; break;
+    case RaggedAbsent::Error: break;  // checked against the Catalog by the caller
+    case RaggedAbsent::ForwardFill:
+    case RaggedAbsent::BackwardFill:
+      PLUSS_FAIL(std::string(where) + ": absent ForwardFill/BackwardFill has no meaning across keys");
+  }
+  return o;
+}
+
 } // namespace pluss::kindle

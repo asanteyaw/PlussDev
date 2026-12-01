@@ -41,8 +41,11 @@ void check_pull_policy(const locus::RaggedPolicy& p, std::string_view where) {
               std::string(where) + ": label alignment is not a pull mode");
   PLUSS_CHECK(p.domain != locus::RaggedDomain::Anchor,
               std::string(where) + ": an anchor-stream domain is not supported for pulls");
-  PLUSS_CHECK(p.absent == locus::RaggedAbsent::Null,
-              std::string(where) + ": a root record with no related record is always an explicit null; absent must be Null");
+  // A root record with no related record is null in the pulled column: that is
+  // the pull's own rule, not padding, so absent Skip (the default) and Null
+  // mean the same here.
+  PLUSS_CHECK(p.absent == locus::RaggedAbsent::Skip || p.absent == locus::RaggedAbsent::Null,
+              std::string(where) + ": absent must be Skip or Null for a pull");
   PLUSS_CHECK(p.nulls == locus::RaggedNulls::Skip && p.min_support == 1,
               std::string(where) + ": nulls and min_support do not apply to pulls");
 }
