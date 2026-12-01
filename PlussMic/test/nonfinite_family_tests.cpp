@@ -16,6 +16,11 @@
 #include "table/display/Display.h"
 #include "bundle/Nexus.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 namespace {
 
 using pluss::kindle::Archive;
@@ -184,7 +189,7 @@ void test_stream_catalog_archive() {
   expect(flags(arc.isinf().catalog(0).keys("a")) == B({0, 0, 1, 0}), "Archive::isinf delegates to every catalog");
 }
 
-Slot::Value cell(std::vector<double> v) {
+pluss::scribble::SlotValue cell(std::vector<double> v) {
   const auto n = static_cast<std::int64_t>(v.size());
   return pluss::make_series(std::move(v), {n});
 }
@@ -193,19 +198,19 @@ void test_slot_registry_axel() {
   // Every Slot cell contains one scalar value; the sequence can mix finite and nonfinite cells.
   const Slot slot({cell({1.0}), cell({kNan}), cell({kInf}), cell({4.0})});
   const auto nan_mask = slot.isnan();
-  expect(!std::get<pluss::Series>(nan_mask.at(0)).host<bool>()[0] && std::get<pluss::Series>(nan_mask.at(1)).host<bool>()[0],
+  expect(!(slot_cell(nan_mask, 0)).as_series().host<bool>()[0] && (slot_cell(nan_mask, 1)).as_series().host<bool>()[0],
          "Slot::isnan flags a NaN cell");
   expect(slot.dropnan().size() == 3, "Slot::dropnan removes NaN cells");
   expect(slot.dropinf().size() == 3, "Slot::dropinf removes infinity cells");
   const auto filled = slot.fillnan(0.0);
-  expect(doubles(std::get<pluss::Series>(filled.at(1)))[0] == 0.0, "Slot::fillnan replaces a NaN cell");
+  expect(doubles((slot_cell(filled, 1)).as_series())[0] == 0.0, "Slot::fillnan replaces a NaN cell");
   // A Series cell is never NULL; only an empty slot entry is.
   expect(slot.dropnull().size() == 4, "Slot::dropnull keeps Series cells, even with NaN inside");
 
   // Note, Timeline and Duration cells can hold neither NaN nor infinity: they are never flagged, dropped or changed.
   const Slot texts({pluss::make_note("a")});
   expect(texts.dropnan().size() == 1 && texts.dropinf().size() == 1, "Note cells are never dropped by dropnan/dropinf");
-  expect(std::get<pluss::Note>(texts.fillnan(0.0).at(0)).numel() == 1, "fillnan leaves Note cells unchanged");
+  expect((slot_cell(texts.fillnan(0.0), 0)).as_note().numel() == 1, "fillnan leaves Note cells unchanged");
 
   const Registry reg({{"a", slot}, {"b", Slot({cell({1.0}), cell({2.0}), cell({3.0}), cell({4.0})})}});
   expect(reg.dropnan().fields("a").size() == 3, "Registry::dropnan delegates to its slots");

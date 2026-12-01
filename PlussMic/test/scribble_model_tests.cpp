@@ -16,6 +16,11 @@
 #include "pluss/pluss.h"
 #include "pluss/tils.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 namespace {
 
 using pluss::scribble::Axel;
@@ -80,70 +85,70 @@ std::filesystem::path write_temp_text_file(const std::string& stem,
   return path;
 }
 
-Slot::Value as_series_i64(std::int64_t v) {
+pluss::scribble::SlotValue as_series_i64(std::int64_t v) {
   return pluss::make_series(std::vector<std::int64_t>{v}, {1});
 }
 
-Slot::Value as_series_f64(double v) {
+pluss::scribble::SlotValue as_series_f64(double v) {
   return pluss::make_series(std::vector<double>{v}, {1});
 }
 
-Slot::Value as_series_u64(std::uint64_t v) {
+pluss::scribble::SlotValue as_series_u64(std::uint64_t v) {
   auto s = pluss::series::zeros({1}, pluss::codem::ScalarType::UInt64);
   reinterpret_cast<std::uint64_t*>(s.raw_data())[0] = v;
   return s;
 }
 
-Slot::Value as_series_bool(bool v) {
+pluss::scribble::SlotValue as_series_bool(bool v) {
   auto s = pluss::series::zeros({1}, pluss::codem::ScalarType::Bool);
   reinterpret_cast<bool*>(s.raw_data())[0] = v;
   return s;
 }
 
-Slot::Value as_note(std::string_view v) {
+pluss::scribble::SlotValue as_note(std::string_view v) {
   return pluss::make_note(v);
 }
 
-bool is_series(const Slot::Value& v) {
-  return std::holds_alternative<pluss::Series>(v);
+bool is_series(const pluss::scribble::SlotValue& v) {
+  return ((v).kind() == pluss::scribble::SlotKind::Series);
 }
 
-bool is_note(const Slot::Value& v) {
-  return std::holds_alternative<pluss::Note>(v);
+bool is_note(const pluss::scribble::SlotValue& v) {
+  return ((v).kind() == pluss::scribble::SlotKind::Note);
 }
 
-bool is_timeline(const Slot::Value& v) {
-  return std::holds_alternative<pluss::Timeline>(v);
+bool is_timeline(const pluss::scribble::SlotValue& v) {
+  return ((v).kind() == pluss::scribble::SlotKind::Timeline);
 }
 
-bool is_null_value(const Slot::Value& v) {
-  return std::holds_alternative<std::monostate>(v);
+bool is_null_value(const pluss::scribble::SlotValue& v) {
+  return (v).is_null();
 }
 
-std::int64_t to_i64(const Slot::Value& v) {
+std::int64_t to_i64(const pluss::scribble::SlotValue& v) {
   expect(is_series(v), "expected Series value");
-  const auto& s = std::get<pluss::Series>(v);
+  const auto& s = (v).as_series();
   expect(s.numel() == 1, "expected scalar Series");
   return s.to(pluss::codem::ScalarType::Int64).host<std::int64_t>()[0];
 }
 
-double to_f64(const Slot::Value& v) {
+double to_f64(const pluss::scribble::SlotValue& v) {
   expect(is_series(v), "expected Series value");
-  const auto& s = std::get<pluss::Series>(v);
+  const auto& s = (v).as_series();
   expect(s.numel() == 1, "expected scalar Series");
   return s.to(pluss::codem::ScalarType::Float64).host<double>()[0];
 }
 
-bool to_bool(const Slot::Value& v) {
+bool to_bool(const pluss::scribble::SlotValue& v) {
   expect(is_series(v), "expected Series value");
-  const auto& s = std::get<pluss::Series>(v);
+  const auto& s = (v).as_series();
   expect(s.numel() == 1, "expected scalar Series");
   return s.host<bool>()[0];
 }
 
-std::string to_string_value(const Slot::Value& v) {
+std::string to_string_value(const pluss::scribble::SlotValue& v) {
   expect(is_note(v), "expected Note value");
-  const auto& n = std::get<pluss::Note>(v);
+  const auto& n = (v).as_note();
   expect(n.numel() == 1, "expected scalar Note");
   return std::string(n.at(0));
 }
@@ -191,7 +196,7 @@ void test_row_selection_1d_parity() {
          "Stream bottom must order values with Shelf semantics");
   expect(stream.view(1, 3).size() == 2, "Stream view must retain the selected interval");
 
-  const Slot mixed({as_series_i64(8), as_note("three"), std::monostate{}, as_series_i64(1)});
+  const Slot mixed({as_series_i64(8), as_note("three"), pluss::series::null, as_series_i64(1)});
   const auto shuffled = mixed.shuffle(42);
   const auto shuffled_again = mixed.shuffle(42);
   expect(shuffled.to_json() == shuffled_again.to_json() && shuffled.size() == mixed.size(),
@@ -226,14 +231,14 @@ void test_shared_1d_semantic_matrix() {
     const auto streamed = actual_stream.as_series().to(pluss::codem::ScalarType::Float64).host<double>();
     for (std::int64_t i = 0; i < expected.size(); ++i) {
       const auto at = static_cast<std::size_t>(i);
-      expect(nulls[at] == streamed_nulls[at] && nulls[at] == actual_slot.value(i).is_null(),
+      expect(nulls[at] == streamed_nulls[at] && nulls[at] == slot_cell(actual_slot, i).is_null(),
              std::string(operation) + ": null mask");
       if (!nulls[at]) {
         const auto matches = [](double a, double b) {
           return a == b || (std::isnan(a) && std::isnan(b));
         };
         expect(matches(values[at], streamed[at]) &&
-                   matches(values[at], actual_slot.value(i).to_dbl()),
+                   matches(values[at], slot_cell(actual_slot, i).to_dbl()),
                std::string(operation) + ": value at row " + std::to_string(i));
       }
     }
@@ -304,12 +309,12 @@ void test_paired_statistics_1d_parity() {
              Slot::from_shelf(left_shelf.rsub(10.0)).to_json(),
          "Slot reverse subtraction must match Shelf");
   const Slot flags({as_series_bool(true), as_series_bool(false)});
-  expect(to_bool(flags.land(flags).at(0)) && !to_bool(flags.land(flags).at(1)),
+  expect(to_bool(slot_cell(flags.land(flags), 0)) && !to_bool(slot_cell(flags.land(flags), 1)),
          "Slot logical operations must return typed Bool cells");
   expect(flags.kindelize().land(flags.kindelize()).as_series().host<bool>() ==
              std::vector<bool>({true, false}),
          "Stream logical operations must match Shelf");
-  const Slot nullable({as_series_f64(2.0), std::monostate{}, as_series_f64(4.0)});
+  const Slot nullable({as_series_f64(2.0), pluss::series::null, as_series_f64(4.0)});
   auto nullable_copy = nullable;
   nullable_copy.fillnull_(3.0);
   expect(nullable_copy.nnull() == 0 && nullable.nnull() == 1,
@@ -326,7 +331,7 @@ void test_paired_statistics_1d_parity() {
 
 void test_1d_callback_shape_contracts() {
   const pluss::kindle::Stream stream(pluss::make_series({1.0, 2.0, 3.0}));
-  const Slot slot({as_series_f64(1.0), as_note("two"), std::monostate{}});
+  const Slot slot({as_series_f64(1.0), as_note("two"), pluss::series::null});
   expect(stream.flow([](const pluss::kindle::Stream& x) { return x.head(1); }).size() == 1,
          "Stream flow permits a deliberate shape change");
   expect(slot.flow([](const Slot& x) { return x.head(1); }).size() == 1,
@@ -381,26 +386,26 @@ void test_remaining_1d_surface() {
                  .sum().nentries() == 2,
          "Stream grouping should delegate to Shelf and aggregate by key");
 
-  const Slot mixed({as_series_f64(1.0), as_note("two"), std::monostate{}});
-  expect(mixed.dtype().size() == 3 && mixed.dtype().value(2).is_null(),
+  const Slot mixed({as_series_f64(1.0), as_note("two"), pluss::series::null});
+  expect(mixed.dtype().size() == 3 && slot_cell(mixed.dtype(), 2).is_null(),
          "mixed Slot dtype should preserve null positions");
-  expect(mixed.put(mask, Slot({as_note("changed")})).value(1).to_str() == "changed",
+  expect(slot_cell(mixed.put(mask, Slot({as_note("changed")})), 1).to_str() == "changed",
          "mixed Slot put should replace one selected cell");
-  expect(mixed.filter(mask).size() == 1 && mixed.filter(mask).value(0).to_str() == "two",
+  expect(mixed.filter(mask).size() == 1 && slot_cell(mixed.filter(mask), 0).to_str() == "two",
          "mixed Slot filter should honor a Shelf mask");
   std::int64_t mapped_cells = 0;
-  const auto mapped_mixed = mixed.map([&](const Slot::Value& cell) {
+  const auto mapped_mixed = mixed.map([&](const pluss::scribble::SlotValue& cell) {
     ++mapped_cells;
     return cell;
   });
-  expect(mapped_cells == 2 && mapped_mixed.value(2).is_null(),
+  expect(mapped_cells == 2 && slot_cell(mapped_mixed, 2).is_null(),
          "Slot scalar map should skip and preserve null cells");
-  expect(mixed.put(mask, pluss::series::null).value(1).is_null(),
+  expect(slot_cell(mixed.put(mask, pluss::series::null), 1).is_null(),
          "mixed Slot put should support an explicit null");
   const std::vector<Shelf> conditions{mask};
   const std::vector<Slot> choices{Slot({as_note("chosen")})};
   const auto selected = Slot::select(conditions, choices, mixed);
-  expect(selected.value(1).to_str() == "chosen" && selected.value(0).to_dbl() == 1.0,
+  expect(slot_cell(selected, 1).to_str() == "chosen" && slot_cell(selected, 0).to_dbl() == 1.0,
          "Slot select should preserve mixed cells outside a chosen row");
   expect(mixed.regify("field").nfields() == 1,
          "Slot regify should make one Registry field");
@@ -412,12 +417,12 @@ void test_remaining_1d_surface() {
   const Slot numeric({as_series_f64(1.0), as_series_f64(2.0), as_series_f64(3.0)});
   expect(numeric.sample(0.5, 42).size() == 2,
          "Slot fractional sampling should use Shelf rounding");
-  expect(!numeric.between(1.0, 3.0, true, false).value(2).to_dbl(),
+  expect(!slot_cell(numeric.between(1.0, 3.0, true, false), 2).to_dbl(),
          "Slot between should honor separate endpoint flags");
   expect(std::abs(numeric.var(pluss::table::StatisticOptions{0, 1}).to_dbl() - 2.0 / 3.0) < 1e-10,
          "Slot variance should accept Shelf statistic options");
   const std::vector<Slot> numeric_choices{Slot({as_series_f64(8.0)})};
-  expect(Slot::select(conditions, numeric_choices, numeric).value(1).to_dbl() == 8.0,
+  expect(slot_cell(Slot::select(conditions, numeric_choices, numeric), 1).to_dbl() == 8.0,
          "homogeneous Slot select should use Shelf and return Slot");
   expect(numeric.ts().diff().size() == 3,
          "Slot time-series operations should return Slot");
@@ -448,10 +453,10 @@ void test_2d_numeric_delegation() {
       {"label", Slot({as_note("a"), as_note("b")})},
   });
   const auto registry_abs = registry.abs();
-  expect(registry_abs.fields("measure").value(0).to_dbl() == 2.0 &&
+  expect(slot_cell(registry_abs.fields("measure"), 0).to_dbl() == 2.0 &&
              registry_abs.fields("label").size() == 2,
          "Registry abs should delegate numeric fields and retain ragged text fields");
-  expect(registry.clip(0.0, 5.0).fields("measure").value(2).to_dbl() == 5.0,
+  expect(slot_cell(registry.clip(0.0, 5.0).fields("measure"), 2).to_dbl() == 5.0,
          "Registry clip should delegate to Slot");
 }
 
@@ -473,16 +478,16 @@ void test_bucketize_1d_parity() {
   const auto stream_values = stream.to_shelf().as_series().host<std::int64_t>();
   for (std::int64_t i = 0; i < shelf.size(); ++i) {
     expect(stream_nulls[static_cast<std::size_t>(i)] == shelf_nulls[static_cast<std::size_t>(i)] &&
-               bucketed_slot.value(i).is_null() == stream_nulls[static_cast<std::size_t>(i)],
+               slot_cell(bucketed_slot, i).is_null() == stream_nulls[static_cast<std::size_t>(i)],
            "bucketize null masks must match Shelf");
     if (!stream_nulls[static_cast<std::size_t>(i)]) {
-      expect(bucketed_slot.value(i).to_int() == stream_values[static_cast<std::size_t>(i)],
+      expect(slot_cell(bucketed_slot, i).to_int() == stream_values[static_cast<std::size_t>(i)],
              "bucketize values must match Shelf");
     }
   }
-  expect(bucketed_slot.value(3).to_int() == 1,
+  expect(slot_cell(bucketed_slot, 3).to_int() == 1,
          "right-closed bucketize should include the final upper endpoint");
-  expect(bucketed_slot.value(4).is_null(),
+  expect(slot_cell(bucketed_slot, 4).is_null(),
          "bucketize should mark values outside the configured bins null");
   expect_pluss_error([&] { (void)slot.bucketize({2.0, 1.0}); },
                      "bucketize must reject unordered edges");
@@ -504,20 +509,20 @@ void test_window_1d_parity() {
          "rolling window must preserve 1D length");
   for (std::int64_t i = 0; i < 3; ++i) {
     expect(streamed[static_cast<std::size_t>(i)] == expected[static_cast<std::size_t>(i)] &&
-               slot.value(i).to_dbl() == expected[static_cast<std::size_t>(i)],
+               slot_cell(slot, i).to_dbl() == expected[static_cast<std::size_t>(i)],
            "rolling window must match Shelf values");
   }
-  const auto nullable = Slot({as_series_f64(1.0), std::monostate{},
+  const auto nullable = Slot({as_series_f64(1.0), pluss::series::null,
                               as_series_f64(3.0)});
   const auto rolled = nullable.window(2, ShelfWindowOp::RollingSum);
-  expect(rolled.value(0).to_dbl() == 1.0 &&
-             rolled.value(1).to_dbl() == 1.0 &&
-             rolled.value(2).to_dbl() == 3.0,
+  expect(slot_cell(rolled, 0).to_dbl() == 1.0 &&
+             slot_cell(rolled, 1).to_dbl() == 1.0 &&
+             slot_cell(rolled, 2).to_dbl() == 3.0,
          "rolling window should skip null observations using Shelf rules");
   const auto strict_count = nullable.window(2, ShelfWindowOp::RollingSum, 2);
-  expect(strict_count.value(0).is_null() &&
-             strict_count.value(1).is_null() &&
-             strict_count.value(2).is_null(),
+  expect(slot_cell(strict_count, 0).is_null() &&
+             slot_cell(strict_count, 1).is_null() &&
+             slot_cell(strict_count, 2).is_null(),
          "rolling window must enforce min_periods after null skipping");
   expect_pluss_error([&] { (void)nullable.window(0, ShelfWindowOp::RollingMean); },
                      "rolling window must reject zero width");
@@ -542,10 +547,10 @@ void test_slot_methods() {
   const auto tail = ids.tail(2);
   const auto slice = ids.slice(1, 4);
   const auto take = ids.take(std::vector<std::int64_t>{0, 2, 4});
-  const auto filtered = ids.filter([](const Slot::Value& v) {
+  const auto filtered = ids.filter([](const pluss::scribble::SlotValue& v) {
     return is_series(v) && to_i64(v) >= 4;
   });
-  const auto transformed = ids.transform([](const Slot::Value& v) -> Slot::Value {
+  const auto transformed = ids.transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_i64(to_i64(v) * 2);
     return v;
   });
@@ -569,7 +574,7 @@ void test_slot_methods() {
 
   const Slot nullable({
       as_series_i64(1),
-      std::monostate{},
+      pluss::series::null,
       as_series_i64(1),
       as_series_i64(3),
   });
@@ -578,36 +583,36 @@ void test_slot_methods() {
   const auto null_mask = nullable.isnull();
   const auto present_mask = nullable.notnull();
   const auto invalid_mask = nullable.invalid();
-  expect(!to_bool(null_mask.at(0)), "Slot::isnull should mark present scalar false");
-  expect(to_bool(null_mask.at(1)), "Slot::isnull should mark monostate true");
-  expect(!to_bool(present_mask.at(1)), "Slot::notnull should mark monostate false");
-  expect(to_bool(invalid_mask.at(1)), "Slot::invalid should mark monostate true");
-  expect(nullable.value(0).to_int() == 1, "SlotValue should extract a numeric cell");
-  expect(nullable.value(0).kind() == SlotKind::Series, "SlotValue kind mismatch");
-  expect(nullable.value(1).is_null(), "SlotValue should distinguish an explicit null");
-  expect(nullable.value(1).defined(), "explicit null SlotValue should be defined");
-  expect_pluss_error([&]() { (void)nullable.value(1).host(); },
+  expect(!to_bool(slot_cell(null_mask, 0)), "Slot::isnull should mark present scalar false");
+  expect(to_bool(slot_cell(null_mask, 1)), "Slot::isnull should mark monostate true");
+  expect(!to_bool(slot_cell(present_mask, 1)), "Slot::notnull should mark monostate false");
+  expect(to_bool(slot_cell(invalid_mask, 1)), "Slot::invalid should mark monostate true");
+  expect(slot_cell(nullable, 0).to_int() == 1, "SlotValue should extract a numeric cell");
+  expect(slot_cell(nullable, 0).kind() == SlotKind::Series, "SlotValue kind mismatch");
+  expect(slot_cell(nullable, 1).is_null(), "SlotValue should distinguish an explicit null");
+  expect(slot_cell(nullable, 1).defined(), "explicit null SlotValue should be defined");
+  expect_pluss_error([&]() { (void)slot_cell(nullable, 1).host(); },
                "SlotValue should reject scalar extraction from null");
-  expect_pluss_error([&]() { (void)nullable.value(0).as_note(); },
+  expect_pluss_error([&]() { (void)slot_cell(nullable, 0).as_note(); },
                "SlotValue should reject the wrong payload kind");
-  const Slot mixed_cells({as_series_i64(3), as_note("Accra"), std::monostate{}});
+  const Slot mixed_cells({as_series_i64(3), as_note("Accra"), pluss::series::null});
   expect(mixed_cells.kind() == SlotKind::Mixed, "mixed Slot kind mismatch");
-  expect(mixed_cells.value(0).to_int() == 3, "mixed Slot numeric extraction mismatch");
-  expect(mixed_cells.value(1).to_str() == "Accra", "mixed Slot text extraction mismatch");
-  expect(mixed_cells.value(2).is_null(), "mixed Slot null extraction mismatch");
-  const Slot mixed_gaps({as_series_i64(2), std::monostate{}, as_note("done"),
-                         std::monostate{}, std::monostate{}});
-  expect(mixed_gaps.ffill(1).value(1).to_int() == 2 &&
-             mixed_gaps.ffill(1).value(3).to_str() == "done" &&
-             mixed_gaps.ffill(1).value(4).is_null(),
+  expect(slot_cell(mixed_cells, 0).to_int() == 3, "mixed Slot numeric extraction mismatch");
+  expect(slot_cell(mixed_cells, 1).to_str() == "Accra", "mixed Slot text extraction mismatch");
+  expect(slot_cell(mixed_cells, 2).is_null(), "mixed Slot null extraction mismatch");
+  const Slot mixed_gaps({as_series_i64(2), pluss::series::null, as_note("done"),
+                         pluss::series::null, pluss::series::null});
+  expect(slot_cell(mixed_gaps.ffill(1), 1).to_int() == 2 &&
+             slot_cell(mixed_gaps.ffill(1), 3).to_str() == "done" &&
+             slot_cell(mixed_gaps.ffill(1), 4).is_null(),
          "mixed Slot forward fill should respect kind boundaries and limit");
-  expect(mixed_gaps.bfill(1).value(1).to_str() == "done" &&
-             mixed_gaps.shift(1).value(2).is_null() &&
+  expect(slot_cell(mixed_gaps.bfill(1), 1).to_str() == "done" &&
+             slot_cell(mixed_gaps.shift(1), 2).is_null() &&
              mixed_gaps.append(Slot({as_note("more")})).size() == 6,
          "mixed Slot row operations should preserve one payload per cell");
-  const auto& held_cell = mixed_cells.at(0);
-  expect(mixed_cells.values().size() == 3 && to_i64(held_cell) == 3,
-         "materializing Slot::values must not invalidate an earlier cell reference");
+  const auto held_cell = slot_cell(mixed_cells, 0);
+  expect(mixed_cells.size() == 3 && to_i64(held_cell) == 3,
+         "a picked-out cell owns its value");
   auto copied_mixed = mixed_cells;
   copied_mixed.push_(as_note("Lagos"));
   expect(mixed_cells.size() == 3 && copied_mixed.size() == 4,
@@ -616,18 +621,18 @@ void test_slot_methods() {
                               as_note("text"),
                               as_series_f64(std::numeric_limits<double>::infinity()),
                               as_series_f64(-std::numeric_limits<double>::infinity()),
-                              std::monostate{}});
+                              pluss::series::null});
   expect(mixed_nonfinite.nnull() == 1, "mixed Slot null count mismatch");
   expect(mixed_nonfinite.nnan() == 1, "mixed Slot NaN count mismatch");
   expect(mixed_nonfinite.nposinf() == 1, "mixed Slot positive infinity count mismatch");
   expect(mixed_nonfinite.nneginf() == 1, "mixed Slot negative infinity count mismatch");
   const Slot numeric_nonfinite({as_series_f64(2.0),
                                 as_series_f64(std::numeric_limits<double>::quiet_NaN()),
-                                std::monostate{},
+                                pluss::series::null,
                                 as_series_f64(std::numeric_limits<double>::infinity())});
   const auto finite_flags = numeric_nonfinite.isfinite();
-  expect(to_bool(finite_flags.at(0)) && !to_bool(finite_flags.at(1)) &&
-             !to_bool(finite_flags.at(2)) && !to_bool(finite_flags.at(3)),
+  expect(to_bool(slot_cell(finite_flags, 0)) && !to_bool(slot_cell(finite_flags, 1)) &&
+             !to_bool(slot_cell(finite_flags, 2)) && !to_bool(slot_cell(finite_flags, 3)),
          "Slot::isfinite must separate a finite value from NaN, null, and infinity");
   expect(numeric_nonfinite.nnull() == 1 && numeric_nonfinite.nnan() == 1 &&
              numeric_nonfinite.nposinf() == 1,
@@ -641,33 +646,33 @@ void test_slot_methods() {
   }, "Slot::push_ should reject a multi-value cell");
 
   const auto filled = nullable.fillnull(9.0);
-  expect(to_i64(filled.at(1)) == 9, "Slot::fillnull(double) should fill monostate");
+  expect(to_i64(slot_cell(filled, 1)) == 9, "Slot::fillnull(double) should fill monostate");
   const auto dropped_nulls = nullable.dropnull();
   expect(dropped_nulls.size() == 3, "Slot::dropnull should remove monostate values");
   const std::uint64_t precise = 9007199254740993ULL;
-  std::vector<Slot::Value> packed_cells;
+  std::vector<pluss::scribble::SlotValue> packed_cells;
   packed_cells.reserve(80);
   for (std::int64_t i = 0; i < 80; ++i) {
     switch (i % 5) {
       case 0:
         packed_cells.emplace_back(i == 5
-                                      ? Slot::Value(as_series_f64(std::numeric_limits<double>::quiet_NaN()))
-                                      : Slot::Value(as_series_u64(precise + static_cast<std::uint64_t>(i))));
+                                      ? pluss::scribble::SlotValue(as_series_f64(std::numeric_limits<double>::quiet_NaN()))
+                                      : pluss::scribble::SlotValue(as_series_u64(precise + static_cast<std::uint64_t>(i))));
         break;
       case 1: packed_cells.emplace_back(as_note("item")); break;
       case 2: packed_cells.emplace_back(pluss::timeline::from_epoch({i}, {1}, "UTC")); break;
       case 3: packed_cells.emplace_back(pluss::duration::nanos({i}, {1})); break;
-      default: packed_cells.emplace_back(std::monostate{}); break;
+      default: packed_cells.emplace_back(pluss::series::null); break;
     }
   }
   Slot packed_mixed(std::move(packed_cells));
   expect(packed_mixed.size() == 80 && packed_mixed.kind() == SlotKind::Mixed,
          "packed mixed Slot must preserve size and kind");
-  expect(std::get<pluss::Series>(packed_mixed.at(0)).host<std::uint64_t>()[0] == precise &&
-             std::string(std::get<pluss::Note>(packed_mixed.at(1)).at(0)) == "item" &&
-             std::get<pluss::Timeline>(packed_mixed.at(2)).ticks()[0] == 2 &&
-             std::get<pluss::Duration>(packed_mixed.at(3)).host()[0] == 3 &&
-             packed_mixed.value(4).is_null(),
+  expect((slot_cell(packed_mixed, 0)).as_series().host<std::uint64_t>()[0] == precise &&
+             std::string((slot_cell(packed_mixed, 1)).as_note().at(0)) == "item" &&
+             (slot_cell(packed_mixed, 2)).as_timeline().ticks()[0] == 2 &&
+             (slot_cell(packed_mixed, 3)).as_duration().host()[0] == 3 &&
+             slot_cell(packed_mixed, 4).is_null(),
          "packed mixed Slot must reconstruct every payload kind and null");
   expect(packed_mixed.nnull() == 16 && packed_mixed.nnan() == 1,
          "packed Slot must distinguish null cells from NaN values");
@@ -675,7 +680,7 @@ void test_slot_methods() {
   packed_copy.push_(as_note("added"));
   expect(packed_mixed.size() == 80 && packed_copy.size() == 81,
          "copy-on-write must preserve packed Slot originals");
-  std::vector<Slot::Value> packed_numbers;
+  std::vector<pluss::scribble::SlotValue> packed_numbers;
   packed_numbers.reserve(80);
   for (std::uint64_t i = 0; i < 80; ++i) packed_numbers.emplace_back(as_series_u64(precise + i));
   const Slot packed_numeric(std::move(packed_numbers));
@@ -688,15 +693,15 @@ void test_slot_methods() {
          "copy-on-write append must keep packed numeric data and exact dtype");
   const auto roundtrip_numeric = Slot::from_shelf(packed_numeric.tabelize());
   expect(roundtrip_numeric.ptype() == "Series" &&
-             std::get<pluss::Series>(roundtrip_numeric.at(79)).host<std::uint64_t>()[0] == precise + 79,
+             (slot_cell(roundtrip_numeric, 79)).as_series().host<std::uint64_t>()[0] == precise + 79,
          "large Shelf results must enter packed Slot storage without scalar conversion");
   auto packed_validity = pluss::series::ones({80}, pluss::codem::ScalarType::Bool);
   reinterpret_cast<bool*>(packed_validity.raw_data())[3] = false;
   const auto nullable_packed_shelf = pluss::table::Shelf(
       packed_numeric.tabelize().as_series(), packed_validity);
   const auto nullable_roundtrip = Slot::from_shelf(nullable_packed_shelf);
-  expect(nullable_roundtrip.nnull() == 1 && nullable_roundtrip.value(3).is_null() &&
-             std::get<pluss::Series>(nullable_roundtrip.at(4)).host<std::uint64_t>()[0] == precise + 4,
+  expect(nullable_roundtrip.nnull() == 1 && slot_cell(nullable_roundtrip, 3).is_null() &&
+             (slot_cell(nullable_roundtrip, 4)).as_series().host<std::uint64_t>()[0] == precise + 4,
          "large Shelf results must retain validity and exact neighboring values");
   expect(packed_mixed.ptype() == "Mixed" && packed_mixed.size() == 80,
          "packed Slot type queries must preserve mixed-kind metadata");
@@ -705,52 +710,52 @@ void test_slot_methods() {
          "Slot::tabelize must not round a UInt64 cell through Float64");
   expect(wide_integers.kindelize().to_shelf().as_series().host<std::uint64_t>()[0] == precise,
          "Slot::kindelize must not round a UInt64 cell through Float64");
-  expect(std::get<pluss::Series>(wide_integers.distinct().at(0)).host<std::uint64_t>()[0] == precise,
+  expect((slot_cell(wide_integers.distinct(), 0)).as_series().host<std::uint64_t>()[0] == precise,
          "Slot::distinct must preserve the exact UInt64 payload");
   const auto wide_shelf = wide_integers.tabelize();
-  expect(std::get<pluss::Series>(wide_shelf.scribbelize().at(0)).host<std::uint64_t>()[0] == precise &&
-             std::get<pluss::Series>(pluss::kindle::Stream::from_shelf(wide_shelf).scribbelize().at(0))
+  expect((slot_cell(wide_shelf.scribbelize(), 0)).as_series().host<std::uint64_t>()[0] == precise &&
+             (slot_cell(pluss::kindle::Stream::from_shelf(wide_shelf).scribbelize(), 0)).as_series()
                      .host<std::uint64_t>()[0] == precise,
          "Shelf and Stream bridges must preserve exact UInt64 cells");
   const auto added = nullable.add(2.0);
-  expect(added.size() == nullable.size() && added.value(0).to_dbl() == 3.0,
+  expect(added.size() == nullable.size() && slot_cell(added, 0).to_dbl() == 3.0,
          "Slot::add should return a Slot with the computed value");
-  expect(added.value(1).is_null(), "Slot::add should retain explicit null cells");
+  expect(slot_cell(added, 1).is_null(), "Slot::add should retain explicit null cells");
   const auto pair_added = nullable.add(nullable);
-  expect(pair_added.value(0).to_dbl() == 2.0 && pair_added.value(1).is_null(),
+  expect(slot_cell(pair_added, 0).to_dbl() == 2.0 && slot_cell(pair_added, 1).is_null(),
          "Slot::add(Slot) should preserve the Slot shape and null cells");
   const auto stream_from_nullable = pluss::kindle::Stream::from_shelf(nullable.tabelize());
-  expect(nullable.sub(1.0).value(0).to_dbl() ==
+  expect(slot_cell(nullable.sub(1.0), 0).to_dbl() ==
              stream_from_nullable.sub(1.0).to_shelf().as_series()
                  .to(pluss::codem::ScalarType::Float64).host<double>()[0],
          "Slot::sub should use Shelf arithmetic");
-  expect(nullable.mul(2.0).value(3).to_dbl() == 6.0 &&
-             nullable.mul(2.0).value(1).is_null(),
+  expect(slot_cell(nullable.mul(2.0), 3).to_dbl() == 6.0 &&
+             slot_cell(nullable.mul(2.0), 1).is_null(),
          "Slot::mul should retain values and explicit nulls");
-  expect(nullable.div(2.0).value(3).to_dbl() == 1.5,
+  expect(slot_cell(nullable.div(2.0), 3).to_dbl() == 1.5,
          "Slot::div should match Shelf division");
-  expect(nullable.cumprod().value(3).to_dbl() == 3.0 &&
-             nullable.cumprod().value(1).is_null(),
+  expect(slot_cell(nullable.cumprod(), 3).to_dbl() == 3.0 &&
+             slot_cell(nullable.cumprod(), 1).is_null(),
          "Slot::cumprod should preserve null positions");
-  expect(nullable.cummax().value(3).to_dbl() == 3.0 &&
-             nullable.cummin().value(3).to_dbl() == 1.0,
+  expect(slot_cell(nullable.cummax(), 3).to_dbl() == 3.0 &&
+             slot_cell(nullable.cummin(), 3).to_dbl() == 1.0,
          "Slot cumulative extrema should match Shelf");
   expect(nullable.prod().to_dbl() == 3.0,
          "Slot::prod should reduce non-null cells");
   const auto running = nullable.cumsum();
-  expect(running.size() == nullable.size() && running.value(1).is_null(),
+  expect(running.size() == nullable.size() && slot_cell(running, 1).is_null(),
          "Slot::cumsum should return a Slot and retain null cells");
-  expect(running.value(2).to_dbl() == 2.0,
+  expect(slot_cell(running, 2).to_dbl() == 2.0,
          "Slot::cumsum should delegate cumulative semantics to Shelf");
-  expect(running.value(3).to_dbl() == 5.0,
+  expect(slot_cell(running, 3).to_dbl() == 5.0,
          "Slot::cumsum should continue after a null by default");
-  expect(nullable.cumsum(false).value(3).is_null(),
+  expect(slot_cell(nullable.cumsum(false), 3).is_null(),
          "Slot::cumsum(false) should null positions after the first null");
   expect(nullable.sum().to_dbl() == 5.0,
          "Slot::sum should reduce non-null cells through Shelf");
   expect(nullable.count().to_int() == 3,
          "Slot::count should follow Shelf's non-null count");
-  const Slot bool_cells({as_series_bool(true), std::monostate{},
+  const Slot bool_cells({as_series_bool(true), pluss::series::null,
                          as_series_bool(false), as_series_bool(true)});
   expect(bool_cells.any().to_int() == 1 &&
              bool_cells.all().to_int() == 0 &&
@@ -766,26 +771,26 @@ void test_slot_methods() {
   expect(std::abs(nullable.var().to_dbl() - 4.0 / 3.0) < 1e-12 &&
              std::abs(nullable.std().to_dbl() - std::sqrt(4.0 / 3.0)) < 1e-12,
          "Slot variance and standard deviation should match Shelf");
-  expect(nullable.abs().value(1).is_null(), "Slot::abs should retain nulls");
-  expect(nullable.clip(1.5, 2.5).value(3).to_dbl() ==
+  expect(slot_cell(nullable.abs(), 1).is_null(), "Slot::abs should retain nulls");
+  expect(slot_cell(nullable.clip(1.5, 2.5), 3).to_dbl() ==
              nullable.tabelize().clip(1.5, 2.5).as_series()
                  .to(pluss::codem::ScalarType::Float64).host<double>()[3],
          "Slot::clip should follow Shelf bounds");
-  expect(std::abs(nullable.log().exp().value(3).to_dbl() - 3.0) < 1e-12,
+  expect(std::abs(slot_cell(nullable.log().exp(), 3).to_dbl() - 3.0) < 1e-12,
          "Slot exponential and logarithm should round-trip finite values");
-  expect(nullable.rank().value(0).to_dbl() == 1.5 &&
-             nullable.rank().value(1).is_null(),
+  expect(slot_cell(nullable.rank(), 0).to_dbl() == 1.5 &&
+             slot_cell(nullable.rank(), 1).is_null(),
          "Slot::rank should retain null positions and Shelf ranks");
-  expect(nullable.gt(2.0).value(1).is_null() &&
-             nullable.gt(2.0).value(3).to_int() == 1 &&
-             nullable.eq(nullable).value(0).to_int() == 1,
+  expect(slot_cell(nullable.gt(2.0), 1).is_null() &&
+             slot_cell(nullable.gt(2.0), 3).to_int() == 1 &&
+             slot_cell(nullable.eq(nullable), 0).to_int() == 1,
          "Slot named comparisons should delegate to Shelf and keep nulls");
-  expect(nullable.between(0.0, 2.0).value(0).to_int() == 1 &&
-             nullable.between(0.0, 2.0).value(3).to_int() == 0,
+  expect(slot_cell(nullable.between(0.0, 2.0), 0).to_int() == 1 &&
+             slot_cell(nullable.between(0.0, 2.0), 3).to_int() == 0,
          "Slot numeric bounds should follow Shelf");
-  expect(nullable.scan(pluss::table::ScanStatistic::Sum).value(1).is_null() &&
-             nullable.scan(pluss::table::ScanStatistic::Sum).value(3).to_dbl() ==
-                 nullable.cumsum().value(3).to_dbl(),
+  expect(slot_cell(nullable.scan(pluss::table::ScanStatistic::Sum), 1).is_null() &&
+             slot_cell(nullable.scan(pluss::table::ScanStatistic::Sum), 3).to_dbl() ==
+                 slot_cell(nullable.cumsum(), 3).to_dbl(),
          "Slot::scan should use Shelf semantics while preserving null positions");
   expect(nullable.percentiles().size() == 3 &&
              nullable.csmin().to_str() == nullable.tabelize().csmin().to_str() &&
@@ -795,8 +800,8 @@ void test_slot_methods() {
   expect(ordered_text.csmin().to_str() ==
              ordered_text.tabelize().csmin().to_str(),
          "Slot extreme case labels should also work for homogeneous Note cells");
-  expect(ordered_text.eq(std::string_view{"alpha"}).value(0).to_int() == 0 &&
-             ordered_text.eq(std::string_view{"alpha"}).value(1).to_int() == 1,
+  expect(slot_cell(ordered_text.eq(std::string_view{"alpha"}), 0).to_int() == 0 &&
+             slot_cell(ordered_text.eq(std::string_view{"alpha"}), 1).to_int() == 1,
          "Slot named text comparison should delegate to Shelf");
   expect(std::isfinite(nullable.se().to_dbl()) &&
              std::isfinite(nullable.skew().to_dbl()),
@@ -821,45 +826,45 @@ void test_slot_methods() {
       as_series_i64(3),
   });
   expect(dup_ids.distinct().size() == 3, "Slot::distinct should delegate to Stream");
-  expect(dup_ids.mode().value(0).to_dbl() == 1.0 &&
-             dup_ids.duplicated().value(1).to_int() == 1,
+  expect(slot_cell(dup_ids.mode(), 0).to_dbl() == 1.0 &&
+             slot_cell(dup_ids.duplicated(), 1).to_int() == 1,
          "Slot mode and duplicate marking should follow Shelf");
   expect(dup_ids.freq().size() >= 3, "Slot::freq should delegate to Stream");
   expect(dup_ids.ndistinct().to_int() == 3, "Slot::ndistinct should return scalar count");
-  expect(to_f64(dup_ids.sum().payload()) == 10.0, "Slot::sum should reduce through Stream");
-  expect(to_f64(dup_ids.mean().payload()) == 2.0, "Slot::mean should reduce through Stream");
-  expect(to_i64(dup_ids.min().payload()) == 1, "Slot::min should reduce through Stream");
-  expect(to_i64(dup_ids.max().payload()) == 3, "Slot::max should reduce through Stream");
+  expect(to_f64(dup_ids.sum()) == 10.0, "Slot::sum should reduce through Stream");
+  expect(to_f64(dup_ids.mean()) == 2.0, "Slot::mean should reduce through Stream");
+  expect(to_i64(dup_ids.min()) == 1, "Slot::min should reduce through Stream");
+  expect(to_i64(dup_ids.max()) == 3, "Slot::max should reduce through Stream");
   const auto cast_note = dup_ids.cast().note();
-  expect(is_note(cast_note.at(0)), "Slot::cast(Note) should convert payload");
-  const Slot mixed_cast_input({as_series_i64(3), as_note("4"), std::monostate{},
+  expect(is_note(slot_cell(cast_note, 0)), "Slot::cast(Note) should convert payload");
+  const Slot mixed_cast_input({as_series_i64(3), as_note("4"), pluss::series::null,
                                as_series_f64(2.5)});
   const auto mixed_cast_result = mixed_cast_input
       .cast({.series_dtype = pluss::codem::ScalarType::Float64}).series();
   expect(mixed_cast_result.size() == 4 &&
-             to_f64(mixed_cast_result.at(0)) == 3.0 &&
-             to_f64(mixed_cast_result.at(1)) == 4.0 &&
-             is_null_value(mixed_cast_result.at(2)) &&
-             to_f64(mixed_cast_result.at(3)) == 2.5,
+             to_f64(slot_cell(mixed_cast_result, 0)) == 3.0 &&
+             to_f64(slot_cell(mixed_cast_result, 1)) == 4.0 &&
+             is_null_value(slot_cell(mixed_cast_result, 2)) &&
+             to_f64(slot_cell(mixed_cast_result, 3)) == 2.5,
          "mixed Slot cast should batch compatible values and restore cell order");
 
   const Slot note_dates({
       as_note("2024-01-01"),
-      std::monostate{},
+      pluss::series::null,
       as_note("2024-01-03"),
   });
   const auto cast_timeline = note_dates.cast({.format = "%Y-%m-%d"}).timeline();
-  expect(is_timeline(cast_timeline.at(0)), "nullable homogeneous Slot cast should batch notes to timeline");
-  expect(is_null_value(cast_timeline.at(1)), "nullable homogeneous Slot cast should preserve nulls");
-  expect(is_timeline(cast_timeline.at(2)), "nullable homogeneous Slot cast should batch all note positions");
+  expect(is_timeline(slot_cell(cast_timeline, 0)), "nullable homogeneous Slot cast should batch notes to timeline");
+  expect(is_null_value(slot_cell(cast_timeline, 1)), "nullable homogeneous Slot cast should preserve nulls");
+  expect(is_timeline(slot_cell(cast_timeline, 2)), "nullable homogeneous Slot cast should batch all note positions");
   const auto lower_notes = note_dates.nt().lower();
-  expect(to_string_value(lower_notes.at(0)) == "2024-01-01",
+  expect(to_string_value(slot_cell(lower_notes, 0)) == "2024-01-01",
          "Slot::nt().lower should delegate through Stream and preserve values");
-  expect(is_null_value(lower_notes.at(1)), "Slot::nt().lower should preserve nulls");
+  expect(is_null_value(slot_cell(lower_notes, 1)), "Slot::nt().lower should preserve nulls");
   const auto years = cast_timeline.tl().year();
-  expect(to_i64(years.at(0)) == 2024, "Slot::tl().year should delegate through Stream");
-  expect(is_null_value(years.at(1)), "Slot::tl().year should preserve nulls");
-  expect(to_i64(years.at(2)) == 2024, "Slot::tl().year should keep later values");
+  expect(to_i64(slot_cell(years, 0)) == 2024, "Slot::tl().year should delegate through Stream");
+  expect(is_null_value(slot_cell(years, 1)), "Slot::tl().year should preserve nulls");
+  expect(to_i64(slot_cell(years, 2)) == 2024, "Slot::tl().year should keep later values");
 
   const Slot hetero({
       as_series_i64(1),
@@ -872,8 +877,8 @@ void test_slot_methods() {
   expect_throw([&]() { (void)hetero.nt().lower(); }, "Slot::nt() should reject heterogeneous slots");
 
   const Slot all_null({
-      std::monostate{},
-      std::monostate{},
+      pluss::series::null,
+      pluss::series::null,
   });
   expect(all_null.kind() == SlotKind::Null, "all-null Slot kind should be Null");
   expect_throw([&]() { (void)all_null.kindelize(); }, "all-null Slot should reject kindelize");
@@ -941,20 +946,20 @@ void test_registry_methods() {
   expect(rename.has("location"), "Registry::rename should rename key");
   expect_throw([&]() { (void)reg.fields({"unknown"}); }, "Registry::fields unknown key should throw");
 
-  const auto applied = reg.set("ids", reg.fields("ids").transform([](const Slot::Value& v) -> Slot::Value {
+  const auto applied = reg.set("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_i64(to_i64(v) + 10);
     return v;
   }));
-  expect(to_i64(applied.fields("ids").at(0)) == 11, "Registry::set(transform) mismatch");
+  expect(to_i64(slot_cell(applied.fields("ids"), 0)) == 11, "Registry::set(transform) mismatch");
 
-  reg.set_("score", reg.fields("score").transform([](const Slot::Value& v) -> Slot::Value {
+  reg.set_("score", reg.fields("score").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_f64(to_f64(v) * 2.0);
     return v;
   }));
-  expect(to_f64(reg.fields("score").at(0)) == 3.0, "Registry::set_ transform mismatch");
+  expect(to_f64(slot_cell(reg.fields("score"), 0)) == 3.0, "Registry::set_ transform mismatch");
 
   const auto upper = reg.map([](const Slot& s) {
-    return s.transform([](const Slot::Value& v) -> Slot::Value {
+    return s.transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_note(v)) {
         auto out = to_string_value(v);
         for (auto& ch : out) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -963,41 +968,41 @@ void test_registry_methods() {
       return v;
     });
   });
-  expect(to_string_value(upper.fields("city").at(0)) == "ACCRA", "Registry::map mismatch");
+  expect(to_string_value(slot_cell(upper.fields("city"), 0)) == "ACCRA", "Registry::map mismatch");
 
   const auto sizes = reg.sizes();
   expect(sizes.at("ids") == 5, "Registry::sizes mismatch");
 
   const auto nullable = Registry({
-      {"score", Slot({as_series_f64(1.0), std::monostate{}, as_series_f64(3.0)})},
-      {"city", Slot({as_note("Accra"), as_note("Kumasi"), std::monostate{}})},
+      {"score", Slot({as_series_f64(1.0), pluss::series::null, as_series_f64(3.0)})},
+      {"city", Slot({as_note("Accra"), as_note("Kumasi"), pluss::series::null})},
   });
   const auto score_nulls = nullable.fields({"score"}).isnull();
   expect(score_nulls.nfields() == 1, "Registry::fields should project selected fields");
-  expect(to_bool(score_nulls.fields("score").at(1)), "Registry::fields(...).isnull should delegate to selected Slot");
+  expect(to_bool(slot_cell(score_nulls.fields("score"), 1)), "Registry::fields(...).isnull should delegate to selected Slot");
   const auto all_nulls = nullable.isnull();
-  expect(to_bool(all_nulls.fields("city").at(2)), "Registry::isnull() should apply to all fields");
+  expect(to_bool(slot_cell(all_nulls.fields("city"), 2)), "Registry::isnull() should apply to all fields");
   const auto filled_scores = nullable.fields({"score"}).fillnull(0.0);
-  expect(to_f64(filled_scores.fields("score").at(1)) == 0.0, "Registry::fields(...).fillnull(double) mismatch");
+  expect(to_f64(slot_cell(filled_scores.fields("score"), 1)) == 0.0, "Registry::fields(...).fillnull(double) mismatch");
   const auto filled_city = nullable.fields({"city"}).fillnull("missing");
-  expect(to_string_value(filled_city.fields("city").at(2)) == "missing", "Registry::fields(...).fillnull(string) mismatch");
+  expect(to_string_value(slot_cell(filled_city.fields("city"), 2)) == "missing", "Registry::fields(...).fillnull(string) mismatch");
   const auto filled_scores_accessor = nullable.fields("score").fillnull(0.0);
-  expect(to_f64(filled_scores_accessor.at(1)) == 0.0,
+  expect(to_f64(slot_cell(filled_scores_accessor, 1)) == 0.0,
          "Registry::fields(key).fillnull should delegate to Slot");
   const auto lowered_city = nullable.fields({"city"}).nt().lower();
-  expect(to_string_value(lowered_city.fields("city").at(0)) == "accra",
+  expect(to_string_value(slot_cell(lowered_city.fields("city"), 0)) == "accra",
          "Registry::fields(...).nt().lower should delegate to Slot");
   const auto dropped = nullable.fields({"score"}).dropnull();
   expect(dropped.fields("score").size() == 2, "Registry::fields(...).dropnull should delegate to selected Slot");
 
   const auto temporal_reg = Registry({
-      {"when", Slot({as_note("2024-01-01"), std::monostate{}, as_note("2024-01-03")})},
+      {"when", Slot({as_note("2024-01-01"), pluss::series::null, as_note("2024-01-03")})},
   });
   const auto tl_reg = temporal_reg.fields({"when"}).cast({.format = "%Y-%m-%d"}).timeline();
-  expect(is_timeline(tl_reg.fields("when").at(0)),
+  expect(is_timeline(slot_cell(tl_reg.fields("when"), 0)),
          "Registry::fields(...).cast(options).timeline should delegate to Slot");
   const auto years = tl_reg.fields({"when"}).tl().year();
-  expect(to_i64(years.fields("when").at(0)) == 2024 && is_null_value(years.fields("when").at(1)),
+  expect(to_i64(slot_cell(years.fields("when"), 0)) == 2024 && is_null_value(slot_cell(years.fields("when"), 1)),
          "Registry::fields(...).tl().year should preserve nullable timeline slots");
 
   const auto duplicate_reg = Registry({
@@ -1008,21 +1013,21 @@ void test_registry_methods() {
          "Registry::distinct(fields) should delegate to selected Slot");
   expect(duplicate_reg.fields({"city"}).freq().fields("city").size() >= 2,
          "Registry::freq(fields) should delegate to selected Slot");
-  expect(to_i64(duplicate_reg.fields({"ids"}).ndistinct().fields("ids").at(0)) == 2,
+  expect(to_i64(slot_cell(duplicate_reg.fields({"ids"}).ndistinct().fields("ids"), 0)) == 2,
          "Registry::ndistinct(fields) should delegate to selected Slot");
-  expect(to_f64(duplicate_reg.fields("ids").sum().payload()) == 4.0, "Slot::sum through Registry::fields mismatch");
-  expect(to_f64(duplicate_reg.fields("ids").mean().payload()) == 4.0 / 3.0, "Slot::mean through Registry::fields mismatch");
+  expect(to_f64(duplicate_reg.fields("ids").sum()) == 4.0, "Slot::sum through Registry::fields mismatch");
+  expect(to_f64(duplicate_reg.fields("ids").mean()) == 4.0 / 3.0, "Slot::mean through Registry::fields mismatch");
   const auto ids_as_note = duplicate_reg.fields({"ids"}).cast().note();
-  expect(is_note(ids_as_note.fields("ids").at(0)), "Registry::cast(fields) should delegate to Slot");
+  expect(is_note(slot_cell(ids_as_note.fields("ids"), 0)), "Registry::cast(fields) should delegate to Slot");
   const auto ids_as_note_accessor = duplicate_reg.fields({"ids"}).cast().note();
-  expect(is_note(ids_as_note_accessor.fields("ids").at(0)),
+  expect(is_note(slot_cell(ids_as_note_accessor.fields("ids"), 0)),
          "Registry::fields(...).cast().note should delegate to Slot");
 
   const auto axis_reg = Registry({
-      {"score", Slot({as_series_f64(1.0), std::monostate{}, as_series_f64(3.0)})},
-      {"city", Slot({as_note("Accra"), as_note("Kumasi"), std::monostate{}})},
+      {"score", Slot({as_series_f64(1.0), pluss::series::null, as_series_f64(3.0)})},
+      {"city", Slot({as_note("Accra"), as_note("Kumasi"), pluss::series::null})},
       {"mixed", Slot({as_series_i64(1), as_note("x")})},
-      {"all_null", Slot({std::monostate{}, std::monostate{}})},
+      {"all_null", Slot({pluss::series::null, pluss::series::null})},
       {"vacant", Slot({})},
   });
   expect(axis_reg.fieldaxis().series().has("score"), "Registry::fieldaxis().series should select Series slots");
@@ -1075,7 +1080,7 @@ void test_scribble_lvalue_name_ranges() {
   const auto reg = Registry({
       {"ids", Slot({as_series_i64(1), as_series_i64(2), as_series_i64(3)})},
       {"city", Slot({as_note("Accra"), as_note("Kumasi"), as_note("Tema")})},
-      {"score", Slot({as_series_f64(1.5), std::monostate{}, as_series_f64(3.5)})},
+      {"score", Slot({as_series_f64(1.5), pluss::series::null, as_series_f64(3.5)})},
   });
   const std::vector<std::string> keys{"ids", "city"};
   const auto selected = reg.fields(keys);
@@ -1084,17 +1089,17 @@ void test_scribble_lvalue_name_ranges() {
 
   const std::vector<std::string> score{"score"};
   const auto filled = reg.fields(score).fillnull(0.0);
-  expect(to_f64(filled.fields("score").at(1)) == 0.0, "Registry lvalue fillnull should delegate to Slot");
+  expect(to_f64(slot_cell(filled.fields("score"), 1)) == 0.0, "Registry lvalue fillnull should delegate to Slot");
 
   const auto casted = reg.fields(std::vector<std::string>{"ids"}).cast().note();
-  expect(is_note(casted.fields("ids").at(0)), "Registry lvalue cast should delegate to Slot");
+  expect(is_note(slot_cell(casted.fields("ids"), 0)), "Registry lvalue cast should delegate to Slot");
 
   const auto axel = Axel({
       reg,
       Registry({
           {"ids", Slot({as_series_i64(10), as_series_i64(20), as_series_i64(30)})},
           {"city", Slot({as_note("Tamale"), as_note("Tema"), as_note("Accra")})},
-          {"score", Slot({as_series_f64(9.0), std::monostate{}, as_series_f64(7.0)})},
+          {"score", Slot({as_series_f64(9.0), pluss::series::null, as_series_f64(7.0)})},
       }),
   });
   const auto axel_selected = axel.fields(keys);
@@ -1120,16 +1125,16 @@ void test_registry_loaders() {
   expect(reg_csv.has("text"), "Registry::load_csv should load text");
   expect(reg_csv.fields("mixed").size() == 3, "Registry::load_csv should preserve field length");
 
-  const auto& mixed0 = reg_csv.fields("mixed").at(0);
-  const auto& mixed1 = reg_csv.fields("mixed").at(1);
-  const auto& mixed2 = reg_csv.fields("mixed").at(2);
+  const auto& mixed0 = slot_cell(reg_csv.fields("mixed"), 0);
+  const auto& mixed1 = slot_cell(reg_csv.fields("mixed"), 1);
+  const auto& mixed2 = slot_cell(reg_csv.fields("mixed"), 2);
   expect(is_series(mixed0), "mixed[0] should infer as numeric Series scalar");
   expect(is_note(mixed1), "mixed[1] should infer as Note scalar");
   expect(is_series(mixed2), "mixed[2] should infer as numeric Series scalar");
 
-  const auto& when1 = reg_csv.fields("when").at(1);
+  const auto& when1 = slot_cell(reg_csv.fields("when"), 1);
   expect(is_null_value(when1), "when[1] should infer as null/monostate");
-  expect(is_timeline(reg_csv.fields("when").at(0)), "when[0] should infer as Timeline scalar");
+  expect(is_timeline(slot_cell(reg_csv.fields("when"), 0)), "when[0] should infer as Timeline scalar");
 
   const auto reg_via_load = Registry::load("csv", csv_path.string());
   expect(reg_via_load.nfields() == reg_csv.nfields(), "Registry::load(csv) should match Registry::load_csv");
@@ -1162,9 +1167,9 @@ void test_registry_loaders() {
   const auto reg_json = Registry::load_json(json_path.string());
   expect(reg_json.has("mixed"), "Registry::load_json should load mixed");
   expect(reg_json.fields("mixed").size() == 3, "Registry::load_json row count mismatch");
-  expect(is_series(reg_json.fields("mixed").at(0)), "Registry::load_json mixed[0] kind mismatch");
-  expect(is_note(reg_json.fields("mixed").at(1)), "Registry::load_json mixed[1] kind mismatch");
-  expect(is_series(reg_json.fields("mixed").at(2)), "Registry::load_json mixed[2] kind mismatch");
+  expect(is_series(slot_cell(reg_json.fields("mixed"), 0)), "Registry::load_json mixed[0] kind mismatch");
+  expect(is_note(slot_cell(reg_json.fields("mixed"), 1)), "Registry::load_json mixed[1] kind mismatch");
+  expect(is_series(slot_cell(reg_json.fields("mixed"), 2)), "Registry::load_json mixed[2] kind mismatch");
 
   auto reg_save_json = write_temp_text_file("registry_save_json", "json", "");
   reg_csv.save_json(reg_save_json.string());
@@ -1246,47 +1251,47 @@ void test_axel_methods() {
 
   const auto applied = axel.map([](const Registry& reg) {
     if (!reg.has("ids")) return reg;
-    return reg.set("ids", reg.fields("ids").transform([](const Slot::Value& v) -> Slot::Value {
+    return reg.set("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 2);
       return v;
     }));
   });
-  expect(to_i64(applied.registry(0).fields("ids").at(0)) == 2, "Axel::map(set) mismatch");
+  expect(to_i64(slot_cell(applied.registry(0).fields("ids"), 0)) == 2, "Axel::map(set) mismatch");
 
   const auto nullable_axel = Axel({
       Registry({
-          {"score", Slot({as_series_f64(1.0), std::monostate{}, as_series_f64(3.0)})},
-          {"city", Slot({as_note("Accra"), as_note("Kumasi"), std::monostate{}})},
+          {"score", Slot({as_series_f64(1.0), pluss::series::null, as_series_f64(3.0)})},
+          {"city", Slot({as_note("Accra"), as_note("Kumasi"), pluss::series::null})},
       }),
       Registry({
-          {"score", Slot({as_series_f64(4.0), as_series_f64(5.0), std::monostate{}})},
-          {"city", Slot({as_note("Tema"), std::monostate{}, as_note("Tamale")})},
+          {"score", Slot({as_series_f64(4.0), as_series_f64(5.0), pluss::series::null})},
+          {"city", Slot({as_note("Tema"), pluss::series::null, as_note("Tamale")})},
       }),
   });
   const auto ax_nulls = nullable_axel.fields({"score"}).isnull();
-  expect(to_bool(ax_nulls.registry(0).fields("score").at(1)), "Axel::fields(...).isnull should delegate to Registry");
+  expect(to_bool(slot_cell(ax_nulls.registry(0).fields("score"), 1)), "Axel::fields(...).isnull should delegate to Registry");
   const auto ax_filled = nullable_axel.fields({"score"}).fillnull(0.0);
-  expect(to_f64(ax_filled.registry(1).fields("score").at(2)) == 0.0,
+  expect(to_f64(slot_cell(ax_filled.registry(1).fields("score"), 2)) == 0.0,
          "Axel::fields(...).fillnull(double) should delegate to Registry");
   const auto ax_filled_accessor = nullable_axel.fields({"score"}).fillnull(0.0);
-  expect(to_f64(ax_filled_accessor.registry(1).fields("score").at(2)) == 0.0,
+  expect(to_f64(slot_cell(ax_filled_accessor.registry(1).fields("score"), 2)) == 0.0,
          "Axel::fields(...).fillnull should delegate to Registry");
   const auto ax_dropnull = nullable_axel.fields({"score"}).dropnull();
   expect(ax_dropnull.registry(0).fields("score").size() == 2,
          "Axel::fields(...).dropnull should delegate to Registry");
   const auto ax_upper = nullable_axel.fields({"city"}).nt().upper();
-  expect(to_string_value(ax_upper.registry(0).fields("city").at(0)) == "ACCRA",
+  expect(to_string_value(slot_cell(ax_upper.registry(0).fields("city"), 0)) == "ACCRA",
          "Axel::fields(...).nt().upper should delegate to Registry");
 
   const auto ax_distinct = axel.fields({"city"}).distinct();
   expect(ax_distinct.registry(0).fields("city").size() == 3, "Axel::distinct(fields) should delegate to Registry");
   const auto ax_ndistinct = axel.fields({"city"}).ndistinct();
-  expect(to_i64(ax_ndistinct.registry(0).fields("city").at(0)) == 3,
+  expect(to_i64(slot_cell(ax_ndistinct.registry(0).fields("city"), 0)) == 3,
          "Axel::ndistinct(fields) should delegate to Registry");
   const auto ax_cast = axel.fields({"ids"}).cast().note();
-  expect(is_note(ax_cast.registry(0).fields("ids").at(0)), "Axel::cast(fields) should delegate to Registry");
+  expect(is_note(slot_cell(ax_cast.registry(0).fields("ids"), 0)), "Axel::cast(fields) should delegate to Registry");
   const auto ax_cast_accessor = axel.fields({"ids"}).cast().note();
-  expect(is_note(ax_cast_accessor.registry(0).fields("ids").at(0)),
+  expect(is_note(slot_cell(ax_cast_accessor.registry(0).fields("ids"), 0)),
          "Axel::fields(...).cast().note should delegate to Registry");
   const auto ax_fieldaxis = nullable_axel.fieldaxis().note();
   expect(ax_fieldaxis.registry(0).has("city") && !ax_fieldaxis.registry(0).has("score"),
@@ -1316,9 +1321,9 @@ void test_axel_methods() {
 
 void test_slot_kind_policy() {
   namespace P = pluss::scribble::Policy;
-  const auto f = [](double v) { return Slot::Value(pluss::make_series(v)); };
-  const auto nt = [](const char* s) { return Slot::Value(pluss::make_note(s)); };
-  const Slot::Value null{};
+  const auto f = [](double v) { return pluss::scribble::SlotValue(pluss::make_series(v)); };
+  const auto nt = [](const char* s) { return pluss::scribble::SlotValue(pluss::make_note(s)); };
+  const pluss::scribble::SlotValue null = pluss::series::null;
   const auto mixed = Slot({f(4.0), nt("x"), f(1.0), null, f(9.0), nt("y")});
   const auto& only = P::series_only;
 
@@ -1338,63 +1343,63 @@ void test_slot_kind_policy() {
 
   // Value transforms: Natural keeps other cells in place.
   const auto cum = mixed.cumsum(true, only);
-  expect(cum.size() == 6 && to_f64(cum.at(0)) == 4.0 && to_f64(cum.at(2)) == 5.0 && to_f64(cum.at(4)) == 14.0,
+  expect(cum.size() == 6 && to_f64(slot_cell(cum, 0)) == 4.0 && to_f64(slot_cell(cum, 2)) == 5.0 && to_f64(slot_cell(cum, 4)) == 14.0,
          "series_only cumsum accumulates across number cells");
-  expect(to_string_value(cum.at(1)) == "x" && to_string_value(cum.at(5)) == "y", "cumsum keeps text in place");
-  expect(is_null_value(cum.at(3)), "cumsum keeps the null cell null");
+  expect(to_string_value(slot_cell(cum, 1)) == "x" && to_string_value(slot_cell(cum, 5)) == "y", "cumsum keeps text in place");
+  expect(is_null_value(slot_cell(cum, 3)), "cumsum keeps the null cell null");
   const auto nulled = mixed.mul(2.0, P::Kinds{P::Mixed::Only, SlotKind::Series, {}, P::Others::Null});
-  expect(to_f64(nulled.at(4)) == 18.0 && is_null_value(nulled.at(1)), "Others::Null blanks text cells");
+  expect(to_f64(slot_cell(nulled, 4)) == 18.0 && is_null_value(slot_cell(nulled, 1)), "Others::Null blanks text cells");
   const auto dropped = mixed.mul(2.0, P::Kinds{P::Mixed::Only, SlotKind::Series, {}, P::Others::Drop});
-  expect(dropped.size() == 4 && to_f64(dropped.at(0)) == 8.0, "Others::Drop keeps only the chosen cells");
+  expect(dropped.size() == 4 && to_f64(slot_cell(dropped, 0)) == 8.0, "Others::Drop keeps only the chosen cells");
 
   // Measurements: Natural gives null; Keep has no meaning.
   const auto ranks = mixed.rank(pluss::table::RankTieRule::Average, pluss::table::RankNullRule::Keep, true,
                                 false, only);
-  expect(to_f64(ranks.at(0)) == 2.0 && to_f64(ranks.at(2)) == 1.0 && to_f64(ranks.at(4)) == 3.0,
+  expect(to_f64(slot_cell(ranks, 0)) == 2.0 && to_f64(slot_cell(ranks, 2)) == 1.0 && to_f64(slot_cell(ranks, 4)) == 3.0,
          "series_only rank");
-  expect(is_null_value(ranks.at(1)) && is_null_value(ranks.at(5)), "rank gives text cells null");
+  expect(is_null_value(slot_cell(ranks, 1)) && is_null_value(slot_cell(ranks, 5)), "rank gives text cells null");
   expect_pluss_error([&] { (void)mixed.gt(3.0, P::Kinds{P::Mixed::Only, SlotKind::Series, {}, P::Others::Keep}); },
                      "Keep is rejected for measurements");
   const auto big = mixed.gt(3.0, only);
-  expect(to_bool(big.at(0)) && !to_bool(big.at(2)) && is_null_value(big.at(1)), "series_only gt");
+  expect(to_bool(slot_cell(big, 0)) && !to_bool(slot_cell(big, 2)) && is_null_value(slot_cell(big, 1)), "series_only gt");
 
   // Ordering: Only sorts the chosen kind, others follow; ByKind sorts each kind.
   const auto up = mixed.sort(true, true, only);
-  expect(to_f64(up.at(0)) == 1.0 && to_f64(up.at(1)) == 4.0 && to_f64(up.at(2)) == 9.0 && is_null_value(up.at(3)),
+  expect(to_f64(slot_cell(up, 0)) == 1.0 && to_f64(slot_cell(up, 1)) == 4.0 && to_f64(slot_cell(up, 2)) == 9.0 && is_null_value(slot_cell(up, 3)),
          "series_only sort orders numbers, nulls after");
-  expect(to_string_value(up.at(4)) == "x" && to_string_value(up.at(5)) == "y", "others follow in original order");
+  expect(to_string_value(slot_cell(up, 4)) == "x" && to_string_value(slot_cell(up, 5)) == "y", "others follow in original order");
   const auto byk = Slot({nt("pear"), f(3.0), nt("apple"), f(2.0)}).sort(true, true, P::by_kind);
-  expect(to_f64(byk.at(0)) == 2.0 && to_f64(byk.at(1)) == 3.0 && to_string_value(byk.at(2)) == "apple" &&
-             to_string_value(byk.at(3)) == "pear",
+  expect(to_f64(slot_cell(byk, 0)) == 2.0 && to_f64(slot_cell(byk, 1)) == 3.0 && to_string_value(slot_cell(byk, 2)) == "apple" &&
+             to_string_value(slot_cell(byk, 3)) == "pear",
          "by_kind sort: Series first, then Note, each ordered");
   const auto notes_first = Slot({nt("pear"), f(3.0), nt("apple")})
                                .sort(true, true, P::Kinds{P::Mixed::ByKind, SlotKind::Series, {SlotKind::Note}});
-  expect(to_string_value(notes_first.at(0)) == "apple" && to_f64(notes_first.at(2)) == 3.0,
+  expect(to_string_value(slot_cell(notes_first, 0)) == "apple" && to_f64(slot_cell(notes_first, 2)) == 3.0,
          "by_kind order puts Note first when asked");
   const auto best = mixed.top(2, only);
-  expect(best.size() == 2 && to_f64(best.at(0)) == 9.0 && to_f64(best.at(1)) == 4.0, "series_only top");
+  expect(best.size() == 2 && to_f64(slot_cell(best, 0)) == 9.0 && to_f64(slot_cell(best, 1)) == 4.0, "series_only top");
   const auto dup = Slot({f(1.0), nt("a"), f(1.0), nt("a"), nt("b")})
                        .duplicated(true, false, P::by_kind);
-  expect(!to_bool(dup.at(0)) && to_bool(dup.at(2)) && !to_bool(dup.at(1)) && to_bool(dup.at(3)) &&
-             !to_bool(dup.at(4)),
+  expect(!to_bool(slot_cell(dup, 0)) && to_bool(slot_cell(dup, 2)) && !to_bool(slot_cell(dup, 1)) && to_bool(slot_cell(dup, 3)) &&
+             !to_bool(slot_cell(dup, 4)),
          "by_kind duplicated within each kind");
 
   // Binary with a Slot: both chosen kind -> compute; chosen facing other -> null.
   const auto other = Slot({f(1.0), f(1.0), nt("z"), f(1.0), f(1.0), f(1.0)});
   const auto sum2 = mixed.add(other, only);
-  expect(to_f64(sum2.at(0)) == 5.0 && to_f64(sum2.at(4)) == 10.0, "series_only add(Slot)");
-  expect(to_string_value(sum2.at(1)) == "x" && is_null_value(sum2.at(2)), "text passes, number+text null");
+  expect(to_f64(slot_cell(sum2, 0)) == 5.0 && to_f64(slot_cell(sum2, 4)) == 10.0, "series_only add(Slot)");
+  expect(to_string_value(slot_cell(sum2, 1)) == "x" && is_null_value(slot_cell(sum2, 2)), "text passes, number+text null");
   expect_pluss_error([&] { (void)mixed.add(Slot({f(1.0)}), only); }, "add(Slot) needs equal lengths");
 
   // Equality on a mixed Slot needs no policy.
   const auto e = mixed.eq(4.0);
-  expect(to_bool(e.at(0)) && !to_bool(e.at(1)) && !to_bool(e.at(2)) && is_null_value(e.at(3)),
+  expect(to_bool(slot_cell(e, 0)) && !to_bool(slot_cell(e, 1)) && !to_bool(slot_cell(e, 2)) && is_null_value(slot_cell(e, 3)),
          "mixed eq(number): other kinds are not equal, null stays null");
   const auto n = mixed.ne("x");
-  expect(!to_bool(n.at(1)) && to_bool(n.at(0)) && to_bool(n.at(5)), "mixed ne(text)");
+  expect(!to_bool(slot_cell(n, 1)) && to_bool(slot_cell(n, 0)) && to_bool(slot_cell(n, 5)), "mixed ne(text)");
   const auto pairwise = mixed.eq(Slot({f(4.0), nt("x"), nt("1"), null, f(8.0), f(1.0)}));
-  expect(to_bool(pairwise.at(0)) && to_bool(pairwise.at(1)) && !to_bool(pairwise.at(2)) &&
-             is_null_value(pairwise.at(3)) && !to_bool(pairwise.at(4)) && !to_bool(pairwise.at(5)),
+  expect(to_bool(slot_cell(pairwise, 0)) && to_bool(slot_cell(pairwise, 1)) && !to_bool(slot_cell(pairwise, 2)) &&
+             is_null_value(slot_cell(pairwise, 3)) && !to_bool(slot_cell(pairwise, 4)) && !to_bool(slot_cell(pairwise, 5)),
          "mixed eq(Slot) compares cell by cell, kinds must match");
 
   // A homogeneous numeric Slot gives the same results with or without a policy.
@@ -1403,17 +1408,17 @@ void test_slot_kind_policy() {
   const auto a = plain.cumsum(true, only);
   const auto b = plain.cumsum();
   for (std::int64_t i = 0; i < a.size(); ++i)
-    expect(is_null_value(a.at(i)) == is_null_value(b.at(i)) &&
-               (is_null_value(a.at(i)) || to_f64(a.at(i)) == to_f64(b.at(i))),
+    expect(is_null_value(slot_cell(a, i)) == is_null_value(slot_cell(b, i)) &&
+               (is_null_value(slot_cell(a, i)) || to_f64(slot_cell(a, i)) == to_f64(slot_cell(b, i))),
            "cumsum with policy matches plain cumsum");
 
   // No cells of the chosen kind: transforms pass through; reductions follow Shelf.
   const auto words = Slot({nt("a"), nt("b")});
   const auto same = words.abs(only);
-  expect(to_string_value(same.at(0)) == "a" && to_string_value(same.at(1)) == "b",
+  expect(to_string_value(slot_cell(same, 0)) == "a" && to_string_value(slot_cell(same, 1)) == "b",
          "abs on text only passes cells through");
   expect_pluss_error([&] { (void)words.sum(only); }, "sum with no number cells follows Shelf");
-  expect(is_null_value(Slot({null, null}).abs().at(0)), "all-null Slot abs gives null like an all-null Shelf");
+  expect(is_null_value(slot_cell(Slot({null, null}).abs(), 0)), "all-null Slot abs gives null like an all-null Shelf");
   expect_pluss_error([&] { (void)mixed.sum(P::Kinds{P::Mixed::Only, SlotKind::Mixed}); },
                      "Only needs a real kind");
 }
@@ -1430,18 +1435,18 @@ void test_slot_shelf_view_cache() {
   expect(slot.nnull() == 1, "Slot from a masked Shelf keeps its null");
   auto view = slot.tabelize();
   view.fillnull_(5.0);
-  expect(slot.nnull() == 1 && is_null_value(slot.at(3)), "fillnull_ on a handed-out Shelf leaves the Slot");
+  expect(slot.nnull() == 1 && is_null_value(slot_cell(slot, 3)), "fillnull_ on a handed-out Shelf leaves the Slot");
   auto grown = slot;
   grown.push_(pluss::make_series(2.0));
   expect(grown.size() == 41 && slot.size() == 40, "push_ copies before changing a shared Slot");
   expect(grown.tabelize().size() == 41, "push_ drops the cached Shelf view");
-  expect(to_f64(grown.at(40)) == 2.0 && grown.sum().to_dbl() == 41.0, "pushed cell is used by later reductions");
+  expect(to_f64(slot_cell(grown, 40)) == 2.0 && grown.sum().to_dbl() == 41.0, "pushed cell is used by later reductions");
 
   // The per-kind split of a mixed Slot is cached; push_ must drop it, and a copy
   // that grows must not change the original's buffers.
-  std::vector<Slot::Value> cells;
+  std::vector<pluss::scribble::SlotValue> cells;
   for (int i = 0; i < 40; ++i)
-    cells.push_back(i % 4 == 0 ? Slot::Value(pluss::make_note("x")) : Slot::Value(pluss::make_series(1.0)));
+    cells.push_back(i % 4 == 0 ? pluss::scribble::SlotValue(pluss::make_note("x")) : pluss::scribble::SlotValue(pluss::make_series(1.0)));
   auto mixed = Slot(std::move(cells));
   namespace P = pluss::scribble::Policy;
   expect(mixed.sum(P::series_only).to_dbl() == 30.0, "mixed sum before push");
@@ -1450,62 +1455,95 @@ void test_slot_shelf_view_cache() {
   expect(bigger.sum(P::series_only).to_dbl() == 40.0, "push_ drops the cached kind split");
   expect(mixed.sum(P::series_only).to_dbl() == 30.0 && mixed.size() == 40, "the original keeps its cells");
   const auto doubled = mixed.mul(2.0, P::series_only);
-  expect(to_string_value(doubled.at(0)) == "x" && to_f64(doubled.at(1)) == 2.0 && to_f64(mixed.at(1)) == 1.0,
+  expect(to_string_value(slot_cell(doubled, 0)) == "x" && to_f64(slot_cell(doubled, 1)) == 2.0 && to_f64(slot_cell(mixed, 1)) == 1.0,
          "write-back shares untouched buffers without changing the source");
+}
+
+// SlotValue is the one public cell: made from numbers (their own dtype), text, Pluss values and pluss::series::null;
+// read with named, checked methods; wrong reads raise pluss::Error. Slot has no indexed access (as Shelf, Stream).
+void test_slot_value_cells() {
+  using pluss::scribble::SlotValue;
+  using pluss::codem::ScalarType;
+  const Slot cells({1.5, std::int64_t{7}, true, "two", pluss::series::null, pluss::make_timeline({"2024-01-01T00:00:00Z"})});
+  expect(cells.size() == 6, "SlotValue cells: one per value");
+  const auto pick = [&](std::int64_t i) { return cells.slice(i, i + 1).value(); };
+  expect(pick(0).as_series().scalar_type() == ScalarType::Float64 && pick(0).to_dbl() == 1.5, "a double is a Float64 cell");
+  expect(pick(1).as_series().scalar_type() == ScalarType::Int64 && pick(1).to_int() == 7, "an int64 is an Int64 cell");
+  expect(pick(2).as_series().scalar_type() == ScalarType::Bool, "a bool is a Bool cell");
+  expect(pick(3).kind() == SlotKind::Note && pick(3).to_str() == "two", "text is a Note cell");
+  expect(pick(4).is_null() && pick(4).defined(), "pluss::series::null is a null cell");
+  expect(pick(5).kind() == SlotKind::Timeline, "a Timeline value is a Timeline cell");
+  expect(!SlotValue{}.defined(), "a default SlotValue is undefined, not null");
+
+  expect_pluss_error([&] { (void)pick(3).as_series(); }, "a wrong-kind read raises pluss::Error");
+  expect_pluss_error([&] { (void)pick(4).to_dbl(); }, "reading a null raises pluss::Error");
+  expect_pluss_error([&] { (void)cells.value(); }, "value() on a longer Slot raises pluss::Error");
+  expect_pluss_error([&] { (void)Slot({SlotValue{}}); }, "an undefined cell is refused");
+
+  // Callbacks receive and return SlotValue.
+  const auto doubled = Slot({1.0, 2.0, pluss::series::null}).map([](const SlotValue& v) -> SlotValue { return v.to_dbl() * 2; });
+  expect(doubled.slice(1, 2).value().to_dbl() == 4.0 && doubled.slice(2, 3).value().is_null(), "map gives and takes SlotValue");
+  const auto kept = cells.filter([](const SlotValue& v) { return !v.is_null() && v.kind() == SlotKind::Series; });
+  expect(kept.size() == 3, "filter's predicate reads SlotValue");
+
+  // A rank-0 Duration fill (pluss::duration::nanos(0)) is one cell like any other.
+  const auto filled = Slot({pluss::duration::nanos(std::vector<std::int64_t>{5}), pluss::series::null}).fillnull(pluss::duration::nanos(0));
+  expect(filled.tabelize().size() == 2 && filled.slice(1, 2).value().kind() == SlotKind::Duration,
+         "a scalar Duration fill becomes a one-value cell");
 }
 
 void test_slot_kind_policy_accessors() {
   namespace P = pluss::scribble::Policy;
-  const auto f = [](double v) { return Slot::Value(pluss::make_series(v)); };
-  const auto nt = [](const char* s) { return Slot::Value(pluss::make_note(s)); };
-  const Slot::Value null{};
+  const auto f = [](double v) { return pluss::scribble::SlotValue(pluss::make_series(v)); };
+  const auto nt = [](const char* s) { return pluss::scribble::SlotValue(pluss::make_note(s)); };
+  const pluss::scribble::SlotValue null = pluss::series::null;
   const auto mixed = Slot({nt("Pear"), f(3.0), nt("apple,fig"), null, f(5.0)});
 
   // nt(): text transforms keep other cells; text measurements give them null.
   expect_pluss_error([&] { (void)mixed.nt().upper(); }, "nt() on a mixed Slot stays strict");
   const auto up = mixed.nt(P::note_only).upper();
-  expect(to_string_value(up.at(0)) == "PEAR" && to_f64(up.at(1)) == 3.0 && is_null_value(up.at(3)),
+  expect(to_string_value(slot_cell(up, 0)) == "PEAR" && to_f64(slot_cell(up, 1)) == 3.0 && is_null_value(slot_cell(up, 3)),
          "nt(note_only).upper keeps number cells");
   const auto len = mixed.nt(P::note_only).length();
-  expect(to_i64(len.at(0)) == 4 && is_null_value(len.at(1)) && is_null_value(len.at(4)),
+  expect(to_i64(slot_cell(len, 0)) == 4 && is_null_value(slot_cell(len, 1)) && is_null_value(slot_cell(len, 4)),
          "nt(note_only).length gives number cells null");
   expect_pluss_error([&] { (void)mixed.nt(P::series_only); }, "nt() needs a choice naming Note cells");
   const auto parts = mixed.nt(P::note_only).split(",");
   expect(!parts.fields().empty(), "nt(note_only).split gives fields");
   const auto first = parts.fields(parts.fields().front());
-  expect(first.size() == mixed.size() && is_null_value(first.at(1)), "split rows of number cells are null");
+  expect(first.size() == mixed.size() && is_null_value(slot_cell(first, 1)), "split rows of number cells are null");
 
   // tl(): time cells only.
-  const auto when = Slot({Slot::Value(pluss::make_timeline({"2024-03-05T00:00:00Z"})), f(1.0),
-                          Slot::Value(pluss::make_timeline({"2021-07-01T00:00:00Z"}))});
+  const auto when = Slot({pluss::scribble::SlotValue(pluss::make_timeline({"2024-03-05T00:00:00Z"})), f(1.0),
+                          pluss::scribble::SlotValue(pluss::make_timeline({"2021-07-01T00:00:00Z"}))});
   const auto years = when.tl(P::timeline_only).year();
-  expect(to_i64(years.at(0)) == 2024 && is_null_value(years.at(1)) && to_i64(years.at(2)) == 2021,
+  expect(to_i64(slot_cell(years, 0)) == 2024 && is_null_value(slot_cell(years, 1)) && to_i64(slot_cell(years, 2)) == 2021,
          "tl(timeline_only).year");
 
   // ts(): numbers only, other cells keep their place.
   const auto steps = Slot({f(1.0), nt("gap"), f(4.0), f(9.0)}).ts(P::series_only).diff();
-  expect(is_null_value(steps.at(0)) && to_string_value(steps.at(1)) == "gap" && to_f64(steps.at(2)) == 3.0 &&
-             to_f64(steps.at(3)) == 5.0,
+  expect(is_null_value(slot_cell(steps, 0)) && to_string_value(slot_cell(steps, 1)) == "gap" && to_f64(slot_cell(steps, 2)) == 3.0 &&
+             to_f64(slot_cell(steps, 3)) == 5.0,
          "ts(series_only).diff runs across the number cells");
 
   // Text comparisons and between with Slot bounds.
   const auto early = mixed.lt("Q", P::note_only);  // byte order: "Pear" < "Q" < "apple,fig"
-  expect(to_bool(early.at(0)) && !to_bool(early.at(2)) && is_null_value(early.at(1)), "lt(text, note_only)");
+  expect(to_bool(slot_cell(early, 0)) && !to_bool(slot_cell(early, 2)) && is_null_value(slot_cell(early, 1)), "lt(text, note_only)");
   const auto inside = Slot({f(2.0), nt("x"), f(9.0)})
                           .between(Slot({f(1.0), f(0.0), f(1.0)}), Slot({f(5.0), f(5.0), f(5.0)}), true, P::series_only);
-  expect(to_bool(inside.at(0)) && is_null_value(inside.at(1)) && !to_bool(inside.at(2)), "between(Slot, Slot)");
+  expect(to_bool(slot_cell(inside, 0)) && is_null_value(slot_cell(inside, 1)) && !to_bool(slot_cell(inside, 2)), "between(Slot, Slot)");
 
   // Logic on Bool cells mixed with text.
-  const auto b = [](bool v) { return Slot::Value(pluss::make_series(std::vector<bool>{v})); };
+  const auto b = [](bool v) { return pluss::scribble::SlotValue(pluss::make_series(std::vector<bool>{v})); };
   const auto both = Slot({b(true), nt("n/a"), b(false)}).land(Slot({b(true), b(true), b(true)}), P::series_only);
-  expect(to_bool(both.at(0)) && is_null_value(both.at(1)) && !to_bool(both.at(2)), "land(series_only)");
+  expect(to_bool(slot_cell(both, 0)) && is_null_value(slot_cell(both, 1)) && !to_bool(slot_cell(both, 2)), "land(series_only)");
 
   // describe, group, mode by kind.
   expect(mixed.describe(false, P::series_only).size() > 0, "describe(series_only)");
   const auto totals = mixed.group({}, P::series_only).by(Slot({nt("a"), nt("a"), nt("b"), nt("a"), nt("a")})).sum();
   expect(!totals.fields().empty(), "group(series_only) takes the key at the same cells");
   const auto modes = Slot({f(2.0), nt("x"), f(2.0), nt("x"), nt("y")}).mode(true, P::by_kind);
-  expect(modes.size() == 2 && to_f64(modes.at(0)) == 2.0 && to_string_value(modes.at(1)) == "x", "mode(by_kind)");
+  expect(modes.size() == 2 && to_f64(slot_cell(modes, 0)) == 2.0 && to_string_value(slot_cell(modes, 1)) == "x", "mode(by_kind)");
   expect_pluss_error([&] { (void)modes.mode(false, P::by_kind); }, "mode by_kind needs drop_nulls");
 }
 
@@ -1524,6 +1562,7 @@ int main() {
     test_slot_kind_policy();
     test_slot_shelf_view_cache();
     test_slot_kind_policy_accessors();
+    test_slot_value_cells();
     test_registry_methods();
     test_scribble_lvalue_name_ranges();
     test_registry_loaders();

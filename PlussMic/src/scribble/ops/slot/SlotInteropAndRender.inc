@@ -25,7 +25,7 @@ std::string Slot::to_json() const {
 namespace detail {
 
 std::string slot_held_text(const Slot& slot) {
-  const auto& cells = slot.values();
+  const auto& cells = detail::slot_cells(slot);
   std::vector<SlotKind> kinds;  // the kinds present, in the order they first appear
   for (const auto& cell : cells) {
     const auto kind = slot_kind_of_value(cell);
@@ -58,7 +58,7 @@ std::string slot_held_text(const Slot& slot) {
   return held + ")";
 }
 
-std::string slot_cell_text(const Slot::Value& cell) {
+std::string slot_cell_text(const detail::SlotCell& cell) {
   return std::visit(
       [](const auto& v) -> std::string {
         using T = std::decay_t<decltype(v)>;
@@ -91,7 +91,7 @@ void print_slot_(std::ostream& os, const Slot& slot) {
     os << "Slot <undefined>";
     return;
   }
-  const auto& cells = slot.values();
+  const auto& cells = detail::slot_cells(slot);
   pluss::table::display::SequenceView view;
   view.size = static_cast<std::int64_t>(cells.size());
   view.value = [&](const std::int64_t row) { return detail::slot_cell_text(cells[static_cast<std::size_t>(row)]); };

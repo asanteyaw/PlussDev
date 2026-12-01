@@ -1,10 +1,27 @@
 Slot::Slot() = default;
 Slot::Slot(std::vector<Value> values)
     : impl_(pluss::msharp::make_intrusive<detail::SlotImpl>(std::move(values))) {}
-Slot::Slot(std::initializer_list<Value> values)
-    : Slot(std::vector<Value>(values)) {}
-Slot::Slot(Value value)
-    : Slot(std::vector<Value>{std::move(value)}) {}
+std::vector<detail::SlotCell> Slot::cells_of(std::span<const SlotValue> cells) {
+  std::vector<detail::SlotCell> out;
+  out.reserve(cells.size());
+  for (std::size_t i = 0; i < cells.size(); ++i) {
+    PLUSS_CHECK(cells[i].defined(), pluss::tils::OutputEngine::format("Slot: cell {} is undefined", i));
+    out.push_back(cells[i].cell());
+  }
+  return out;
+}
+Slot::Slot(std::vector<SlotValue> cells) : Slot(cells_of(cells)) {}
+Slot::Slot(std::initializer_list<SlotValue> cells)
+    : Slot(cells_of(std::span<const SlotValue>(cells.begin(), cells.size()))) {}
+Slot Slot::of(Value cell) { return Slot(std::vector<Value>{std::move(cell)}); }
+
+namespace detail {
+const std::vector<SlotCell>& slot_cells(const Slot& slot) { return slot.values(); }
+const SlotCell& slot_at(const Slot& slot, std::int64_t i) { return slot.at(i); }
+Slot make_slot(std::vector<SlotCell> cells) { return Slot(std::move(cells)); }
+Slot make_slot(std::initializer_list<SlotCell> cells) { return Slot(std::vector<SlotCell>(cells)); }
+Slot make_slot(SlotCell cell) { return Slot::of(std::move(cell)); }
+}  // namespace detail
 Slot Slot::from_shelf(const pluss::table::Shelf& shelf) {
   PLUSS_CHECK(shelf.defined(), "Slot: cannot convert an undefined Shelf");
   if (shelf.size() < 32)
@@ -56,18 +73,18 @@ Slot Slot::dtype() const {
     if (std::holds_alternative<std::monostate>(cell)) {
       out.emplace_back(std::monostate{});
     } else {
-      out.emplace_back(pluss::make_note(std::vector<std::string>{Slot(cell).tabelize().dtype()}));
+      out.emplace_back(pluss::make_note(std::vector<std::string>{Slot::of(cell).tabelize().dtype()}));
     }
   }
   return Slot(std::move(out));
 }
 
-const std::vector<Slot::Value>& Slot::values() const {
+const std::vector<detail::SlotCell>& Slot::values() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   return impl_ref_().values();
 }
 
-const Slot::Value& Slot::at(std::int64_t i) const {
+const detail::SlotCell& Slot::at(std::int64_t i) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   PLUSS_CHECK(i >= 0 && i < size(), "Slot::at: index out of bounds");
   return impl_ref_().at(static_cast<std::size_t>(i));
@@ -75,52 +92,105 @@ const Slot::Value& Slot::at(std::int64_t i) const {
 
 SlotValue Slot::value(std::int64_t i) const { return SlotValue(at(i)); }
 
-SlotValue::SlotValue(Slot::Value value) : value_(std::move(value)) {
+SlotValue Slot::value() const {
+  PLUSS_CHECK(defined(), "Slot: undefined handle");
+  PLUSS_CHECK(size() == 1, pluss::tils::OutputEngine::format(
+                               "Slot::value: the slot has {} cells; pick one out first (slice, take, head)", size()));
+  return SlotValue(at(0));
+}
+
+// -- SlotValue ------------------------------------------------------------------------------------------------------
+
+SlotValue::SlotValue(detail::SlotCell value) : value_(slot_cell_rank1(std::move(value))) {
   validate_slot_cell(*value_, 0);
 }
+SlotValue::SlotValue(pluss::null_t) : value_(detail::SlotCell{std::monostate{}}) {}
+SlotValue::SlotValue(pluss::Series value) : SlotValue(detail::SlotCell{std::move(value)}) {}
+SlotValue::SlotValue(pluss::Note value) : SlotValue(detail::SlotCell{std::move(value)}) {}
+SlotValue::SlotValue(pluss::Timeline value) : SlotValue(detail::SlotCell{std::move(value)}) {}
+SlotValue::SlotValue(pluss::Duration value) : SlotValue(detail::SlotCell{std::move(value)}) {}
+SlotValue::SlotValue(std::string_view text) : SlotValue(pluss::make_note(text)) {}
+SlotValue::SlotValue(const char* text) : SlotValue(std::string_view{text != nullptr ? text : ""}) {}
+SlotValue::SlotValue(const std::string& text) : SlotValue(std::string_view{text}) {}
+
+namespace {
+// One-cell Series of `dtype` holding `value` (the cell shape every Slot number has).
+template <typename T>
+pluss::Series slot_number_cell(T value, pluss::codem::ScalarType dtype) {
+  auto out = pluss::series::zeros({1}, dtype);
+  *reinterpret_cast<T*>(out.raw_data()) = value;
+  return out;
+}
+}  // namespace
+
+pluss::Series SlotValue::number_bool(bool value) { return slot_number_cell(value, pluss::codem::ScalarType::Bool); }
+pluss::Series SlotValue::number_f32(float value) { return slot_number_cell(value, pluss::codem::ScalarType::Float32); }
+pluss::Series SlotValue::number_f64(double value) { return slot_number_cell(value, pluss::codem::ScalarType::Float64); }
+pluss::Series SlotValue::number_signed(std::int64_t value, std::size_t width) {
+  using pluss::codem::ScalarType;
+  switch (width) {
+    case sizeof(std::int8_t): return slot_number_cell(static_cast<std::int8_t>(value), ScalarType::Int8);
+    case sizeof(std::int16_t): return slot_number_cell(static_cast<std::int16_t>(value), ScalarType::Int16);
+    case sizeof(std::int32_t): return slot_number_cell(static_cast<std::int32_t>(value), ScalarType::Int32);
+    default: return slot_number_cell(value, ScalarType::Int64);
+  }
+}
+pluss::Series SlotValue::number_unsigned(std::uint64_t value, std::size_t width) {
+  using pluss::codem::ScalarType;
+  switch (width) {
+    case sizeof(std::uint8_t): return slot_number_cell(static_cast<std::uint8_t>(value), ScalarType::UInt8);
+    case sizeof(std::uint16_t): return slot_number_cell(static_cast<std::uint16_t>(value), ScalarType::UInt16);
+    case sizeof(std::uint32_t): return slot_number_cell(static_cast<std::uint32_t>(value), ScalarType::UInt32);
+    default: return slot_number_cell(value, ScalarType::UInt64);
+  }
+}
 bool SlotValue::defined() const noexcept { return value_.has_value(); }
-bool SlotValue::is_null() const { return std::holds_alternative<std::monostate>(payload()); }
-SlotKind SlotValue::kind() const { return slot_kind_of_value(payload()); }
-const Slot::Value& SlotValue::payload() const {
+bool SlotValue::is_null() const { return std::holds_alternative<std::monostate>(cell()); }
+SlotKind SlotValue::kind() const { return slot_kind_of_value(cell()); }
+const detail::SlotCell& SlotValue::cell() const {
   PLUSS_CHECK(defined(), "SlotValue: value is undefined");
   return *value_;
 }
-pluss::Series SlotValue::as_series() const {
-  PLUSS_CHECK(kind() == SlotKind::Series, "SlotValue: value is not Series");
-  return std::get<pluss::Series>(payload());
+
+namespace {
+// The payload of `kind` a cell holds, or pluss::Error naming what it holds instead.
+template <typename Payload>
+const Payload& slot_value_as(const SlotValue& value, const detail::SlotCell& cell, SlotKind kind) {
+  PLUSS_CHECK(value.kind() == kind, "SlotValue: the cell holds " + slot_kind_name(value.kind()) + ", not " +
+                                        slot_kind_name(kind));
+  return *std::get_if<Payload>(&cell);
 }
-pluss::Note SlotValue::as_note() const {
-  PLUSS_CHECK(kind() == SlotKind::Note, "SlotValue: value is not Note");
-  return std::get<pluss::Note>(payload());
-}
+}  // namespace
+
+pluss::Series SlotValue::as_series() const { return slot_value_as<pluss::Series>(*this, cell(), SlotKind::Series); }
+pluss::Note SlotValue::as_note() const { return slot_value_as<pluss::Note>(*this, cell(), SlotKind::Note); }
 pluss::Timeline SlotValue::as_timeline() const {
-  PLUSS_CHECK(kind() == SlotKind::Timeline, "SlotValue: value is not Timeline");
-  return std::get<pluss::Timeline>(payload());
+  return slot_value_as<pluss::Timeline>(*this, cell(), SlotKind::Timeline);
 }
 pluss::Duration SlotValue::as_duration() const {
-  PLUSS_CHECK(kind() == SlotKind::Duration, "SlotValue: value is not Duration");
-  return std::get<pluss::Duration>(payload());
+  return slot_value_as<pluss::Duration>(*this, cell(), SlotKind::Duration);
 }
 pluss::table::ShelfValue::HostAny SlotValue::host() const {
-  PLUSS_CHECK(!is_null(), "SlotValue::host: value is null");
-  return Slot(payload()).tabelize().value().host();
+  PLUSS_CHECK(!is_null(), "SlotValue: the cell is null and has no value");
+  return Slot::of(cell()).tabelize().value().host();
 }
 double SlotValue::to_dbl() const { return host().to_dbl(); }
 std::int64_t SlotValue::to_int() const { return host().to_int(); }
 std::string SlotValue::to_str() const { return host().to_str(); }
 
-Slot Slot::push(const Value& value) const {
+Slot Slot::push(const SlotValue& value) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   auto out = *this;
   out.push_(value);
   return out;
 }
 
-Slot& Slot::push_(const Value& value) {
+Slot& Slot::push_(const SlotValue& value) {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
-  validate_slot_cell(value, size());
+  PLUSS_CHECK(value.defined(), "Slot::push: the value is undefined");
+  validate_slot_cell(value.cell(), size());
   auto& impl = mut_impl_();
-  impl.push(value);
+  impl.push(value.cell());
   return *this;
 }
 
@@ -515,13 +585,13 @@ Slot Slot::put(const pluss::table::Shelf& bool_mask, const Slot& replacement) co
 }
 
 Slot Slot::put(const pluss::table::Shelf& mask, double value) const {
-  return put(mask, Slot(Value(pluss::make_series(std::vector<double>{value}))));
+  return put(mask, Slot::of(pluss::make_series(std::vector<double>{value})));
 }
 Slot Slot::put(const pluss::table::Shelf& mask, std::string_view value) const {
-  return put(mask, Slot(Value(pluss::make_note(std::vector<std::string>{std::string(value)}))));
+  return put(mask, Slot::of(pluss::make_note(std::vector<std::string>{std::string(value)})));
 }
 Slot Slot::put(const pluss::table::Shelf& mask, pluss::null_t) const {
-  return put(mask, Slot(Value(std::monostate{})));
+  return put(mask, Slot::of(std::monostate{}));
 }
 
 Slot Slot::select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
@@ -611,13 +681,13 @@ Slot Slot::bfill(std::int64_t limit) const {
   return Slot(std::move(out));
 }
 
-Slot Slot::filter(const std::function<bool(const Value&)>& predicate) const {
+Slot Slot::filter(const std::function<bool(const SlotValue&)>& predicate) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   PLUSS_CHECK(static_cast<bool>(predicate), "Slot::filter: predicate is empty");
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& v : values()) {
-    if (predicate(v)) out.push_back(v);
+    if (predicate(SlotValue(v))) out.push_back(v);
   }
   return keep_name_(Slot(std::move(out)));
 }
@@ -631,24 +701,32 @@ Slot Slot::filter(const pluss::table::Shelf& bool_mask) const {
   return take(selected);
 }
 
-Slot Slot::transform(const std::function<Value(const Value&)>& fn) const {
+Slot Slot::transform(const std::function<SlotValue(const SlotValue&)>& fn) const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   PLUSS_CHECK(static_cast<bool>(fn), "Slot::transform: fn is empty");
   std::vector<Value> out;
   out.reserve(values().size());
   for (const auto& v : values()) {
-    out.push_back(fn(v));
+    const auto made = fn(SlotValue(v));
+    PLUSS_CHECK(made.defined(), "Slot::transform: the function returned an undefined value");
+    out.push_back(made.cell());
   }
   return Slot(std::move(out));
 }
 
-Slot Slot::map(const std::function<Value(const Value&)>& fn) const {
+Slot Slot::map(const std::function<SlotValue(const SlotValue&)>& fn) const {
   PLUSS_CHECK(defined(), "Slot::map: undefined handle");
   PLUSS_CHECK(static_cast<bool>(fn), "Slot::map: callback is empty");
   std::vector<Value> out;
   out.reserve(static_cast<std::size_t>(size()));
   for (const auto& cell : values()) {
-    out.push_back(std::holds_alternative<std::monostate>(cell) ? cell : fn(cell));
+    if (std::holds_alternative<std::monostate>(cell)) {
+      out.push_back(cell);
+      continue;
+    }
+    const auto made = fn(SlotValue(cell));
+    PLUSS_CHECK(made.defined(), "Slot::map: the callback returned an undefined value");
+    out.push_back(made.cell());
   }
   return Slot(std::move(out));
 }

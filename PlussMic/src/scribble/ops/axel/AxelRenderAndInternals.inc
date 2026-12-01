@@ -144,8 +144,8 @@ pluss::table::display::StackFacts axel_facts(const Axel& axel) {
   stack.facts.emplace_back("ptypes", pluss::table::display::tally_text(std::vector<std::pair<std::string, std::int64_t>>(kinds.begin(), kinds.end())));
   if (axel.labels().has_value() && axel.labels()->size() > 0) {
     const auto& labels = *axel.labels();
-    stack.facts.emplace_back("depth labels", pluss::tils::OutputEngine::format("{} to {}", detail::slot_cell_text(labels.at(0)),
-                                                                                detail::slot_cell_text(labels.at(labels.size() - 1))));
+    stack.facts.emplace_back("depth labels", pluss::tils::OutputEngine::format("{} to {}", detail::slot_cell_text(detail::slot_at(labels, 0)),
+                                                                                detail::slot_cell_text(detail::slot_at(labels, labels.size() - 1))));
   } else {
     stack.facts.emplace_back("depth labels", "none");
   }

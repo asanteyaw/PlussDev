@@ -22,6 +22,11 @@
 
 #include "pluss/pluss.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 // Compare the former per-cell variant vector with Slot's current hybrid layout.
 // Timed measurements keep the same source cells alive for both layouts. A
 // separate owned-memory measurement constructs fresh cells and moves them into
@@ -32,7 +37,8 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using Value = pluss::scribble::Slot::Value;
+using Value = pluss::scribble::detail::SlotCell;  // the internal cell: this benchmark compares storage layouts
+namespace sd = pluss::scribble::detail;
 using Slot = pluss::scribble::Slot;
 
 std::int64_t live_bytes() {
@@ -215,28 +221,28 @@ void run_case(std::string_view mix, std::size_t n, int repeats) {
   };
   const auto slot = [&] {
     slot_results.push_back(measure<Slot>(
-        [&] { return Slot(source); },
-        [](const Slot& v, std::size_t i) -> const Value& { return v.at(static_cast<std::int64_t>(i)); },
+        [&] { return sd::make_slot(source); },
+        [](const Slot& v, std::size_t i) -> const Value& { return sd::slot_at(v, static_cast<std::int64_t>(i)); },
         probes, n));
   };
   const auto materialized = [&] {
     materialized_results.push_back(measure<Slot>(
         [&] {
-          Slot out(source);
-          (void)out.values(); // Drop packed buffers and keep the direct vector.
+          auto out = sd::make_slot(source);
+          (void)sd::slot_cells(out); // Drop packed buffers and keep the direct vector.
           return out;
         },
-        [](const Slot& v, std::size_t i) -> const Value& { return v.at(static_cast<std::int64_t>(i)); },
+        [](const Slot& v, std::size_t i) -> const Value& { return sd::slot_at(v, static_cast<std::int64_t>(i)); },
         probes, n));
   };
   for (int i = 0; i < repeats; ++i) {
     if (i % 2 == 0) { direct(); slot(); if (n >= 32) materialized(); }
     else { if (n >= 32) materialized(); slot(); direct(); }
     direct_owned.push_back(owned_bytes([&] { return make_cells(n, mix); }));
-    slot_owned.push_back(owned_bytes([&] { return Slot(make_cells(n, mix)); }));
+    slot_owned.push_back(owned_bytes([&] { return sd::make_slot(make_cells(n, mix)); }));
     if (n >= 32) materialized_owned.push_back(owned_bytes([&] {
-      Slot out(make_cells(n, mix));
-      (void)out.values();
+      auto out = sd::make_slot(make_cells(n, mix));
+      (void)sd::slot_cells(out);
       return out;
     }));
   }

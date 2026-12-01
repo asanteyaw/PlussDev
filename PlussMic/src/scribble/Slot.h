@@ -28,6 +28,19 @@ namespace detail {
 class SlotImpl;
 struct SlotKindAccess;
 struct RegistryAccess;
+// How one cell is stored when it stands alone: null or one Pluss value. Internal; the public cell is SlotValue.
+using SlotCell = std::variant<std::monostate, pluss::Series, pluss::Note, pluss::Timeline, pluss::Duration>;
+}
+
+class Slot;
+
+namespace detail {
+// Scribble's own code reads and builds cells here; users read cells through SlotValue (value(), callbacks).
+const std::vector<SlotCell>& slot_cells(const Slot& slot);
+const SlotCell& slot_at(const Slot& slot, std::int64_t i);
+Slot make_slot(std::vector<SlotCell> cells);
+Slot make_slot(std::initializer_list<SlotCell> cells);
+Slot make_slot(SlotCell cell);
 }
 
 class SlotCastAccessor;
@@ -91,20 +104,66 @@ inline const Kinds duration_only{Mixed::Only, SlotKind::Duration};
 
 } // namespace Policy
 
+// One Slot cell: null or one Series, Note, Timeline or Duration value. It is what a cell is going in (Slot({...}),
+// push, callbacks) and coming out (value(), reductions, callbacks). Reading it as the wrong kind, or reading a null
+// as a value, raises pluss::Error naming the kind it holds.
+class SlotValue {
+public:
+  SlotValue() = default;  // undefined (no cell at all), distinct from a null cell
+  SlotValue(pluss::null_t);  // a null cell: Slot({1.5, "two", pluss::series::null})  NOLINT(google-explicit-constructor)
+  SlotValue(pluss::Series value);    // NOLINT(google-explicit-constructor)
+  SlotValue(pluss::Note value);      // NOLINT(google-explicit-constructor)
+  SlotValue(pluss::Timeline value);  // NOLINT(google-explicit-constructor)
+  SlotValue(pluss::Duration value);  // NOLINT(google-explicit-constructor)
+  SlotValue(const char* text);       // NOLINT(google-explicit-constructor)
+  SlotValue(std::string_view text);  // NOLINT(google-explicit-constructor)
+  SlotValue(const std::string& text);  // NOLINT(google-explicit-constructor)
+  // A number cell keeps the number's own dtype (bool, an integer width, float or double).
+  template <typename T>
+    requires std::is_arithmetic_v<T>
+  SlotValue(T value) : SlotValue(number(value)) {}  // NOLINT(google-explicit-constructor)
+  // Internal: a stored cell.
+  explicit SlotValue(detail::SlotCell cell);
+
+  bool defined() const noexcept;
+  bool is_null() const;
+  SlotKind kind() const;
+  pluss::Series as_series() const;
+  pluss::Note as_note() const;
+  pluss::Timeline as_timeline() const;
+  pluss::Duration as_duration() const;
+  pluss::table::ShelfValue::HostAny host() const;
+  double to_dbl() const;
+  std::int64_t to_int() const;
+  std::string to_str() const;
+
+private:
+  friend class Slot;
+  friend class Registry;
+  friend struct detail::SlotKindAccess;
+  friend struct detail::RegistryAccess;
+  template <typename T>
+  static pluss::Series number(T value) {
+    if constexpr (std::is_same_v<T, bool>) return number_bool(value);
+    else if constexpr (std::is_floating_point_v<T>) return sizeof(T) <= sizeof(float) ? number_f32(static_cast<float>(value)) : number_f64(static_cast<double>(value));
+    else if constexpr (std::is_signed_v<T>) return number_signed(static_cast<std::int64_t>(value), sizeof(T));
+    else return number_unsigned(static_cast<std::uint64_t>(value), sizeof(T));
+  }
+  static pluss::Series number_bool(bool value);
+  static pluss::Series number_f32(float value);
+  static pluss::Series number_f64(double value);
+  static pluss::Series number_signed(std::int64_t value, std::size_t width);
+  static pluss::Series number_unsigned(std::uint64_t value, std::size_t width);
+  const detail::SlotCell& cell() const;
+
+  std::optional<detail::SlotCell> value_{};
+};
+
 class Slot {
 public:
-  // Scribble is built on pluss domain types (not native C++ scalars).
-  using Value = std::variant<
-      std::monostate,
-      pluss::Series,
-      pluss::Note,
-      pluss::Timeline,
-      pluss::Duration>;
-
   Slot();
-  explicit Slot(std::vector<Value> values);
-  Slot(std::initializer_list<Value> values);
-  explicit Slot(Value value);
+  explicit Slot(std::vector<SlotValue> cells);
+  Slot(std::initializer_list<SlotValue> cells);
   static Slot from_shelf(const pluss::table::Shelf& shelf);
   Slot(const Slot& other);
   Slot(Slot&& other) noexcept;
@@ -122,12 +181,12 @@ public:
   SlotKind kind() const;
   std::string ptype() const;
   Slot dtype() const;
-  const std::vector<Value>& values() const;
-  const Value& at(std::int64_t i) const;
-  SlotValue value(std::int64_t i) const;
+  // The one cell of a one-cell Slot, as Shelf::value() and Stream::value() box theirs. A cell of a longer Slot is
+  // picked out first (slice, take, head, ...).
+  SlotValue value() const;
 
-  Slot push(const Value& value) const;
-  Slot& push_(const Value& value);
+  Slot push(const SlotValue& value) const;
+  Slot& push_(const SlotValue& value);
   Slot head(std::int64_t n = 5) const;
   Slot tail(std::int64_t n = 5) const;
   Slot view(std::int64_t start, std::int64_t stop) const;
@@ -151,10 +210,10 @@ public:
   Slot interp(std::int64_t limit = -1) const;
   Slot ffill(std::int64_t limit = -1) const;
   Slot bfill(std::int64_t limit = -1) const;
-  Slot filter(const std::function<bool(const Value&)>& predicate) const;
+  Slot filter(const std::function<bool(const SlotValue&)>& predicate) const;
   Slot filter(const pluss::table::Shelf& bool_mask) const;
-  Slot transform(const std::function<Value(const Value&)>& fn) const;
-  Slot map(const std::function<Value(const Value&)>& fn) const;
+  Slot transform(const std::function<SlotValue(const SlotValue&)>& fn) const;
+  Slot map(const std::function<SlotValue(const SlotValue&)>& fn) const;
   Slot flow(const std::function<Slot(const Slot&)>& fn) const;
   Slot fold(const std::function<Slot(const Slot&)>& fn,
             pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
@@ -495,10 +554,24 @@ public:
 
 private:
   friend class Registry;
+  friend class SlotValue;
   friend struct detail::SlotKindAccess;
   friend struct detail::RegistryAccess;
   friend class SlotCastAccessor;
+  using Value = detail::SlotCell;
+  friend const std::vector<detail::SlotCell>& detail::slot_cells(const Slot& slot);
+  friend const detail::SlotCell& detail::slot_at(const Slot& slot, std::int64_t i);
+  friend Slot detail::make_slot(std::vector<detail::SlotCell> cells);
+  friend Slot detail::make_slot(std::initializer_list<detail::SlotCell> cells);
+  friend Slot detail::make_slot(detail::SlotCell cell);
   explicit Slot(pluss::msharp::intrusive_ptr<detail::SlotImpl> impl);
+  explicit Slot(std::vector<Value> cells);
+  static Slot of(Value cell);
+  static std::vector<Value> cells_of(std::span<const SlotValue> cells);
+  // Indexed cell access is internal: the public cell is SlotValue (value(), callbacks).
+  const std::vector<Value>& values() const;
+  const Value& at(std::int64_t i) const;
+  SlotValue value(std::int64_t i) const;
   bool streamable() const;
   void ensure_streamable(std::string_view where = "Slot") const;
   Slot sample_fraction_(double frac, std::optional<std::uint64_t> random_state, bool replace) const;
@@ -604,29 +677,6 @@ private:
   pluss::kindle::StreamTimeSeriesAccessor stream_ts() const;
   Slot base_;
   std::optional<Policy::Kinds> kinds_{};
-};
-
-// One possibly null Slot cell, with typed extraction rather than raw variant access.
-class SlotValue {
-public:
-  SlotValue() = default;
-  explicit SlotValue(Slot::Value value);
-
-  bool defined() const noexcept;
-  bool is_null() const;
-  SlotKind kind() const;
-  const Slot::Value& payload() const;
-  pluss::Series as_series() const;
-  pluss::Note as_note() const;
-  pluss::Timeline as_timeline() const;
-  pluss::Duration as_duration() const;
-  pluss::table::ShelfValue::HostAny host() const;
-  double to_dbl() const;
-  std::int64_t to_int() const;
-  std::string to_str() const;
-
-private:
-  std::optional<Slot::Value> value_{};
 };
 
 class SlotCastAccessor {

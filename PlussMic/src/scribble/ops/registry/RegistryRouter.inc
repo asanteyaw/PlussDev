@@ -280,14 +280,13 @@ Slot RegistryAccess::per_field(const Registry& registry, const std::function<std
   return Slot::from_shelf(pluss::table::Shelf(pluss::make_note(values, {n})));
 }
 
-Slot::Value RegistryAccess::cell(const pluss::mic::FillValue& fill, const Slot& field, std::string_view where) {
+detail::SlotCell RegistryAccess::cell(const pluss::mic::FillValue& fill, const Slot& field, std::string_view where) {
   // Slot's own fill makes the cell, so a fill cell is exactly what fillnull would write.
-  const Slot one(Slot::Value{std::monostate{}});
-  const auto made = fill.dispatch([&](const auto& v) { return one.fillnull(v); }).at(0);
+  PLUSS_CHECK(field.defined(), std::string(where) + ": field undefined");
+  const auto one = make_slot(SlotCell{std::monostate{}});
+  const auto made = slot_at(fill.dispatch([&](const auto& v) { return one.fillnull(v); }), 0);
   if (!fill.is_number() || field.kind() != SlotKind::Series || !typed(field)) return made;
-  const auto dtype = field.tabelize().as_series().scalar_type();
-  (void)where;
-  return std::get<pluss::Series>(made).to(dtype);
+  return SlotValue(made).as_series().to(field.tabelize().as_series().scalar_type());
 }
 
 Slot RegistryAccess::gather(const Slot& slot, const pluss::table::Shelf& positions,
@@ -305,8 +304,8 @@ Slot RegistryAccess::gather(const Slot& slot, const pluss::table::Shelf& positio
   }
   if (identity) return slot;
   if (!absent) return slot.take(idx);
-  const auto extra = fill ? cell(*fill, slot, where) : Slot::Value{std::monostate{}};
-  return slot.push(extra).take(idx);
+  const auto extra = fill ? cell(*fill, slot, where) : detail::SlotCell{std::monostate{}};
+  return slot.push(SlotValue(extra)).take(idx);
 }
 
 }  // namespace detail

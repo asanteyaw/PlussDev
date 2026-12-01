@@ -651,7 +651,7 @@ Registry Registry::freq(pluss::kindle::FreqOptions options) const {
 }
 
 Registry Registry::ndistinct(pluss::kindle::DistinctOptions options) const {
-  return detail::RegistryAccess::reshaped(*this, [&](const Slot& s) { return Slot(s.ndistinct(options).payload()); });
+  return detail::RegistryAccess::reshaped(*this, [&](const Slot& s) { return Slot({s.ndistinct(options)}); });
 }
 
 Registry Registry::set_slot(std::string_view key, const Slot& value) const {
@@ -738,55 +738,55 @@ Registry& Registry::set_(std::initializer_list<std::pair<std::string, Slot>> ite
   return set_slots_(items);
 }
 
-Registry Registry::push(std::string_view key, const Slot::Value& value) const {
+Registry Registry::push(std::string_view key, const SlotValue& value) const {
   PLUSS_CHECK(has(key), "Registry::push: unknown key '" + std::string(key) + "'");
   return detail::RegistryAccess::grow(*this, key, slot(key).push(value), "Registry::push");
 }
 
-Registry& Registry::push_(std::string_view key, const Slot::Value& value) {
+Registry& Registry::push_(std::string_view key, const SlotValue& value) {
   *this = push(key, value);
   return *this;
 }
 
-Registry Registry::push(const Slot::Value& value) const {
+Registry Registry::push(const SlotValue& value) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   auto out = *this;
   for (const auto& key : fields()) out = detail::RegistryAccess::grow(out, key, out.slot(key).push(value), "Registry::push");
   return out;
 }
 
-Registry& Registry::push_(const Slot::Value& value) {
+Registry& Registry::push_(const SlotValue& value) {
   *this = push(value);
   return *this;
 }
 
 Registry Registry::keep(std::string_view key,
-                        const std::function<bool(const Slot::Value&)>& predicate) const {
+                        const std::function<bool(const SlotValue&)>& predicate) const {
   PLUSS_CHECK(static_cast<bool>(predicate), "Registry::keep: predicate is empty");
   PLUSS_CHECK(has(key), "Registry::keep: unknown key '" + std::string(key) + "'");
   const auto field = slot(key);
   std::vector<std::int64_t> idx;
   for (std::int64_t i = 0; i < field.size(); ++i) {
-    if (predicate(field.at(i))) idx.push_back(i);  // the predicate is a per-cell callback
+    if (predicate(SlotValue(field.at(i)))) idx.push_back(i);  // the predicate is a per-cell callback
   }
   return detail::RegistryAccess::cells(*this, key, idx, "Registry::keep");
 }
 
 Registry& Registry::keep_(std::string_view key,
-                          const std::function<bool(const Slot::Value&)>& predicate) {
+                          const std::function<bool(const SlotValue&)>& predicate) {
   *this = keep(key, predicate);
   return *this;
 }
 
 Registry Registry::morph(std::string_view key,
-                         const std::function<Slot::Value(const Slot::Value&)>& fn) const {
+                         const std::function<SlotValue(const SlotValue&)>& fn) const {
   PLUSS_CHECK(static_cast<bool>(fn), "Registry::morph: fn is empty");
   PLUSS_CHECK(has(key), "Registry::morph: unknown key '" + std::string(key) + "'");
   return set_slot(key, slot(key).transform(fn));
 }
 
 Registry& Registry::morph_(std::string_view key,
-                           const std::function<Slot::Value(const Slot::Value&)>& fn) {
+                           const std::function<SlotValue(const SlotValue&)>& fn) {
   PLUSS_CHECK(static_cast<bool>(fn), "Registry::morph_: fn is empty");
   PLUSS_CHECK(has(key), "Registry::morph_: unknown key '" + std::string(key) + "'");
   return set_slot_(key, slot(key).transform(fn));

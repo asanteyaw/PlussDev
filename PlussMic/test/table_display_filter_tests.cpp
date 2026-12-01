@@ -16,6 +16,11 @@
 #include "table/display/RaggedGrid.h"
 #include "table/display/StackPage.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 namespace {
 
 using pluss::table::DataFrame;
@@ -281,7 +286,7 @@ void test_notebook_shows_each_type_in_its_own_shape() {
 
 // A Shelf, a Stream and a Slot are one-dimensional and print alike, and printing costs the rows shown, not the length.
 void test_one_dimensional_types_print_alike() {
-  using Value = pluss::scribble::Slot::Value;
+  using Value = pluss::scribble::SlotValue;
   const Shelf shelf(pluss::make_series({101.0, 102.0, 103.0}));
   const pluss::kindle::Stream stream(pluss::make_series({101.0, 102.0, 103.0}));
   std::ostringstream shelf_text, stream_text;
@@ -296,7 +301,7 @@ void test_one_dimensional_types_print_alike() {
          "a slot of one kind prints its values and says what it holds, not its internals");
 
   const pluss::scribble::Slot mixed(std::vector<Value>{Value(pluss::make_series({1.0})), Value(pluss::make_note({"a"})),
-                                                       Value(std::monostate{})});
+                                                       Value(pluss::series::null)});
   std::ostringstream mixed_text;
   mixed_text << mixed;
   expect(has(mixed_text.str(), "NULL") && has(mixed_text.str(), "ptype: Mixed (Series, Note)"),

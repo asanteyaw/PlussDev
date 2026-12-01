@@ -5,6 +5,11 @@
 
 #include <pluss/pluss.h>
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 int main() {
   using pluss::scribble::Axel;
   using pluss::scribble::Registry;
@@ -23,7 +28,7 @@ int main() {
         pluss::make_note("10.5"),
         pluss::make_note("20.0"),
         pluss::make_note("30.25"),
-        std::monostate{},
+        pluss::series::null,
     });
     const Slot codes({
         pluss::make_note("  alpha-01  "),
@@ -35,13 +40,13 @@ int main() {
         pluss::make_note("red|blue"),
         pluss::make_note("blue|green"),
         pluss::make_note("red|green"),
-        std::monostate{},
+        pluss::series::null,
     });
     const Slot date_text({
         pluss::make_note("2024-01-31"),
         pluss::make_note("2024-02-29"),
         pluss::make_note("2024-03-15"),
-        std::monostate{},
+        pluss::series::null,
     });
     const Slot dt_text({
         pluss::make_note("2024-01-31 08:15:00"),
@@ -53,24 +58,24 @@ int main() {
         pluss::make_timeline({"2024-01-31T08:15:00Z"}),
         pluss::make_timeline({"2024-02-29T16:45:30Z"}),
         pluss::make_timeline({"2024-03-15T10:05:45Z"}),
-        std::monostate{},
+        pluss::series::null,
     });
     const Slot duration_slot({
         pluss::duration::nanos(1'000'000'000LL),
         pluss::duration::nanos(2'000'000'000LL),
         pluss::duration::nanos(3'000'000'000LL),
-        std::monostate{},
+        pluss::series::null,
     });
     const Slot nanos_text({
         pluss::make_note("1000000000"),
         pluss::make_note("2000000000"),
         pluss::make_note("3000000000"),
-        std::monostate{},
+        pluss::series::null,
     });
     const Slot amount({
         pluss::make_series(10.5, ScalarType::Float64),
         pluss::make_series(20.0, ScalarType::Float64),
-        std::monostate{},
+        pluss::series::null,
         pluss::make_series(40.25, ScalarType::Float64),
     });
     const Slot quantity({
@@ -80,12 +85,12 @@ int main() {
         pluss::make_series(std::int64_t{4}, ScalarType::Int64),
     });
     const Slot null_slot({
-        std::monostate{},
-        std::monostate{},
-        std::monostate{},
-        std::monostate{},
+        pluss::series::null,
+        pluss::series::null,
+        pluss::series::null,
+        pluss::series::null,
     });
-    const Slot empty_slot(std::vector<Slot::Value>{});
+    const Slot empty_slot(std::vector<pluss::scribble::SlotValue>{});
     const Slot mixed_slot({
         pluss::make_series(std::int64_t{7}, ScalarType::Int64),
         pluss::make_note("mixed"),
@@ -191,7 +196,7 @@ int main() {
     const Registry registry_b({
         {"amount", Slot({
             pluss::make_series(11.0, ScalarType::Float64),
-            std::monostate{},
+            pluss::series::null,
             pluss::make_series(31.5, ScalarType::Float64),
             pluss::make_series(45.0, ScalarType::Float64),
         })},
@@ -205,13 +210,13 @@ int main() {
             pluss::make_note("100.5"),
             pluss::make_note("200.0"),
             pluss::make_note("300.25"),
-            std::monostate{},
+            pluss::series::null,
         })},
         {"nanos_text", Slot({
             pluss::make_note("8000000000"),
             pluss::make_note("9000000000"),
             pluss::make_note("10000000000"),
-            std::monostate{},
+            pluss::series::null,
         })},
         {"code", Slot({
             pluss::make_note("  omega-10  "),
@@ -223,25 +228,25 @@ int main() {
             pluss::make_note("gold|blue"),
             pluss::make_note("green|black"),
             pluss::make_note("gold|white"),
-            std::monostate{},
+            pluss::series::null,
         })},
         {"date_text", Slot({
             pluss::make_note("2025-01-31"),
             pluss::make_note("2025-02-28"),
             pluss::make_note("2025-03-31"),
-            std::monostate{},
+            pluss::series::null,
         })},
         {"opened_at", Slot({
             pluss::make_timeline({"2025-01-31T08:15:00Z"}),
             pluss::make_timeline({"2025-02-28T16:45:30Z"}),
             pluss::make_timeline({"2025-03-31T10:05:45Z"}),
-            std::monostate{},
+            pluss::series::null,
         })},
         {"stamp", Slot({
             pluss::duration::nanos(4'000'000'000LL),
             pluss::duration::nanos(5'000'000'000LL),
             pluss::duration::nanos(6'000'000'000LL),
-            std::monostate{},
+            pluss::series::null,
         })},
         {"all_null", null_slot},
         {"empty_slot", empty_slot},

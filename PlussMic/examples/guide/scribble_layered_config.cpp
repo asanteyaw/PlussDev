@@ -9,10 +9,10 @@
 
 using pluss::scribble::Registry;
 using pluss::scribble::Slot;
-using Value = Slot::Value;
+using Value = pluss::scribble::SlotValue;
 
-static Slot text(const char *v) { return Slot(Value(pluss::make_note({v}))); }
-static Slot number(double v) { return Slot(Value(pluss::make_series({v}))); }
+static Slot text(const char *v) { return Slot({v}); }
+static Slot number(double v) { return Slot({v}); }
 
 int main() {
   Registry defaults({{"timeout", number(30)}, {"retries", number(3)}, {"region", text("eu")}, {"log", text("info")}});
@@ -36,9 +36,9 @@ int main() {
   for (const auto &name : site.fields()) source[name] = "site";
   for (const auto &name : user.fields()) source[name] = "user";
   const auto value_of = [&](const Registry &r, const std::string &key) -> std::string {
-    const auto cell = r.get(key)->values().front();
-    if (std::holds_alternative<pluss::Note>(cell)) return std::string(std::get<pluss::Note>(cell).at(0));
-    return std::to_string(static_cast<int>(std::get<pluss::Series>(cell).items<double>()[0]));
+    const auto cell = r.get(key)->value();  // each setting is a one-cell field
+    if (cell.kind() == pluss::scribble::SlotKind::Note) return cell.to_str();
+    return std::to_string(static_cast<int>(cell.to_dbl()));
   };
   for (const auto &name : std::set<std::string>(merged.fields().begin(), merged.fields().end()))
     std::cout << "  " << name << " = " << value_of(merged, name) << "   (from " << source.at(name) << ")\n";

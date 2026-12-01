@@ -8,6 +8,11 @@
 
 #include "pluss/pluss.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 namespace {
 
 using pluss::scribble::Axel;
@@ -23,11 +28,11 @@ double elapsed_ms(Fn&& fn) {
 }
 
 Slot make_series_slot(std::int64_t n, std::int64_t null_every = 0) {
-  std::vector<Slot::Value> out;
+  std::vector<pluss::scribble::SlotValue> out;
   out.reserve(static_cast<std::size_t>(n));
   for (std::int64_t i = 0; i < n; ++i) {
     if (null_every > 0 && i % null_every == 0) {
-      out.emplace_back(std::monostate{});
+      out.emplace_back(pluss::series::null);
     } else {
       out.emplace_back(pluss::make_series(static_cast<double>(i % 1000)));
     }
@@ -36,11 +41,11 @@ Slot make_series_slot(std::int64_t n, std::int64_t null_every = 0) {
 }
 
 Slot make_note_slot(std::int64_t n, std::int64_t null_every = 0) {
-  std::vector<Slot::Value> out;
+  std::vector<pluss::scribble::SlotValue> out;
   out.reserve(static_cast<std::size_t>(n));
   for (std::int64_t i = 0; i < n; ++i) {
     if (null_every > 0 && i % null_every == 0) {
-      out.emplace_back(std::monostate{});
+      out.emplace_back(pluss::series::null);
     } else {
       const auto year = 2024 + static_cast<int>((i / 366) % 2);
       const auto month = 1 + static_cast<int>((i % 12));
@@ -54,7 +59,7 @@ Slot make_note_slot(std::int64_t n, std::int64_t null_every = 0) {
 }
 
 Slot make_mixed_slot(std::int64_t n) {
-  std::vector<Slot::Value> out;
+  std::vector<pluss::scribble::SlotValue> out;
   out.reserve(static_cast<std::size_t>(n));
   for (std::int64_t i = 0; i < n; ++i) {
     switch (i % 4) {
@@ -68,7 +73,7 @@ Slot make_mixed_slot(std::int64_t n) {
         out.emplace_back(pluss::timeline::from_epoch(1704067200000000000LL + i * 86400000000000LL));
         break;
       default:
-        out.emplace_back(std::monostate{});
+        out.emplace_back(pluss::series::null);
         break;
     }
   }
@@ -153,26 +158,25 @@ int main(int argc, char** argv) {
   // Compare the former value-vector layout with packed Slot construction and
   // first random reads using the same source cells. The source materialization
   // is outside the timed regions.
-  const auto source_cells = mixed_slot.values();
+  namespace sd = pluss::scribble::detail;  // the internal cells: this compares storage layouts
+  const auto source_cells = sd::slot_cells(mixed_slot);
   const auto legacy_construct = elapsed_ms([&] {
     auto copy = source_cells;
     sink += static_cast<std::int64_t>(copy.size());
   });
   const auto packed_construct = elapsed_ms([&] {
-    auto copy = Slot(source_cells);
+    auto copy = sd::make_slot(source_cells);
     sink += copy.size();
   });
-  const auto packed_for_access = Slot(source_cells);
+  const auto packed_for_access = sd::make_slot(source_cells);
   const auto probes = std::min<std::int64_t>(rows, 1000);
   const auto legacy_random_access = elapsed_ms([&] {
     for (std::int64_t i = 0; i < probes; ++i)
-      sink += std::holds_alternative<std::monostate>(
-          source_cells[static_cast<std::size_t>((i * 97) % rows)]);
+      sink += std::holds_alternative<std::monostate>(source_cells[static_cast<std::size_t>((i * 97) % rows)]);
   });
   const auto packed_random_access = elapsed_ms([&] {
     for (std::int64_t i = 0; i < probes; ++i)
-      sink += std::holds_alternative<std::monostate>(
-          packed_for_access.at((i * 97) % rows));
+      sink += std::holds_alternative<std::monostate>(sd::slot_at(packed_for_access, (i * 97) % rows));
   });
   const auto legacy_copy_append = elapsed_ms([&] {
     auto copy = source_cells;

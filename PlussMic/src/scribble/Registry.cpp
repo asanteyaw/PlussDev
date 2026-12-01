@@ -106,7 +106,7 @@ std::pair<std::int64_t, std::int64_t> normalize_slice(std::int64_t start, std::i
   return {s, e};
 }
 
-Slot::Value slot_value_from_scalar_shelf(const pluss::table::Shelf& shelf) {
+detail::SlotCell slot_value_from_scalar_shelf(const pluss::table::Shelf& shelf) {
   switch (shelf.kind()) {
     case pluss::table::ShelfKind::Series:
       return shelf.as_series();
@@ -128,7 +128,7 @@ Slot::Value slot_value_from_scalar_shelf(const pluss::table::Shelf& shelf) {
 // resolves to Int64 rather than Bool; a whole real column of such tokens has no
 // surrounding context here to fall back on Bool the way Catalog's whole-column
 // inference can.
-Slot::Value infer_slot_value_from_raw_token(std::string_view col_name,
+detail::SlotCell infer_slot_value_from_raw_token(std::string_view col_name,
                                             std::size_t source_col_index,
                                             std::string_view raw_token,
                                             const pluss::loader::ReadCsvOptions& options) {
@@ -168,7 +168,7 @@ Registry registry_from_raw_batch(const pluss::loader::CsvRawBatch& raw,
   keys_seen.reserve(raw.features.size() * 2 + 1);
 
   for (const auto& col : raw.features) {
-    std::vector<Slot::Value> values;
+    std::vector<detail::SlotCell> values;
     if (col.note_values.has_value()) {
       values.reserve(static_cast<std::size_t>(col.note_values->numel()));
       for (std::int64_t i = 0; i < col.note_values->numel(); ++i) {
@@ -189,12 +189,12 @@ Registry registry_from_raw_batch(const pluss::loader::CsvRawBatch& raw,
       }
     }
     keys_seen.insert(col.name);
-    out.emplace_back(col.name, Slot(std::move(values)));
+    out.emplace_back(col.name, detail::make_slot(std::move(values)));
   }
 
   if (raw.cases.has_value()) {
     const auto case_name = unique_key_name(raw.cases->name, keys_seen);
-    std::vector<Slot::Value> values;
+    std::vector<detail::SlotCell> values;
     if (raw.cases->note_values.has_value()) {
       values.reserve(static_cast<std::size_t>(raw.cases->note_values->numel()));
       for (std::int64_t i = 0; i < raw.cases->note_values->numel(); ++i) {
@@ -214,7 +214,7 @@ Registry registry_from_raw_batch(const pluss::loader::CsvRawBatch& raw,
             infer_options));
       }
     }
-    out.emplace_back(case_name, Slot(std::move(values)));
+    out.emplace_back(case_name, detail::make_slot(std::move(values)));
   }
 
   return Registry(std::move(out));
@@ -281,8 +281,8 @@ pluss::table::display::RaggedColumn registry_column(const std::string& name, con
   pluss::table::display::RaggedColumn column;
   column.name = name;
   column.entries = slot.size();
-  column.text = [slot](const std::int64_t i) { return detail::slot_cell_text(slot.at(i)); };
-  column.missing = [slot](const std::int64_t i) { return std::holds_alternative<std::monostate>(slot.at(i)); };
+  column.text = [slot](const std::int64_t i) { return detail::slot_cell_text(detail::slot_at(slot, i)); };
+  column.missing = [slot](const std::int64_t i) { return std::holds_alternative<std::monostate>(detail::slot_at(slot, i)); };
   return column;
 }
 

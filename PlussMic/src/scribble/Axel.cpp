@@ -113,7 +113,7 @@ void Axel::show() const {
   source.depth = depth();
   source.ragged = true;
   source.label = [held](const std::int64_t i) {
-    return held.labels().has_value() ? detail::slot_cell_text(held.labels()->at(i)) : std::string{};
+    return held.labels().has_value() ? detail::slot_cell_text(detail::slot_at(*held.labels(), i)) : std::string{};
   };
   source.table = [held](const std::int64_t i) -> std::shared_ptr<pluss::table::display::OptionsModel> {
     return std::make_shared<display::RegistryGridModel>(held.registry(i));

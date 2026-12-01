@@ -5,6 +5,11 @@
 #include <iomanip>
 #include <iostream>
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 using pluss::kindle::Archive;
 using pluss::kindle::Catalog;
 using pluss::kindle::Stream;
@@ -31,7 +36,7 @@ int main() {
   // One dimension: the shelf holds the rule, a stream wraps a shelf, and a slot holds cells (an empty cell is NULL).
   Shelf shelf(values, present);
   Stream stream(values, present);
-  Slot slot({pluss::make_series({1.0}), pluss::make_series({nan}), pluss::make_series({inf}), pluss::make_series({-inf}), std::monostate{},
+  Slot slot({pluss::make_series({1.0}), pluss::make_series({nan}), pluss::make_series({inf}), pluss::make_series({-inf}), pluss::series::null,
              pluss::make_series({5.0})});
 
   // Two dimensions delegate to the one-dimensional rule, and the stacks delegate once more.

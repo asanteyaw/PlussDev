@@ -119,7 +119,7 @@ Slot slot_subset(const Slot& base, std::span<const std::int64_t> positions) {
 }
 
 Slot slot_nulls(std::size_t n) {
-  return Slot(std::vector<Slot::Value>(n, std::monostate{}));
+  return detail::make_slot(std::vector<detail::SlotCell>(n, std::monostate{}));
 }
 
 struct SlotKindPart {
@@ -177,12 +177,12 @@ Slot slot_write(const Slot& base, std::span<const std::int64_t> positions, const
   const auto n = static_cast<std::size_t>(base.size());
   if (blocked.empty() && slot_one_payload_kind(result.kind()) && (!keep || impl.is_packed()))
     return SlotKindAccess::wrap(impl.merge(positions, result.tabelize(), keep, n));
-  std::vector<Slot::Value> out = keep ? base.values()
-                                      : std::vector<Slot::Value>(n, std::monostate{});
+  std::vector<detail::SlotCell> out = keep ? detail::slot_cells(base)
+                                      : std::vector<detail::SlotCell>(n, std::monostate{});
   for (const auto position : blocked) out[static_cast<std::size_t>(position)] = std::monostate{};
   for (std::size_t j = 0; j < positions.size(); ++j)
-    out[static_cast<std::size_t>(positions[j])] = result.at(static_cast<std::int64_t>(j));
-  return Slot(std::move(out));
+    out[static_cast<std::size_t>(positions[j])] = detail::slot_at(result, static_cast<std::int64_t>(j));
+  return detail::make_slot(std::move(out));
 }
 
 // Put a result computed on the part back into the Slot's shape.
@@ -250,7 +250,7 @@ SlotValue slot_kind_position(const SlotKindPart& kp, const SlotValue& value) {
   PLUSS_CHECK(local >= 0 && local < static_cast<std::int64_t>(kp.positions.size()),
               "Slot: extreme position outside the chosen cells");
   const auto dtype = value.as_series().scalar_type();
-  return SlotValue(Slot::Value(
+  return SlotValue(detail::SlotCell(
       pluss::make_series(std::vector<std::int64_t>{kp.positions[static_cast<std::size_t>(local)]})
           .to(dtype)));
 }
@@ -574,7 +574,7 @@ Slot Slot::sort(bool ascending, bool nulls_last, const Policy::Kinds& kinds) con
     for (const auto& [kind, positions] : g.groups)
       if (!positions.empty()) add(slot_subset(*this, positions).sort(ascending, nulls_last));
     if (nulls_last && !g.nulls.empty()) add(slot_take(*this, g.nulls));
-    return out ? *out : Slot(std::vector<Slot::Value>{});
+    return out ? *out : Slot(std::vector<detail::SlotCell>{});
   }
   const auto others = slot_others(kinds, SlotFamily::Order, "Slot::sort");
   const auto kp = slot_kind_part(*this, kinds.kind);
@@ -654,7 +654,7 @@ Slot Slot::duplicated(bool keep_first, bool keep_last, const Policy::Kinds& kind
       positions.insert(positions.end(), group.begin(), group.end());
     }
     // Null cells are equal to each other: they are duplicates of one another.
-    std::vector<Slot::Value> null_flags;
+    std::vector<detail::SlotCell> null_flags;
     for (std::size_t j = 0; j < g.nulls.size(); ++j) {
       const bool kept = (keep_first && !keep_last && j == 0) ||
                         (keep_last && !keep_first && j + 1 == g.nulls.size());
@@ -881,7 +881,7 @@ Slot Slot::mode(bool drop_nulls, const Policy::Kinds& kinds) const {
     const auto m = slot_subset(*this, positions).mode(true);
     out = out ? out->append(m) : m;
   }
-  return out ? *out : Slot(std::vector<Slot::Value>{});
+  return out ? *out : Slot(std::vector<detail::SlotCell>{});
 }
 
 namespace detail {

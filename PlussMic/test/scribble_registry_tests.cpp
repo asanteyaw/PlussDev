@@ -35,8 +35,10 @@ void expect_pluss_error(Fn&& fn, std::string_view msg) {
   fail(msg);
 }
 
-Slot::Value num(double v) { return pluss::make_series(std::vector<double>{v}, {1}); }
-Slot::Value txt(std::string v) { return pluss::make_note(std::vector<std::string>{std::move(v)}); }
+pluss::scribble::SlotValue num(double v) { return v; }
+pluss::scribble::SlotValue txt(std::string v) { return v; }
+// One cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+pluss::scribble::SlotValue cell(const Slot& slot, std::int64_t i) { return slot.slice(i, i + 1).value(); }
 
 pluss::table::Shelf text_shelf(std::vector<std::string> values) {
   const std::array<std::int64_t, 1> shape{static_cast<std::int64_t>(values.size())};
@@ -54,17 +56,17 @@ std::vector<std::string> labels_of(const Registry& rg, const std::string& field)
   expect(one.labels().has(), "field '" + field + "' should carry state labels");
   const auto values = one.labels().values();
   std::vector<std::string> out;
-  for (std::int64_t i = 0; i < values.size(); ++i) out.emplace_back(std::get<pluss::Note>(values.at(i)).at(0));
+  for (std::int64_t i = 0; i < values.size(); ++i) out.push_back(cell(values, i).to_str());
   return out;
 }
 
 std::vector<double> numbers(const Slot& slot) { return slot.kindelize().as_series().items<double>(); }
 
-bool is_null(const Slot& slot, std::int64_t i) { return std::holds_alternative<std::monostate>(slot.at(i)); }
+bool is_null(const Slot& slot, std::int64_t i) { return cell(slot, i).is_null(); }
 std::string text_at(const Slot& slot, std::int64_t i) {
-  return std::string(std::get<pluss::Note>(slot.at(i)).at(0));
+  return cell(slot, i).to_str();
 }
-double number_at(const Slot& slot, std::int64_t i) { return std::get<pluss::Series>(slot.at(i)).items<double>().at(0); }
+double number_at(const Slot& slot, std::int64_t i) { return cell(slot, i).to_dbl(); }
 
 // R0: state labels, carried policies and the router.
 void test_bookkeeping() {
@@ -98,7 +100,7 @@ void test_bookkeeping() {
   // Drops take labels with the cells.
   const Catalog with_null(std::vector<std::pair<std::string, Stream>>{{"a", labelled({1, 2, 3}, {"x", "y", "z"})}});
   auto nulled = with_null.scribbelize();
-  nulled.set_("a", Slot({num(1), std::monostate{}, num(3)}));
+  nulled.set_("a", Slot({num(1), pluss::series::null, num(3)}));
   expect(labels_of(nulled.dropnull(), "a") == std::vector<std::string>({"x", "z"}), "dropnull drops the null's label");
 
   // Carried policies: set, read, carried through results, dropped.
@@ -191,7 +193,7 @@ void test_metadata_and_labels() {
   expect(rg.title("t").title() == "t" && rg.title().empty(), "title is kept by copies, not shared");
 
   // ptypes follow Slot: a null is part of a field's kinds.
-  Registry kinds({{"n", Slot({num(1), num(2)})}, {"nn", Slot({num(1), std::monostate{}})}, {"m", Slot({num(1), txt("a")})}});
+  Registry kinds({{"n", Slot({num(1), num(2)})}, {"nn", Slot({num(1), pluss::series::null})}, {"m", Slot({num(1), txt("a")})}});
   const auto pt = texts(kinds.ptypes());
   expect(pt[0] == kinds.fields("n").ptype() && pt[1] == kinds.fields("nn").ptype() && pt[2] == kinds.fields("m").ptype(),
          "ptypes is each field's Slot ptype");
@@ -200,7 +202,7 @@ void test_metadata_and_labels() {
   expect(dt[0] == pt[0] + "<float64>" && dt[2] == pt[2] + "<mixed>", "dtypes is ptype<dtype>");
 
   // count_kinds: one state per field, labelled by the field name; mixed fields count too.
-  const Registry nonfinite({{"a", Slot({num(1), num(std::numeric_limits<double>::quiet_NaN()), std::monostate{}})},
+  const Registry nonfinite({{"a", Slot({num(1), num(std::numeric_limits<double>::quiet_NaN()), pluss::series::null})},
                             {"m", Slot({txt("x"), num(std::numeric_limits<double>::infinity())})}});
   const auto counts = nonfinite.count_kinds();
   expect(labels_of(counts, "null") == std::vector<std::string>({"a", "m"}), "count_kinds states are the fields");

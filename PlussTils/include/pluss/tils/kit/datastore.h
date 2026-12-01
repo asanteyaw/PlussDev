@@ -277,7 +277,7 @@ namespace datastore_detail {
 
 // ---- scribble: each cell holds a whole value (a series, text, a time or a duration) ------------------------------
 
-using Value = scribble::Slot::Value;
+using Value = scribble::SlotValue;
 
 [[nodiscard]] inline Value number_(double v) { return pluss::make_series(std::vector<double>{v}, {1}); }
 [[nodiscard]] inline Value text_(const std::string& v) { return pluss::make_note(std::vector<std::string>{v}, {1}); }
@@ -291,7 +291,7 @@ using Value = scribble::Slot::Value;
 
 // 1D: one cell of every kind, and an empty one.
 [[nodiscard]] inline scribble::Slot mixed_() {
-  return scribble::Slot({number_(42.0), text_("hello"), when_("2024-03-01T12:00:00Z"), span_(90), Value{std::monostate{}}});
+  return scribble::Slot({number_(42.0), text_("hello"), when_("2024-03-01T12:00:00Z"), span_(90), pluss::series::null});
 }
 
 // 2D: five patients, one value of each kind in every field.

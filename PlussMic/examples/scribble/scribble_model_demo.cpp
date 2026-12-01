@@ -7,50 +7,46 @@
 
 #include "pluss/pluss.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 namespace {
 
 using pluss::scribble::Axel;
 using pluss::scribble::Registry;
 using pluss::scribble::Slot;
 
-Slot::Value as_series_i64(std::int64_t v) {
+pluss::scribble::SlotValue as_series_i64(std::int64_t v) {
   return pluss::make_series(v, pluss::codem::ScalarType::Int64);
 }
 
-Slot::Value as_series_f64(double v) {
+pluss::scribble::SlotValue as_series_f64(double v) {
   return pluss::make_series(v, pluss::codem::ScalarType::Float64);
 }
 
-Slot::Value as_series_bool(bool v) {
+pluss::scribble::SlotValue as_series_bool(bool v) {
   return pluss::make_series(v, pluss::codem::ScalarType::Bool);
 }
 
-Slot::Value as_note(std::string_view v) {
+pluss::scribble::SlotValue as_note(std::string_view v) {
   return pluss::make_note(v);
 }
 
-bool is_series(const Slot::Value& v) {
-  return std::holds_alternative<pluss::Series>(v);
+bool is_series(const pluss::scribble::SlotValue& v) {
+  return v.kind() == pluss::scribble::SlotKind::Series;
 }
 
-bool is_note(const Slot::Value& v) {
-  return std::holds_alternative<pluss::Note>(v);
+bool is_note(const pluss::scribble::SlotValue& v) {
+  return v.kind() == pluss::scribble::SlotKind::Note;
 }
 
-std::int64_t to_i64(const Slot::Value& v) {
-  const auto& s = std::get<pluss::Series>(v);
-  return s.to(pluss::codem::ScalarType::Int64).host<std::int64_t>()[0];
-}
+std::int64_t to_i64(const pluss::scribble::SlotValue& v) { return v.to_int(); }
 
-double to_f64(const Slot::Value& v) {
-  const auto& s = std::get<pluss::Series>(v);
-  return s.to(pluss::codem::ScalarType::Float64).host<double>()[0];
-}
+double to_f64(const pluss::scribble::SlotValue& v) { return v.to_dbl(); }
 
-std::string to_string_value(const Slot::Value& v) {
-  const auto& n = std::get<pluss::Note>(v);
-  return std::string(n.at(0));
-}
+std::string to_string_value(const pluss::scribble::SlotValue& v) { return v.to_str(); }
 
 void demo_slot_methods() {
   std::cout << "\n=== Slot Methods ===\n";
@@ -68,10 +64,10 @@ void demo_slot_methods() {
   const auto tail = ids.tail(2);
   const auto sliced = ids.slice(1, 5);
   const auto taken = ids.take(std::vector<std::int64_t>{0, 2, 4});
-  const auto filtered = ids.filter([](const Slot::Value& v) {
+  const auto filtered = ids.filter([](const pluss::scribble::SlotValue& v) {
     return is_series(v) && (to_i64(v) % 2 == 0);
   });
-  const auto transformed = ids.transform([](const Slot::Value& v) -> Slot::Value {
+  const auto transformed = ids.transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_i64(to_i64(v) * 10);
     return v;
   });
@@ -139,16 +135,16 @@ void demo_registry_methods() {
   const auto select = registry.fields({"ids", "city"});
   const auto drop = registry.drop({"score"});
   const auto rename = registry.rename({{"city", "location"}});
-  const auto applied = registry.set("ids", registry.fields("ids").transform([](const Slot::Value& v) -> Slot::Value {
+  const auto applied = registry.set("ids", registry.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_i64(to_i64(v) + 100);
     return v;
   }));
-  registry.set_("score", registry.fields("score").transform([](const Slot::Value& v) -> Slot::Value {
+  registry.set_("score", registry.fields("score").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_f64(to_f64(v) * 2.0);
     return v;
   }));
   const auto all_upper = registry.map([](const Slot& s) {
-    return s.transform([](const Slot::Value& v) -> Slot::Value {
+    return s.transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_note(v)) {
         auto out = to_string_value(v);
         for (auto& ch : out) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -173,8 +169,8 @@ void demo_registry_methods() {
             << ", select nfields: " << select.nfields()
             << ", drop nfields: " << drop.nfields()
             << ", rename has(location): " << rename.has("location")
-            << ", applied ids[0] updated: " << to_i64(applied.fields("ids").at(0))
-            << ", map city[0]: " << to_string_value(all_upper.fields("city").at(0))
+            << ", applied ids[0] updated: " << to_i64(slot_cell(applied.fields("ids"), 0))
+            << ", map city[0]: " << to_string_value(slot_cell(all_upper.fields("city"), 0))
             << ", combined nfields: " << combined.nfields()
             << ", with_status has(status): " << with_status.has("status")
             << ", has(city_copy): " << registry.has("city_copy") << "\n";
@@ -218,7 +214,7 @@ void demo_axel_methods() {
   const auto selected = axel.fields({"ids"});
   const auto applied_slot = axel.map([](const Registry& r) {
     if (!r.has("ids")) return r;
-    return r.set("ids", r.fields("ids").transform([](const Slot::Value& v) -> Slot::Value {
+    return r.set("ids", r.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 3);
       return v;
     }));

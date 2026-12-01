@@ -221,18 +221,18 @@ public:
   Registry& set_(std::initializer_list<std::pair<std::string_view, Slot>> items);
   Registry set(std::initializer_list<std::pair<std::string, Slot>> items) const;
   Registry& set_(std::initializer_list<std::pair<std::string, Slot>> items);
-  Registry push(std::string_view key, const Slot::Value& value) const;
-  Registry& push_(std::string_view key, const Slot::Value& value);
-  Registry push(const Slot::Value& value) const;
-  Registry& push_(const Slot::Value& value);
+  Registry push(std::string_view key, const SlotValue& value) const;
+  Registry& push_(std::string_view key, const SlotValue& value);
+  Registry push(const SlotValue& value) const;
+  Registry& push_(const SlotValue& value);
   Registry keep(std::string_view key,
-                const std::function<bool(const Slot::Value&)>& predicate) const;
+                const std::function<bool(const SlotValue&)>& predicate) const;
   Registry& keep_(std::string_view key,
-                  const std::function<bool(const Slot::Value&)>& predicate);
+                  const std::function<bool(const SlotValue&)>& predicate);
   Registry morph(std::string_view key,
-                 const std::function<Slot::Value(const Slot::Value&)>& fn) const;
+                 const std::function<SlotValue(const SlotValue&)>& fn) const;
   Registry& morph_(std::string_view key,
-                   const std::function<Slot::Value(const Slot::Value&)>& fn);
+                   const std::function<SlotValue(const SlotValue&)>& fn);
   Registry take(std::string_view key, std::span<const std::int64_t> indices) const;
   Registry take(std::string_view key, const std::vector<std::int64_t>& indices) const;
   Registry& take_(std::string_view key, std::span<const std::int64_t> indices);

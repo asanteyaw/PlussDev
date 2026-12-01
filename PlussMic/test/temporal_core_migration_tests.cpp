@@ -9,6 +9,11 @@
 
 #include "pluss/pluss.h"
 
+// One Slot cell, picked out and boxed (Slot has no indexed access, as Shelf and Stream have none).
+[[maybe_unused]] static pluss::scribble::SlotValue slot_cell(const pluss::scribble::Slot& s, std::int64_t i) {
+  return s.slice(i, i + 1).value();
+}
+
 namespace {
 
 [[noreturn]] void fail(std::string_view message) {
@@ -80,12 +85,12 @@ void test_timeline_index_entry() {
   const auto second = pluss::timeline::from_epoch(
       std::vector<std::int64_t>{ticks[1]}, std::vector<std::int64_t>{1}, std::string(timeline.tz()));
   const pluss::scribble::Slot slot(
-      std::vector<pluss::scribble::Slot::Value>{first, second});
+      std::vector<pluss::scribble::SlotValue>{first, second});
   expect(slot.kind() == pluss::scribble::SlotKind::Timeline,
          "Slot must canonicalize legacy TimeIndex cells as Timeline");
-  expect(std::holds_alternative<pluss::Timeline>(slot.at(0)),
+  expect(((slot_cell(slot, 0)).kind() == pluss::scribble::SlotKind::Timeline),
          "Slot storage must not retain a TimeIndex payload");
-  expect(std::get<pluss::Timeline>(slot.at(0)).ticks() ==
+  expect((slot_cell(slot, 0)).as_timeline().ticks() ==
              std::vector<std::int64_t>{ticks[0]},
          "TimeIndex-to-Slot migration must preserve each scalar timestamp");
   expect(slot.to_json().find("Timeline") != std::string::npos,
@@ -276,7 +281,7 @@ void test_duration_stream_boundary() {
   const auto slot = stream.scribbelize();
   expect(slot.kind() == pluss::scribble::SlotKind::Duration,
          "Stream-to-Slot conversion must preserve Duration kind");
-  expect(std::get<pluss::Duration>(slot.at(2)).host()[0] == 4'500'000'000LL,
+  expect((slot_cell(slot, 2)).as_duration().host()[0] == 4'500'000'000LL,
          "Duration Slot cells must retain exact signed nanoseconds");
 
   const auto slot_stream = slot.kindelize();

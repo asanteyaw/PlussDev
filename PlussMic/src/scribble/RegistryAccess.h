@@ -118,7 +118,7 @@ struct RegistryAccess {
 
   // -- cells -----------------------------------------------------------------------------------------------------
   // The cell `fill` makes in `field` (a number takes the field's dtype when the field is one numeric dtype).
-  static Slot::Value cell(const pluss::mic::FillValue& fill, const Slot& field, std::string_view where);
+  static detail::SlotCell cell(const pluss::mic::FillValue& fill, const Slot& field, std::string_view where);
   // `slot`'s cells at `positions` (Int64, null where absent); an absent position takes `fill`, else a null cell.
   static Slot gather(const Slot& slot, const pluss::table::Shelf& positions,
                      const std::optional<pluss::mic::FillValue>& fill, std::string_view where);

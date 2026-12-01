@@ -13,6 +13,6 @@ namespace pluss::scribble::detail {
 std::string slot_held_text(const Slot& slot);
 
 // What one cell shows: its value, NULL when it has none, "[n values]" when it holds more than one.
-std::string slot_cell_text(const Slot::Value& cell);
+std::string slot_cell_text(const detail::SlotCell& cell);
 
 }  // namespace pluss::scribble::detail

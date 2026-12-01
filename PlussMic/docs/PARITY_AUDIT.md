@@ -280,8 +280,22 @@ decision is whether to give all three exactly the same surface as
 `ShelfValue` (`kind() as_series() as_note() as_timeline() as_duration() host()
 to_dbl() to_int() to_str()`, implicit payload conversions, `defined()`),
 with scribble-only drift: a cell may be NULL (`isnull(policy)`, a null constant).
-`Slot::Value` is still a variant compatibility alias; changing `at(i)` and
-`values()` to return `SlotValue` is a separate public API migration.
+**Done (2026-12-01): `SlotValue` is the one public cell.** `Slot::Value` (the
+variant) left the public API; it is the internal `detail::SlotCell`. A cell
+goes in as `SlotValue` (`Slot({1.5, "two", pluss::series::null})`, `push`,
+`filter`/`transform`/`map` callbacks, Registry `push`/`keep`/`morph`) and comes
+out as `SlotValue` (`value()`, reductions, callbacks). It is made implicitly
+from Series, Note, Timeline, Duration, any C++ number (its own dtype) and text,
+and read with named methods (`kind`, `is_null`, `as_series`... `to_dbl`,
+`to_int`, `to_str`); a wrong-kind or null read raises `pluss::Error` naming
+the kind. As on Shelf and Stream there is no indexed access: `at(i)`,
+`values()` and `value(i)` are internal, `value()` boxes a one-cell Slot, and a
+cell of a longer Slot is picked out first (`slot.slice(i, i + 1).value()`).
+Scribble's own code reads cells through `detail::slot_cells/slot_at/make_slot`.
+A rank-0 Timeline or Duration cell (a scalar fill) is made rank 1 where cells
+are made, so `fillnull(pluss::duration::nanos(0))` no longer breaks printing.
+The Sphinx pages that show `Slot::Value`/`std::monostate` are updated with the
+docs pass.
 
 ## Level 2: DataFrame vs Catalog vs Registry
 
