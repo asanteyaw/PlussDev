@@ -189,6 +189,10 @@ def main():
         run("pluss::Series after_shown = pluss::make_series({4.0, 5.0});")
         check("a variable declared after a cell that only showed a value completes", "after_shown" in completions("after_s"), "after_shown not offered")
         check("and its members", "sum" in completions("after_shown."), "sum not offered after after_shown.")
+        for seed in ("1.0", "1.0", "2.0"):  # one cell run three times, the last time edited
+            run("auto rerun_p = pluss::make_series({%s, 3.0}).mean();" % seed)
+        offered = completions('std::cout << "price: " << rerun_p.it')
+        check("a cell run three times still offers its variable's members, mid-line", "item" in offered, offered)
 
         def hover(code):
             """What the kernel says about the end of `code`, as an editor asks for a suggestion's help."""

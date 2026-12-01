@@ -410,7 +410,6 @@ class PlussKernel(Kernel):
         self._words = None
         self._doc_lib = None    # the documentation lookup in the shared library (False when it cannot be loaded)
         self._last_completion = None
-        self._history = []      # the cells that ran, for the compiler to read when it completes a name
         self._completer = self._make_completer()
         self._out = queue.Queue()
         self._err = queue.Queue()
@@ -767,7 +766,6 @@ class PlussKernel(Kernel):
             err = err[:thrown.start()] + err[thrown.end():]
             if not silent:
                 self._publish(out)
-            self._history.append(self._declarations_of(code))
             message = self._user_traceback(thrown.group(1))
             first = message.strip().split("\n")[-1] if message.strip() else "an error was thrown"
             return self._fail(silent, "UncaughtError", first, message.rstrip())
@@ -785,7 +783,6 @@ class PlussKernel(Kernel):
                 self.send_response(self.iopub_socket, "stream", {"name": "stderr", "text": err})
         if failed:
             return self._fail(silent, "CompileError", first_error, err)
-        self._history.append(self._declarations_of(code))
         return {"status": "ok", "execution_count": self.execution_count, "payload": [], "user_expressions": {}}
 
     def _restart_engine(self):
@@ -794,7 +791,6 @@ class PlussKernel(Kernel):
                 self._proc.kill()
         finally:
             self._ready.clear()
-            self._history = []  # the earlier cells are gone with the engine
             try:
                 self._start_engine()
                 self._start_failure = None
@@ -866,7 +862,9 @@ class PlussKernel(Kernel):
         self._log("complete", code[:cursor_pos])
         if self._completer is not None:
             try:
-                answer = self._completer.complete(self._history, code, cursor_pos)
+                # What the engine ran, as it ran it: a cell run again was renamed, and the macros that follow it point
+                # each name at its latest definition, so the compiler sees one `x` however often the cell ran.
+                answer = self._completer.complete(getattr(self, "_ran", []), code, cursor_pos)
             except Exception:
                 answer = None
             if answer is not None:
