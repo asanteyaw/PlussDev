@@ -44,7 +44,7 @@ std::string bits_(double v) {
 // Two assets can share one call when this key agrees. An empty key means the asset is priced on its own.
 std::string key_of_(const Field& f) {
   const auto& c = f.controls;
-  if (f.instrument.exercise != pricing::ExerciseStyle::European) return {};
+  if (f.custom || f.instrument.exercise != pricing::ExerciseStyle::European) return {};
   if (c.engine != Engine::Analytic && c.engine != Engine::Cos && c.engine != Engine::Fft) return {};
   if (c.engine == Engine::Fft && c.fft.return_grid) return {};
   std::ostringstream k;
@@ -102,7 +102,7 @@ void run_jobs_(const std::vector<std::function<void()>>& jobs, bool parallel) {
 // the controls agree, and no control variate or importance sampling is used. An empty key means the asset is priced on its own.
 std::string mc_key_of_(const Field& f) {
   const auto& c = f.controls;
-  if (c.engine != Engine::MonteCarlo || f.instrument.exercise != pricing::ExerciseStyle::European) return {};
+  if (f.custom || c.engine != Engine::MonteCarlo || f.instrument.exercise != pricing::ExerciseStyle::European) return {};
   if (!f.model.holds<model::Heston>() && !f.model.holds<model::Bates>()) return {};
   if (c.mc.control_variate || c.mc.importance_sampling || c.mc.scheme == volatility::SimScheme::Transition) return {};
   const auto scalar = [](const Series& x) { return x.defined() && x.numel() == 1; };
@@ -494,6 +494,7 @@ Chord::Paths Chord::simulate_paths(pluss::codem::Config cfg) const {
   bool any_jumps = false, any_non_sv = false;
   for (std::size_t i = 0; i < fields_.size(); ++i) {
     const Field& f = fields_[i];
+    PLUSS_CHECK(!f.custom, std::string(who) + "asset '" + names_[i] + "' uses a custom simulator; joint simulation requires built-in models");
     const auto& mc = f.controls.mc;
     PLUSS_CHECK(mc.paths == mc0.paths && mc.steps == mc0.steps && mc.scheme == mc0.scheme && mc.rand_method == mc0.rand_method && mc.antithetic == mc0.antithetic &&
                     mc.randomized_quasi == mc0.randomized_quasi && mc.sobol_scrambling == mc0.sobol_scrambling && mc.seed == mc0.seed && mc.offset == mc0.offset,

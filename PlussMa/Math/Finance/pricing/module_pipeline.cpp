@@ -1,12 +1,17 @@
 #include "pluss/subsp/math/finance/module.h"
+#include "exercise_internal.h"
 #include "validation_internal.h"
 
 #include "CodeM/core/Errors.h"
 #include "pluss/codem/losses.h"
 #include "pluss/codem/series_factory.h"
+#include "pluss/tils/kit/rng_seed.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <map>
+#include <tuple>
 #include <vector>
 #include <cstdlib>
 #include <string>
@@ -748,7 +753,216 @@ void Model::wrong_model(const char* requested) const {
   std::abort();
 }
 
+namespace {
+
+using MarketSlice = std::tuple<double, double, double, double>; // spot, rate, dividend yield, maturity
+constexpr const char* custom_context = "finance::module::Field custom Monte Carlo: ";
+
+std::vector<double> host_values_(const Series& values) {
+  return values.to(pluss::pCPU, ScalarType::Float64).reshape({values.numel()}).contiguous().host<double>();
+}
+
+std::vector<double> custom_dates_(const instrument::Vanilla& inst) {
+  if (inst.exercise != pricing::ExerciseStyle::Bermudan) return {};
+  return host_values_(inst.exercise_times);
+}
+
+std::vector<double> custom_grid_(double maturity, std::int64_t steps, std::span<const double> dates) {
+  std::vector<double> times{0.0};
+  if (maturity > 0.0) {
+    for (std::int64_t j = 1; j < steps; ++j)
+      times.push_back(maturity * (static_cast<double>(j) / static_cast<double>(steps)));
+    times.push_back(maturity);
+    for (const double date : dates)
+      if (date < maturity) times.push_back(date);
+    std::sort(times.begin(), times.end());
+    times.erase(std::unique(times.begin(), times.end()), times.end());
+  }
+  return times;
+}
+
+Paths run_custom_(const Field& field, const MarketSlice& market, std::span<const double> times, Config cfg,
+                  std::uint64_t seed, std::optional<double> vol) {
+  const auto [spot, rate, yield, maturity] = market;
+  const auto& mc = field.controls.mc;
+  Paths out = field.custom->simulate({spot, rate, yield, times, mc.paths, seed, cfg, vol});
+  const auto count = static_cast<std::int64_t>(times.size());
+  PLUSS_CHECK(out.asset.defined() && out.asset.dim() == 2 && out.asset.size(0) == mc.paths &&
+                  out.asset.size(1) == count && out.asset.dtype().is_floating(),
+              std::string(custom_context) + "asset must be floating and shaped [paths, times]");
+  PLUSS_CHECK(out.asset.isfinite().all().item<bool>() && out.asset.ge(0.0).all().item<bool>(),
+              std::string(custom_context) + "asset values must be finite and nonnegative");
+  const Series initial = out.asset.select(1, 0).to(pluss::pCPU, ScalarType::Float64);
+  PLUSS_CHECK(initial.sub(spot).abs().le(1e-6 * spot).all().item<bool>(),
+              std::string(custom_context) + "every asset path must start at the requested spot");
+  if (out.state.defined()) {
+    PLUSS_CHECK(out.state.dim() == 3 && out.state.size(0) == mc.paths && out.state.size(1) == count &&
+                    out.state.size(2) > 0 && out.state.dtype().is_floating(),
+                std::string(custom_context) + "state must be floating and shaped [paths, times, factors]");
+    PLUSS_CHECK(out.state.isfinite().all().item<bool>(), std::string(custom_context) + "state values must be finite");
+  }
+  return out;
+}
+
+std::uint64_t custom_seed_(std::uint64_t configured) {
+  const auto seed = pluss::tils::seed_or_next(configured);
+  return seed == 0 ? 1 : seed;
+}
+
+Paths inspect_custom_paths_(const Field& field, Config cfg) {
+  const auto shared = [](const Series& x) {
+    const auto v = host_values_(x);
+    PLUSS_CHECK(std::all_of(v.begin(), v.end(), [&](double a) { return a == v.front(); }),
+                std::string(custom_context) + "simulate_paths requires one shared spot, rate, dividend yield, and maturity");
+    return v.front();
+  };
+  const double maturity = shared(field.instrument.maturity);
+  auto times = custom_grid_(maturity, field.controls.mc.steps, custom_dates_(field.instrument));
+  auto out = run_custom_(field, {shared(field.market.spot), shared(field.market.rate),
+                                  shared(field.market.dividend_yield), maturity},
+                         times, cfg, custom_seed_(field.controls.mc.seed), field.custom->vol);
+  out.times = std::move(times);
+  return out;
+}
+
+pricer::Result price_custom_(const Field& field, Config cfg) {
+  using pricing::OptionType;
+  const auto& inst = field.instrument;
+  const auto spot = host_values_(field.market.spot);
+  const auto rate = host_values_(field.market.rate);
+  const auto yield = host_values_(field.market.dividend_yield);
+  const auto maturity = host_values_(inst.maturity);
+  const auto strike = host_values_(inst.strike);
+  const auto calls = inst.type == OptionType::Auto ? host_values_(inst.is_call) : std::vector<double>{};
+  const auto dates = custom_dates_(inst);
+  const auto count = std::max({spot.size(), rate.size(), yield.size(), maturity.size(), strike.size()});
+  const auto lane = [](const std::vector<double>& values, std::size_t i) { return values[values.size() == 1 ? 0 : i]; };
+  const auto option_type = [&](std::size_t i) {
+    if (inst.type != OptionType::Auto) return inst.type;
+    return lane(calls, i) > 0.5 ? OptionType::Call : OptionType::Put;
+  };
+  std::vector<double> prices(count);
+  const bool greeks = field.controls.risk == Risk::All;
+  const auto vol = field.custom->vol;
+  std::vector<double> delta, gamma, rho, theta, vega;
+  if (greeks) {
+    delta.resize(count);
+    gamma.resize(count);
+    rho.resize(count);
+    theta.resize(count);
+    if (vol) vega.resize(count);
+  }
+  std::map<MarketSlice, std::vector<std::size_t>> groups;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (lane(maturity, i) == 0.0) {
+      const double difference = lane(spot, i) - lane(strike, i);
+      const double sign = option_type(i) == OptionType::Call ? 1.0 : -1.0;
+      prices[i] = std::max(sign * difference, 0.0);
+      if (greeks) {
+        const double undefined = std::numeric_limits<double>::quiet_NaN();
+        delta[i] = sign * difference > 0.0 ? sign : (difference == 0.0 ? undefined : 0.0);
+        gamma[i] = difference == 0.0 ? undefined : 0.0;
+        theta[i] = undefined;
+      }
+    } else {
+      groups[{lane(spot, i), lane(rate, i), lane(yield, i), lane(maturity, i)}].push_back(i);
+    }
+  }
+  const auto seed = groups.empty() ? 0 : custom_seed_(field.controls.mc.seed);
+  for (const auto& [market, indices] : groups) {
+    const auto [s, r, q, t] = market;
+    const auto times = custom_grid_(t, field.controls.mc.steps, dates);
+    double last_exercise = 0.0;
+    double next_exercise = std::numeric_limits<double>::infinity();
+    bool expires_on_exercise = false;
+    for (const double date : dates) {
+      if (date < t) last_exercise = std::max(last_exercise, date);
+      else if (date > t) next_exercise = std::min(next_exercise, date);
+      else expires_on_exercise = true;
+    }
+    const auto evaluate = [&](const MarketSlice& input, std::optional<double> level, const auto& consume) {
+      std::vector<double> moved_times;
+      const double horizon = std::get<3>(input);
+      if (horizon != t) {
+        // Keep exercise knots and random-draw indices aligned. Only the
+        // interval after the last fixed exercise date changes length.
+        moved_times = times;
+        for (double& time : moved_times)
+          if (time > last_exercise)
+            time = std::lerp(last_exercise, horizon, (time - last_exercise) / (t - last_exercise));
+        PLUSS_CHECK(std::adjacent_find(moved_times.begin(), moved_times.end(), std::greater_equal<double>{}) == moved_times.end(),
+                    std::string(custom_context) + "the theta bump cannot preserve a strictly increasing grid");
+      }
+      const auto& grid = moved_times.empty() ? times : moved_times;
+      const auto paths = run_custom_(field, input, grid, cfg, seed, level);
+      const bool early = inst.exercise != pricing::ExerciseStyle::European;
+      const auto asset = paths.asset.to(early ? pluss::pCPU : paths.asset.platform(), ScalarType::Float64);
+      const auto state = early && paths.state.defined() ? paths.state.to(pluss::pCPU, ScalarType::Float64) : Series{};
+      for (const auto i : indices) {
+        const double value = pricing::detail::lsm_grid_price(option_type(i), inst.exercise, std::get<0>(input),
+            lane(strike, i), std::get<1>(input), asset, state, grid, dates, field.controls.mc.basis_degree);
+        consume(i, value);
+      }
+    };
+    evaluate(market, vol, [&](std::size_t i, double value) { prices[i] = value; });
+    if (!greeks) continue;
+
+    // Refit early exercise under each bump. Each run supplies the entire
+    // strike strip, and the two spot bumps serve both delta and gamma.
+    const double ds = s * 0.01, dr = 1e-4;
+    const double dt = std::min({1.0 / 365.0, (t - last_exercise) * 0.25, (next_exercise - t) * 0.25});
+    const auto check_bump = [](double x, double step) {
+      PLUSS_CHECK(x - step < x && x + step > x && std::isfinite(x + step) && std::isfinite(x - step),
+                  std::string(custom_context) + "Greek perturbation is outside the representable range");
+    };
+    check_bump(s, ds);
+    check_bump(r, dr);
+    check_bump(t, dt);
+    evaluate({s + ds, r, q, t}, vol, [&](std::size_t i, double value) { delta[i] = value; });
+    evaluate({s - ds, r, q, t}, vol, [&](std::size_t i, double value) {
+      gamma[i] = ((delta[i] - prices[i]) - (prices[i] - value)) / ds / ds;
+      delta[i] = (delta[i] - value) / (2.0 * ds);
+    });
+    const auto difference = [&](std::vector<double>& out, const MarketSlice& up, const MarketSlice& down,
+                                std::optional<double> vol_up, std::optional<double> vol_down, double divisor) {
+      evaluate(up, vol_up, [&](std::size_t i, double value) { out[i] = value; });
+      evaluate(down, vol_down, [&](std::size_t i, double value) { out[i] = (out[i] - value) / divisor; });
+    };
+    difference(rho, {s, r + dr, q, t}, {s, r - dr, q, t}, vol, vol, 2.0 * dr);
+    if (expires_on_exercise) {
+      // Use shorter maturities so a date coincident with expiry does not
+      // become a new interim exercise opportunity in a bumped run.
+      evaluate({s, r, q, t - dt}, vol, [&](std::size_t i, double value) { theta[i] = value; });
+      evaluate({s, r, q, t - 2.0 * dt}, vol, [&](std::size_t i, double value) {
+        theta[i] = (4.0 * (theta[i] - prices[i]) - (value - prices[i])) / (2.0 * dt);
+      });
+    } else {
+      difference(theta, {s, r, q, t + dt}, {s, r, q, t - dt}, vol, vol, -2.0 * dt);
+    }
+    if (vol) {
+      const double dv = *vol * 0.01;
+      check_bump(*vol, dv);
+      difference(vega, market, market, *vol + dv, *vol - dv, 2.0 * dv);
+    }
+  }
+  const auto output = [&](const std::vector<double>& values) {
+    return pluss::make_series(values, {static_cast<std::int64_t>(count)}, f64_cfg_(cfg, cfg.platform));
+  };
+  pricer::Result out{.price = output(prices)};
+  if (greeks) {
+    out.greeks = {.delta = output(delta), .gamma = output(gamma),
+                  .vega = vol ? output(vega) : Series{}, .theta = output(theta), .rho = output(rho)};
+  }
+  return out;
+}
+
+} // namespace
+
 Paths Field::simulate_paths(pluss::codem::Config cfg) const {
+  if (custom) {
+    validate();
+    return inspect_custom_paths_(*this, cfg);
+  }
   return simulate_paths(model, cfg);
 }
 
@@ -756,6 +970,7 @@ Paths Field::simulate_paths(const Model& model_candidate, pluss::codem::Config c
   PLUSS_CHECK(controls.engine == Engine::MonteCarlo,
               "subsp::math::finance::module::Field::simulate_paths: controls.engine must be MonteCarlo");
   Field tmp = *this;
+  tmp.custom.reset();
   tmp.model = model_candidate;
   tmp.validate();
   const Platform platform = tmp.market.spot.defined() ? tmp.market.spot.platform() : cfg.platform;
@@ -779,6 +994,7 @@ void Field::clear_paths() {
 }
 
 std::string Field::model_name() const {
+  if (custom) return custom->name;
   return model.visit(
       [](const auto& m) -> std::string {
         using M = std::decay_t<decltype(m)>;
@@ -792,14 +1008,20 @@ std::string Field::engine_name() const {
 
 void Field::validate() const {
   internal::validation::require(*this);
+  if (custom && custom->validate) custom->validate();
 }
 
 pricer::Result Field::price(pluss::codem::Config cfg) const {
+  if (custom) {
+    validate();
+    return price_custom_(*this, cfg);
+  }
   return price(model, cfg);
 }
 
 pricer::Result Field::price(const Model& model_candidate, pluss::codem::Config cfg) const {
   Field tmp = *this;
+  tmp.custom.reset();
   tmp.model = model_candidate;
   tmp.validate();
   return model_candidate.visit(
@@ -854,7 +1076,7 @@ pluss::codem::Series Field::implied_vol(const pluss::codem::Series& quotes,
 pluss::codem::Series Field::exercise_boundary(const pluss::codem::Series& times_to_maturity, pluss::codem::Config cfg) const {
   constexpr const char* who = "subsp::math::finance::module::Field::exercise_boundary: ";
   PLUSS_CHECK(instrument.exercise == pricing::ExerciseStyle::American, std::string(who) + "the instrument must be American");
-  PLUSS_CHECK(model.holds<model::BlackScholes>(),
+  PLUSS_CHECK(!custom && model.holds<model::BlackScholes>(),
               std::string(who) + "only Black-Scholes has an exercise boundary curve (other models' exercise regions are surfaces); the model is " + model.name());
   PLUSS_CHECK(instrument.strike.defined() && instrument.strike.numel() == 1 && instrument.maturity.defined() && instrument.maturity.numel() == 1 &&
                   market.rate.defined() && market.rate.numel() == 1 && market.dividend_yield.defined() && market.dividend_yield.numel() == 1,
@@ -898,6 +1120,7 @@ std::function<double(const Model&)> Field::bind_objective(const pluss::codem::Se
                                                              pluss::codem::Config cfg) const {
   Field base = *this;
   return [base, target_prices, cfg](const Model& candidate) mutable -> double {
+    base.custom.reset();
     base.model = candidate;
     return base.loss_value(target_prices, cfg);
   };

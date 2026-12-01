@@ -233,21 +233,20 @@ Report check(const market::State &mkt) {
   return r;
 }
 
-Report check(const module::Controls &c, const module::Model &model, const instrument::Vanilla &inst) {
+static Report check_controls(const module::Controls &c, const module::Model *model, const instrument::Vanilla &inst) {
   Report r;
-  const auto kind = model.kind();
-  const auto supported = supported_engines(kind);
+  const auto supported = model ? supported_engines(model->kind()) : std::vector{Engine::MonteCarlo};
   if (std::find(supported.begin(), supported.end(), c.engine) == supported.end()) {
     std::string list;
     for (const auto e : supported) list += (list.empty() ? "" : ", ") + engine_label(e);
     error(r, "controls.engine",
-          engine_label(c.engine) + " is not supported for model " + model.name() + ". Supported engines: " + list);
+          engine_label(c.engine) + " is not supported for model " + (model ? model->name() : "Custom") + ". Supported engines: " + list);
   }
   const bool early = inst.exercise != ExerciseStyle::European;
   if (inst.exercise == ExerciseStyle::Bermudan && c.engine == Engine::Spectral) {
     error(r, "controls.engine", "Spectral prices European and American exercise; a Bermudan option needs the MonteCarlo engine (any model), the Lattice or Cos engine (BlackScholes) or the Pde engine (Heston)");
-  } else if (early && c.engine == Engine::Cos && model.kind() != model::Kind::BlackScholes && model.kind() != model::Kind::Heston && model.kind() != model::Kind::Bates) {
-    error(r, "controls.engine", "Cos prices Bermudan and American exercise for BlackScholes, Heston and Bates only; use the MonteCarlo engine for " + model.name());
+  } else if (early && c.engine == Engine::Cos && model && model->kind() != model::Kind::BlackScholes && model->kind() != model::Kind::Heston && model->kind() != model::Kind::Bates) {
+    error(r, "controls.engine", "Cos prices Bermudan and American exercise for BlackScholes, Heston and Bates only; use the MonteCarlo engine for " + model->name());
   } else if (early && c.engine != Engine::Cos && c.engine != Engine::MonteCarlo && c.engine != Engine::Lattice && c.engine != Engine::Spectral && c.engine != Engine::Pde) {
     error(r, "controls.engine",
           engine_label(c.engine) +
@@ -304,12 +303,29 @@ Report check(const module::Controls &c, const module::Model &model, const instru
   return r;
 }
 
+Report check(const module::Controls &c, const module::Model &model, const instrument::Vanilla &inst) {
+  return check_controls(c, &model, inst);
+}
+
 Report check(const module::Field &f) {
   Report r;
   r.merge(check(f.instrument));
   r.merge(check(f.market));
-  r.merge(check(f.model));
-  r.merge(check(f.controls, f.model, f.instrument));
+  if (f.custom) {
+    r.merge(check_controls(f.controls, nullptr, f.instrument));
+    if (!f.custom->simulate) error(r, "custom.simulate", "a simulator is required");
+    if (f.custom->vol && (!std::isfinite(*f.custom->vol) || *f.custom->vol <= 0.0))
+      error(r, "custom.vol", "the vega parameter must be finite and positive");
+    const auto &mc = f.controls.mc;
+    if (mc.scheme != volatility::SimScheme::Euler || mc.rand_method != volatility::RandMethod::Pseudo ||
+        mc.randomized_quasi || mc.sobol_scrambling != 0 || mc.antithetic || mc.control_variate ||
+        mc.importance_sampling || mc.importance_shift != 0.0 || mc.control_vol != 0.0 || mc.offset != 0) {
+      error(r, "controls.mc", "configure simulation algorithms and sampling inside the custom simulator");
+    }
+  } else {
+    r.merge(check(f.model));
+    r.merge(check(f.controls, f.model, f.instrument));
+  }
 
   // sizes: the per-option members broadcast against each other
   const std::int64_t counts[] = {f.instrument.strike.defined() ? f.instrument.strike.numel() : 1, f.instrument.maturity.defined() ? f.instrument.maturity.numel() : 1,
@@ -322,9 +338,12 @@ Report check(const module::Field &f) {
     n = std::max(n, c);
   }
   if (mismatch) error(r, "instrument/market", "strike, maturity, spot, rate and dividend_yield must have one element or the same number of elements");
+  if (f.custom && f.instrument.type == pricing::OptionType::Auto && f.instrument.is_call.defined() &&
+      f.instrument.is_call.numel() != 1 && f.instrument.is_call.numel() != n)
+    error(r, "instrument.is_call", "must have one element or one entry per option");
 
   // the binomial lattice needs a risk-neutral probability inside (0,1): sigma > |r - q| sqrt(dt)
-  if (f.controls.engine == Engine::Lattice && f.model.holds<model::BlackScholes>()) {
+  if (!f.custom && f.controls.engine == Engine::Lattice && f.model.holds<model::BlackScholes>()) {
     const auto vol = range_of(f.model.as<model::BlackScholes>().volatility);
     const auto tau = range_of(f.instrument.maturity), rate = range_of(f.market.rate), q = range_of(f.market.dividend_yield);
     if (vol.finite && vol.count && tau.finite && tau.count && rate.finite && rate.count && q.finite && q.count && f.controls.lattice.steps >= 1) {

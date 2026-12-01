@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -73,6 +74,31 @@ struct Paths {
   pluss::codem::Series variance = pluss::series::undefined();
   pluss::codem::Series asset_shocks = pluss::series::undefined();
   pluss::codem::Series vol_shocks = pluss::series::undefined();
+  pluss::codem::Series state = pluss::series::undefined(); // optional [paths, times, factors]
+  std::vector<double> times; // grid in years, populated by custom simulation
+};
+
+struct SimRequest {
+  double spot;
+  double rate;
+  double dividend_yield;
+  std::span<const double> times; // borrowed for this call, starts at zero
+  std::int64_t paths;
+  std::uint64_t seed; // resolved once per pricing call and shared by all bumps
+  pluss::codem::Config config;
+  std::optional<double> vol; // model's designated volatility parameter for this run
+};
+
+struct CustomModel {
+  std::string name = "Custom";
+  // Simulate under the pricing measure. Return asset [paths, times] and
+  // optionally state [paths, times, factors], observable at each grid point.
+  // For Greeks, drive randomness from request.seed and reuse the same
+  // innovations across bumps. Read request.vol when opting into vega.
+  // Callables used by parallel Chord pricing must be safe to invoke concurrently.
+  std::function<Paths(const SimRequest&)> simulate;
+  std::function<void()> validate; // optional parameter check, throws on failure
+  std::optional<double> vol; // positive level. Without it, vega is undefined.
 };
 
 using ModelVariant = std::variant<model::Heston,
@@ -214,6 +240,9 @@ struct Field {
   Model model{};
   Controls controls{};
   Paths paths{};
+  // Selects custom Monte Carlo when engaged. Risk::All uses seeded finite differences.
+  // Explicit built-in Model arguments select that candidate for the call.
+  std::optional<CustomModel> custom;
 
   CODEM_API Paths simulate_paths(pluss::codem::Config cfg = {}) const;
   CODEM_API Paths simulate_paths(const Model& model_candidate, pluss::codem::Config cfg = {}) const;
@@ -259,6 +288,7 @@ struct Field {
                                                        pluss::codem::Config cfg = {}) const {
     Field base = *this;
     return [base, target_prices, cfg](const M& candidate) mutable -> double {
+      base.custom.reset();
       base.model = candidate;
       return base.loss_value(target_prices, cfg);
     };

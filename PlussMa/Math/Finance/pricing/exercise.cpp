@@ -1,5 +1,5 @@
 // Early exercise: a binomial lattice (Black-Scholes) and Longstaff-Schwartz regression on simulated paths (any model).
-#include "pluss/subsp/math/finance/pricing.h"
+#include "exercise_internal.h"
 
 #include "CodeM/core/Errors.h"
 #include "pluss/codem/series_factory.h"
@@ -103,26 +103,44 @@ struct LsmPolicy {
 
 // Backward induction of the fit. Returns the value (before the American comparison with immediate exercise); fills `policy` when given.
 double lsm_fit_(OptionType type, ExerciseStyle style, double strike, double rate, double maturity, const Series& paths, std::span<const double> dates, std::int64_t degree,
-                LsmPolicy* policy, const char* fn) {
+                LsmPolicy* policy, const char* fn, std::span<const double> times = {},
+                const Series& state = {}) {
   const Config cfg = cpu_f64_();
   const std::int64_t steps = paths.size(1) - 1;
   const double dt = maturity / static_cast<double>(steps);
-  const auto ok = exercise_grid_(style, maturity, steps, dates, fn);
-  const std::int64_t terms = degree + 1;
-  const Series powers = pluss::series::arange(0, terms, cfg);
+  auto ok = exercise_grid_(style, maturity, steps, times.empty() ? dates : std::span<const double>{}, fn);
+  if (!times.empty() && style == ExerciseStyle::Bermudan) {
+    for (const double date : dates) {
+      if (date >= maturity) continue;
+      const auto it = std::lower_bound(times.begin(), times.end(), date);
+      PLUSS_CHECK(it != times.end() && *it == date, "custom Monte Carlo grid is missing a Bermudan exercise date");
+      ok[static_cast<std::size_t>(it - times.begin())] = true;
+    }
+  }
+  const auto time = [&](std::int64_t j) { return times.empty() ? dt * j : times[j]; };
+  const std::int64_t factors = state.defined() ? state.size(2) : 0;
+  const std::int64_t terms = 1 + degree * (1 + factors);
+  const Series powers = pluss::series::arange(0, degree + 1, cfg);
   const Series ridge = pluss::series::eye(terms, cfg);
 
   Series cash = payoff_(type, paths.select(1, steps), strike);  // value at `last`, discounted to the time of step `last`
   std::int64_t last = steps;
   for (std::int64_t j = steps - 1; j >= 1; --j) {
     if (!ok[static_cast<std::size_t>(j)]) continue;
-    cash = cash.mul(std::exp(-rate * dt * static_cast<double>(last - j)));
+    const double elapsed = times.empty() ? dt * (last - j) : time(last) - time(j);
+    cash = cash.mul(std::exp(-rate * elapsed));
     last = j;
     const Series s = paths.select(1, j);
     const Series now = payoff_(type, s, strike);
     const Series itm = now.gt(0.0).to(ScalarType::Float64);
     if (itm.sum().item<double>() < static_cast<double>(terms + 1)) continue;
-    const Series phi = s.div(strike).unsqueeze(1).pow(powers);  // [paths, terms]
+    Series phi = s.div(strike).unsqueeze(1).pow(powers);
+    if (factors > 0) {
+      const Series x = state.select(1, j);
+      const Series scaled = x.div(x.abs().amax(0, true).clamp_min(1e-12));
+      const Series extra = scaled.unsqueeze(-1).pow(powers.slice(0, 1, degree + 1));
+      phi = phi.unite({extra.reshape({paths.size(0), factors * degree})}, 1);
+    }
     const Series weighted = phi.mul(itm.unsqueeze(1)).transpose(0, 1);  // [terms, paths]
     Series normal = weighted.matmul(phi);
     normal = normal.add(ridge.mul(1e-10 * normal.select(0, 0).select(0, 0).item<double>()));
@@ -135,7 +153,7 @@ double lsm_fit_(OptionType type, ExerciseStyle style, double strike, double rate
       policy->coefficients.insert(policy->coefficients.begin(), coef);
     }
   }
-  return cash.mul(std::exp(-rate * dt * static_cast<double>(last))).mean().item<double>();
+  return cash.mul(std::exp(-rate * time(last))).mean().item<double>();
 }
 
 void check_lsm_inputs_(OptionType type, double strike, double maturity, const Series& asset_paths, std::int64_t degree, const char* fn) {
@@ -157,6 +175,20 @@ double detail::lsm_price(OptionType type, ExerciseStyle style, double strike, do
   if (style != ExerciseStyle::American) return value;
   const double s0 = paths.select(1, 0).mean().item<double>();
   return std::max(value, type == OptionType::Call ? std::max(s0 - strike, 0.0) : std::max(strike - s0, 0.0));
+}
+
+double detail::lsm_grid_price(OptionType type, ExerciseStyle style, double spot,
+                              double strike, double rate, const Series& asset,
+                              const Series& state, std::span<const double> times,
+                              std::span<const double> dates, std::int64_t degree) {
+  const double maturity = times.back();
+  if (style == ExerciseStyle::European)
+    return payoff_(type, asset.select(1, asset.size(1) - 1), strike).mean().item<double>() * std::exp(-rate * maturity);
+  check_lsm_inputs_(type, strike, maturity, asset, degree, "custom Monte Carlo");
+  const double value = lsm_fit_(type, style, strike, rate, maturity, asset, dates, degree,
+                                nullptr, "custom Monte Carlo", times, state);
+  if (style != ExerciseStyle::American) return value;
+  return std::max(value, type == OptionType::Call ? std::max(spot - strike, 0.0) : std::max(strike - spot, 0.0));
 }
 
 ScalarGreeks detail::lsm_greeks(OptionType type, ExerciseStyle style, double spot, double strike, double rate, double maturity, double level,
