@@ -53,6 +53,7 @@ def shown_line_shift(cell, text):
 
 def diagnostics(compiler, earlier, cell):
     ran = [kernel.PlussKernel._declarations_of(text) for text in earlier if text.strip()]
+    compiler.hoist("\n".join(ran))  # the library headers they include are compiled once, in the background
     text = kernel.PlussKernel._show_last_expression(cell)
     shift = shown_line_shift(cell, text)
     report = compiler.check(ran, text)

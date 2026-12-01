@@ -17,7 +17,9 @@ kernel.json:
     PLUSS_LIBRARY      one shared library holding PlussII (see make_library.py)
     PLUSS_EXTRA_FLAGS  anything else clang-repl should be told, e.g. -DACCELERATE_NEW_LAPACK
 """
+import atexit
 import ctypes
+import hashlib
 import os
 import platform
 import queue
@@ -271,6 +273,9 @@ def format_compile_error(report, code, sent, undef_lines, number):
 # One line of the compiler's code-completion report: "COMPLETION: sum : [#Series#]sum(<#int dim#>)".
 COMPLETION = re.compile(r"^COMPLETION: (?P<name>\S+?)(?: : (?P<signature>.*))?$")
 IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
+# A library header a cell includes (`#include <...>`): the kind the completer compiles once instead of on every request.
+# A header in quotes is the user's own and may need what earlier cells defined, so it stays where it is.
+LIBRARY_INCLUDE = re.compile(r"^\s*#\s*include\s*<[^>]+>\s*$")
 # How many completions one request returns. The editor filters the first reply as the user keeps typing and does not ask
 # again, so a reply has to carry every member of a type (a Series has several hundred); only a name space such as std::
 # is cut.
@@ -289,6 +294,38 @@ def describe_completion(signature):
     return text + (" -> " + result.group(1) if result else "")
 
 
+SCRATCH_PREFIXES = ("pluss_complete_", "pluss_cells_")
+
+
+def scratch_folder(prefix):
+    """A temporary folder that is deleted when the kernel exits. Its name carries the kernel's process id, so a kernel
+    that was stopped without exiting (killed) leaves one that the next kernel recognises and deletes."""
+    folder = tempfile.mkdtemp(prefix="%s%d_" % (prefix, os.getpid()))
+    atexit.register(shutil.rmtree, folder, True)
+    return folder
+
+
+def sweep_scratch_folders():
+    """Deletes the scratch folders of kernels that are no longer running."""
+    root = tempfile.gettempdir()
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return
+    for name in names:
+        prefix = next((p for p in SCRATCH_PREFIXES if name.startswith(p)), None)
+        owner = name[len(prefix):].split("_", 1)[0] if prefix else ""
+        if not owner.isdigit() or int(owner) == os.getpid():
+            continue
+        try:
+            os.kill(int(owner), 0)
+            continue  # still running
+        except ProcessLookupError:
+            shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+        except OSError:
+            continue  # running as someone else
+
+
 class ClangCompleter:
     """Member and name completion from the compiler itself, which knows what `s1.` offers because it has parsed the
     type of `s1`. It runs clang in code-completion mode over the prelude, the cells that ran, and the current cell up
@@ -301,42 +338,146 @@ class ClangCompleter:
         # with the same option, since a precompiled header must match the language options of what includes it.
         self.flags = list(flags) + ["-Xclang", "-fincremental-extensions"]
         self.prelude = prelude
-        self.folder = tempfile.mkdtemp(prefix="pluss_complete_")
-        self.header = os.path.join(self.folder, "prelude.h")
+        # This session's scratch files (a few small sources), gone when the kernel exits.
+        self.folder = scratch_folder("pluss_complete_")
+        # The precompiled headers are kept beside the kernel's library and named by what went into them, so a kernel
+        # started again (or a second notebook on the same kernel) finds them built. A reinstall changes the library, and
+        # with it every name; only the newest few are kept.
+        library = os.environ.get("PLUSS_LIBRARY", "")
+        self.cache = self.folder
+        stamp = ""
+        if library:
+            try:
+                self.cache = os.path.join(os.path.dirname(library), "completion")
+                os.makedirs(self.cache, exist_ok=True)
+                stamp = "%s|%s" % (library, os.path.getmtime(library))
+            except OSError:
+                self.cache = self.folder
+        self._stamp = "%s|%s|%s|" % (clang, " ".join(self.flags), stamp)
         self._lock = threading.Lock()
         self._prepared = False
-        with open(self.header, "w") as handle:
-            handle.write(prelude)
+        # The library headers the cells that ran included (`#include <...>` lines), compiled into the precompiled header
+        # with the prelude, so a request never parses them again: they are most of what a request would read.
+        self.hoisted = []
+        self.header = self._write_header([])
+
+    KEPT_HEADERS = 4
+
+    def _write_header(self, includes):
+        """The header file for the prelude and these included headers, named by its content: one that exists already is
+        used as it is (its precompiled header may be built). Each content has its own file, so a request reading the
+        current one is never disturbed while the next one is built."""
+        text = self.prelude.rstrip("\n") + "\n" + "".join(line + "\n" for line in includes)
+        key = hashlib.sha1((self._stamp + text).encode("utf-8")).hexdigest()[:16]
+        header = os.path.join(self.cache, "prelude_%s.h" % key)
+        if not os.path.exists(header):
+            staged = "%s.%d.tmp" % (header, os.getpid())
+            with open(staged, "w") as handle:
+                handle.write(text)
+            os.replace(staged, header)
+        return header
+
+    def _compile_header(self, header):
+        """Compiles a header into a precompiled one beside it (clang finds header.pch for `-include header`), unless it
+        was built before. Only the newest few are kept."""
+        built = header + ".pch"
+        if os.path.exists(built):
+            try:
+                os.utime(built)  # used now: the newest are the ones kept
+            except OSError:
+                pass
+            return True
+        staged = "%s.%d.tmp" % (built, os.getpid())
+        try:
+            done = subprocess.run([self.clang, *self.flags, "-w", "-x", "c++-header", header, "-o", staged],
+                                  capture_output=True, timeout=600)
+            if done.returncode != 0:
+                return False
+            os.replace(staged, built)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        finally:
+            if os.path.exists(staged):
+                os.remove(staged)
+        self._prune()
+        return True
+
+    def _prune(self):
+        """Deletes all but the newest few precompiled headers of the cache (and their header files)."""
+        if self.cache == self.folder:
+            return
+        try:
+            built = sorted((os.path.join(self.cache, name) for name in os.listdir(self.cache) if name.endswith(".h.pch")),
+                           key=os.path.getmtime, reverse=True)
+            for old in built[self.KEPT_HEADERS:]:
+                for path in (old, old[:-len(".pch")]):
+                    if os.path.exists(path) and path != self.header:
+                        os.remove(path)
+        except OSError:
+            pass
 
     def prepare(self):
-        """Compiles the prelude into a precompiled header (clang finds prelude.h.pch beside the header it includes).
-        Without it a request still works, only slower."""
+        """Compiles the prelude into a precompiled header. Without it a request still works, only slower."""
         with self._lock:
             if self._prepared:
                 return
             self._prepared = True
-            try:
-                subprocess.run([self.clang, *self.flags, "-w", "-x", "c++-header", self.header, "-o", self.header + ".pch"],
-                               capture_output=True, timeout=600)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+            self._compile_header(self.header)
+
+    def hoist(self, ran_text):
+        """After a cell ran: the library headers it included that the precompiled header lacks are added to it, in the
+        background. Until the new one is ready, requests use the current one and read those lines as text, as before."""
+        includes = [line.strip() for line in ran_text.split("\n") if LIBRARY_INCLUDE.match(line)]
+        new = [line for line in dict.fromkeys(includes) if line not in self.hoisted]
+        if not new:
+            return
+        wanted = self.hoisted + new
+
+        def build():
+            self.prepare()
+            header = self._write_header(wanted)
+            if self._compile_header(header):  # a header that does not compile alone stays where it was: in the text
+                with self._lock:
+                    if len(wanted) > len(self.hoisted):
+                        self.header, self.hoisted = header, wanted
+
+        threading.Thread(target=build, daemon=True).start()
+
+    def reset(self):
+        """A new engine has included nothing yet: back to the prelude alone."""
+        with self._lock:
+            self.hoisted = []
+            self.header = self._write_header([])
+            self._prepared = False
+
+    def _earlier_text(self, pieces, hoisted):
+        """The cells that ran, as one text, without the include lines the precompiled header already holds."""
+        if hoisted:
+            pieces = ["\n".join(line for line in piece.split("\n") if line.strip() not in hoisted) for piece in pieces]
+        return "".join(piece.rstrip("\n") + "\n" for piece in pieces)
+
+    def _current(self):
+        """The header to include and what it holds, read together."""
+        with self._lock:
+            return self.header, set(self.hoisted)
 
     def check(self, earlier, text, timeout=120):
         """The compile errors of a cell's text after the text of the cells that ran, as the engine would report them
         (the cell's file is named "cell"), or "" when it compiles. Nothing runs. A cell that does not compile is never
         sent to the engine, which a failed cell can leave unable to link anything more."""
         self.prepare()
+        header, hoisted = self._current()
         ran = os.path.join(self.folder, "ran.cpp")
         cell = os.path.join(self.folder, "checked_cell.cpp")
         unit = os.path.join(self.folder, "check.cpp")
         with open(ran, "w") as handle:
-            handle.write("".join(piece.rstrip("\n") + "\n" for piece in earlier))
+            handle.write(self._earlier_text(earlier, hoisted))
         with open(cell, "w") as handle:
             handle.write(text.rstrip("\n") + "\n")
         with open(unit, "w") as handle:
             handle.write('#include "%s"\n#include "%s"\n' % (ran, cell))
         # No error limit: a cell run again defines all its names again, and every one must be seen to be renamed.
-        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=0", "-include", self.header, unit]
+        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=0", "-include", header, unit]
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
@@ -351,7 +492,8 @@ class ClangCompleter:
         while start > 0 and (code[start - 1].isalnum() or code[start - 1] == "_"):
             start -= 1
         self.prepare()
-        earlier = "".join(cell.rstrip("\n") + "\n" for cell in history)
+        header, hoisted = self._current()
+        earlier = self._earlier_text(history, hoisted)
         # The cell being typed is a function body: at file scope `s1.` is not an expression, so the compiler would
         # offer declarations. What the earlier cells declared stays at file scope, as it is in the engine.
         opening = "void pluss_cell_being_typed() {\n"
@@ -361,7 +503,7 @@ class ClangCompleter:
         source = os.path.join(self.folder, "cell.cpp")
         with open(source, "w") as handle:
             handle.write(text)
-        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-include", self.header, "-Xclang",
+        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-include", header, "-Xclang",
                    "-code-completion-at=%s:%d:%d" % (source, before, column), source]
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
@@ -410,6 +552,7 @@ class PlussKernel(Kernel):
         self._words = None
         self._doc_lib = None    # the documentation lookup in the shared library (False when it cannot be loaded)
         self._last_completion = None
+        threading.Thread(target=sweep_scratch_folders, daemon=True).start()
         self._completer = self._make_completer()
         self._out = queue.Queue()
         self._err = queue.Queue()
@@ -483,12 +626,15 @@ class PlussKernel(Kernel):
         )
         for stream, target, name in ((self._proc.stdout, self._out, "stdout"), (self._proc.stderr, self._err, "stderr")):
             threading.Thread(target=self._pump, args=(stream, target, name), daemon=True).start()
-        self._cells = tempfile.mkdtemp(prefix="pluss_cells_")
+        if getattr(self, "_cells", None):
+            shutil.rmtree(self._cells, ignore_errors=True)  # the files the stopped engine read
+        self._cells = scratch_folder("pluss_cells_")
         self._count = 0
         # %lib is a command of its own; everything else goes in as a file.
         self._send("%lib " + os.environ["PLUSS_LIBRARY"] + "\n")
         self._run_text(PRELUDE)
         if self._completer is not None:
+            self._completer.reset()
             # Compile the prelude into a precompiled header in the background, so the first completion is not slow.
             threading.Thread(target=self._completer.prepare, daemon=True).start()
 
@@ -698,6 +844,8 @@ class PlussKernel(Kernel):
                 if not names:
                     if "error:" not in err:
                         self._ran.append(guarded)
+                        if self._completer is not None:
+                            self._completer.hoist(guarded)
                     break
             if names <= renamed:
                 # Renaming made no progress: say so, rather than run nothing in silence.
