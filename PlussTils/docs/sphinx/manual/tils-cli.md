@@ -14,7 +14,7 @@ The command finds everything from where it sits, so it works wherever the downlo
 
 | Command | What it does |
 |---|---|
-| `pluss run file.cpp [more.cpp ...] [-- arguments]` | builds the files against this PlussII and runs the program |
+| `pluss run program.cpp [more.cpp ...] [-- arguments]` | builds each program (a file with `int main()`) against this PlussII and runs them one after another; the `.cpp` beside each local header a program includes is built with it |
 | `pluss run --report file.cpp` | runs the program and also writes `file-report.html`: everything it printed, and every table and plot it showed, in order, with its source (`--report=page.html` names the page) |
 | `pluss check file.cpp [--json]` | builds without running and lists the compiler's and linker's errors (`--json` as data; `-` reads the code from standard input) |
 | `pluss new name` | creates a project folder with a `CMakeLists.txt`, a `main.cpp`, a CMake preset that points at this download, a `.gitignore` and a short README |
@@ -108,7 +108,34 @@ arguments: --flag x
 
 The program printed the first rows of an example table and the arguments it received. Run it again unchanged and it starts immediately.
 
-## Example 3: Check a program and report a run
+## Example 3: Two programs sharing an implementation
+
+A program's own file is the only one to name. Its local headers bring their implementation files with them, however deep: here `app2.cpp` includes `stats.h`, whose `stats.cpp` includes `util/geo.h`, so `util/geo.cpp` is built into `app2` as well.
+
+```text
+myproject/
+  app1.cpp        int main(): uses spread() from stats.h
+  app2.cpp        int main(): uses disc() from stats.h
+  stats.h         declares spread() and disc()
+  stats.cpp       defines them; includes "util/geo.h"
+  util/geo.h      declares circle_area()
+  util/geo.cpp    defines it
+```
+
+```text
+$ pluss run app1.cpp app2.cpp
+pluss: running app1.cpp
+app1 spread: 8 args:0
+pluss: running app2.cpp
+app2 disc: 12
+
+$ pluss run stats.cpp
+pluss: stats.cpp has no int main(), so it is not a program. pluss run builds and runs programs; a file that implements a header is built with every program that includes that header.
+```
+
+Editing any of these files, `util/geo.cpp` included, rebuilds the programs that use it on their next run.
+
+## Example 4: Check a program and report a run
 
 `pluss check` builds a program the way `pluss run` does and stops before running it, so it answers one question: does this compile and link against this PlussII? With `--json` the answer is data, one entry per error, which an editor or an AI assistant can act on; `-` takes the code from standard input.
 
@@ -149,7 +176,7 @@ rows: 24
 pluss: wrote the report to /home/you/good-report.html (2 tables and plots, exit code 0)
 ```
 
-## Example 4: Start a project
+## Example 5: Start a project
 
 ```text
 $ pluss new myproject
@@ -166,5 +193,5 @@ The preset names the download that made the project, so `cmake --preset default`
 ## Pitfalls
 
 - **`pluss` must stay in `bin`.** It looks for `include/pluss/pluss.h` beside its own folder. Copying only the executable elsewhere stops it from finding PlussII.
-- **Several files form one program.** `pluss run a.cpp b.cpp` builds both into one program; the first word that is not a `.cpp` file starts the program's arguments.
+- **Name programs, not implementation files.** Each file named is a program and must have `int main()`; `pluss run a.cpp b.cpp` runs `a`, then `b`. A file that implements a header (`helpers.cpp` beside `helpers.h`) is never named: it is built with every program that includes `"helpers.h"`. Naming it says it has no `main()`. The first word that is not a `.cpp` file (or everything after `--`) is passed to each program as its arguments.
 - **Local headers.** A header beside your source is tracked for changes. A header elsewhere is tracked by the build tool; use `--clean` if you ever suspect a stale build.

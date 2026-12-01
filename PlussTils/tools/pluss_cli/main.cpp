@@ -264,7 +264,8 @@ bool write_if_changed(const fs::path& path, const std::string& text) {
 
 void usage() {
   std::cout << "pluss " << PLUSS_VERSION_STRING << " (" << PLUSS_RELEASE_CHANNEL << ")\n\n"
-            << "  pluss run file.cpp [more.cpp ...] [-- arguments]   build against this PlussII and run\n"
+            << "  pluss run program.cpp [more.cpp ...] [-- args]     build each program (a file with main) and run it; the\n"
+            << "                                                     .cpp beside each local header it includes is built in\n"
             << "      --release | --debug     build type (default: RelWithDebInfo)\n"
             << "      --verbose               show the build output\n"
             << "      --clean                 discard the cached build first\n"
@@ -414,6 +415,48 @@ void forget_objects(const fs::path& build, const std::string& id) {
   }
 }
 
+// The files of one program: the file named (the one with main()), then, for every local header it includes ("..."
+// includes, followed through the files they bring in), the implementation file beside that header with the same name
+// (helpers.h -> helpers.cpp). A file that implements a header is never named: it comes with the header.
+std::vector<fs::path> program_files(const fs::path& main_file) {
+  static const std::regex local_include(R"re(^\s*#\s*include\s*"([^"]+)")re");
+  std::vector<fs::path> files{main_file};
+  std::vector<fs::path> pending{main_file};
+  std::vector<fs::path> seen{fs::weakly_canonical(main_file)};
+  const auto visit = [&](const fs::path& path) {
+    const fs::path canonical = fs::weakly_canonical(path);
+    if (std::find(seen.begin(), seen.end(), canonical) != seen.end()) return false;
+    seen.push_back(canonical);
+    pending.push_back(path);
+    return true;
+  };
+  while (!pending.empty()) {
+    const fs::path file = pending.back();
+    pending.pop_back();
+    std::istringstream lines(read_text(file));
+    std::string line;
+    std::smatch m;
+    while (std::getline(lines, line)) {
+      if (!std::regex_search(line, m, local_include)) continue;
+      const fs::path header = file.parent_path() / m[1].str();
+      if (!fs::is_regular_file(header) || !visit(header)) continue;
+      for (const char* ext : {".cpp", ".cc", ".cxx"}) {
+        fs::path implementation = header;
+        implementation.replace_extension(ext);
+        if (fs::is_regular_file(implementation) && visit(implementation)) {
+          files.push_back(fs::absolute(implementation));
+          break;
+        }
+      }
+    }
+  }
+  return files;
+}
+
+// One program of a request: the file named and the files found with it.
+struct BuildRequest;
+BuildRequest program_request(const BuildRequest& request, const fs::path& main_file);
+
 // What `pluss run` and `pluss check` were asked for.
 struct BuildRequest {
   std::vector<fs::path> sources;
@@ -471,6 +514,27 @@ std::optional<BuildRequest> read_request(const std::string& command, const std::
   return request;
 }
 
+BuildRequest program_request(const BuildRequest& request, const fs::path& main_file) {
+  BuildRequest one = request;
+  one.sources = program_files(main_file);
+  return one;
+}
+
+// What a failed link says in words, for the two mistakes that come from naming the wrong files: a file without main()
+// (it implements a header, so it is found through that header's #include, never named), and two files with main().
+std::string link_advice(const std::string& output, const fs::path& main_file) {
+  const std::string name = main_file.filename().string();
+  if (output.find("_main\"") != std::string::npos || output.find("undefined reference to `main'") != std::string::npos ||
+      output.find("unresolved external symbol main") != std::string::npos) {
+    return name + " has no int main(), so it is not a program. pluss run builds and runs programs; a file that "
+                  "implements a header is built with every program that includes that header.";
+  }
+  if (output.find("duplicate symbol '_main'") != std::string::npos || output.find("multiple definition of `main'") != std::string::npos) {
+    return name + " and a file it brings in both have int main(). A program has one; run each program by its own name.";
+  }
+  return {};
+}
+
 // Builds the program from its sources against this PlussII; `capture` keeps what CMake and the compiler print (for
 // reporting it) instead of showing it.
 Built build_program(const fs::path& prefix, const BuildRequest& request, bool capture) {
@@ -489,9 +553,7 @@ Built build_program(const fs::path& prefix, const BuildRequest& request, bool ca
   }
 
   Program program;
-  std::string joined;
-  for (const auto& source : sources) joined += slashes(source) + "|";
-  program.id = hash_hex(joined);
+  program.id = hash_hex(slashes(sources.front()));  // the program is its file; the files found with it may change
   program.stem = sources.front().stem().string();
   program.sources = sources;
 
@@ -721,34 +783,49 @@ int command_run(const std::vector<std::string>& args) {
     return false;
   });
   if (!request) return 2;
-  const Built built = build_program(prefix, *request, /*capture=*/!request->verbose);
-  if (built.stage == "configure") {
-    std::cerr << built.output << "\npluss: CMake could not set up the build. Run 'pluss doctor' to see what is missing.\n";
-    return 1;
+  if (report && !report->empty() && request->sources.size() > 1) {
+    std::cerr << "pluss run: --report=page.html names one page; with several programs use --report (one page each)\n";
+    return 2;
   }
-  if (built.stage != "done") {
-    std::cerr << built.output << "\npluss: the build failed.\n";
-    return 1;
+  // Each file named is a program of its own: built and run one after another, stopping at the first that fails.
+  for (const auto& main_file : request->sources) {
+    const BuildRequest one = program_request(*request, main_file);
+    const Built built = build_program(prefix, one, /*capture=*/!one.verbose);
+    if (built.stage == "configure") {
+      std::cerr << built.output << "\npluss: CMake could not set up the build. Run 'pluss doctor' to see what is missing.\n";
+      return 1;
+    }
+    if (built.stage != "done") {
+      const std::string advice = link_advice(built.output, main_file);
+      if (!advice.empty()) std::cerr << "pluss: " << advice << "\n";
+      else std::cerr << built.output << "\npluss: the build of " << main_file.filename().string() << " failed.\n";
+      return 1;
+    }
+    std::vector<std::string> command{built.binary->string()};
+    for (const auto& arg : request->program_args) command.push_back(arg);
+    if (request->sources.size() > 1) std::cerr << "pluss: running " << main_file.filename().string() << "\n";
+    if (!report) {
+      const int code = run_program(command, /*capture=*/false).code;
+      if (code != 0) return code;
+      continue;
+    }
+    // Tables and plots come back as HTML and SVG instead of opening windows, as in a notebook.
+    set_variable("PLUSS_NOTEBOOK", "1");
+    const Outcome ran = run_program(command, /*capture=*/true);
+    const auto parts = split_shown(ran.output);
+    std::size_t shown = 0;
+    for (const auto& part : parts) {
+      if (part.mime.empty()) std::cout << part.body;
+      else ++shown;
+    }
+    std::cout.flush();
+    const fs::path page = report->empty() ? fs::absolute(main_file.stem().string() + "-report.html") : *report;
+    std::ofstream(page, std::ios::binary) << report_page(one, parts, ran.code);
+    std::cerr << "pluss: wrote the report to " << page.string() << " (" << shown
+              << (shown == 1 ? " table or plot" : " tables and plots") << ", exit code " << ran.code << ")\n";
+    if (ran.code != 0) return ran.code;
   }
-  std::vector<std::string> command{built.binary->string()};
-  for (const auto& arg : request->program_args) command.push_back(arg);
-  if (!report) return run_program(command, /*capture=*/false).code;
-
-  // Tables and plots come back as HTML and SVG instead of opening windows, as in a notebook.
-  set_variable("PLUSS_NOTEBOOK", "1");
-  const Outcome ran = run_program(command, /*capture=*/true);
-  const auto parts = split_shown(ran.output);
-  std::size_t shown = 0;
-  for (const auto& part : parts) {
-    if (part.mime.empty()) std::cout << part.body;
-    else ++shown;
-  }
-  std::cout.flush();
-  fs::path page = report->empty() ? fs::absolute(request->sources.front().stem().string() + "-report.html") : *report;
-  std::ofstream(page, std::ios::binary) << report_page(*request, parts, ran.code);
-  std::cerr << "pluss: wrote the report to " << page.string() << " (" << shown << (shown == 1 ? " table or plot" : " tables and plots")
-            << ", exit code " << ran.code << ")\n";
-  return ran.code;
+  return 0;
 }
 
 // ---- check: build without running, and say what is wrong where -------------------------------------
@@ -809,39 +886,59 @@ int command_check(const std::vector<std::string>& args) {
     return false;
   });
   if (!request) return 2;
-  const Built built = build_program(prefix, *request, /*capture=*/true);
-  const auto diagnostics = read_diagnostics(built.output);
-  const bool ok = built.stage == "done";
+  // Each file named is a program of its own and is checked on its own; with --json, several give a list.
+  std::vector<std::string> answers;
+  bool all_ok = true;
+  for (const auto& main_file : request->sources) {
+    const BuildRequest one = program_request(*request, main_file);
+    const Built built = build_program(prefix, one, /*capture=*/true);
+    const auto diagnostics = read_diagnostics(built.output);
+    const bool ok = built.stage == "done";
+    all_ok = all_ok && ok;
+    const std::string advice = ok ? std::string() : link_advice(built.output, main_file);
+    if (json) {
+      std::string out = "{\"file\": " + json_string(main_file.string()) + ", \"ok\": " + (ok ? "true" : "false") +
+                        ", \"stage\": " + json_string(built.stage) + ", \"diagnostics\": [";
+      for (std::size_t i = 0; i < diagnostics.size(); ++i) {
+        const auto& d = diagnostics[i];
+        out += std::string(i ? ", " : "") + "{\"file\": " + json_string(d.file) + ", \"line\": " + std::to_string(d.line) +
+               ", \"column\": " + std::to_string(d.column) + ", \"severity\": " + json_string(d.severity) +
+               ", \"message\": " + json_string(d.message) + "}";
+      }
+      out += "]";
+      if (!advice.empty()) out += ", \"advice\": " + json_string(advice);
+      // When nothing could be read as a diagnostic (CMake itself failed, say), the raw output says what happened.
+      if (!ok && diagnostics.empty() && advice.empty()) out += ", \"output\": " + json_string(built.output);
+      answers.push_back(out + "}");
+      continue;
+    }
+    if (ok) {
+      std::cout << "ok: " << main_file.filename().string() << " compiles and links against PlussII " << PLUSS_VERSION_STRING << "\n";
+      continue;
+    }
+    if (!advice.empty()) {
+      std::cerr << main_file.filename().string() << ": " << advice << "\n";
+    } else if (diagnostics.empty()) {
+      std::cerr << built.output << "\n";
+    } else {
+      for (const auto& d : diagnostics) {
+        if (!d.file.empty()) std::cerr << d.file << ":" << d.line << ":" << d.column << ": ";
+        std::cerr << d.severity << ": " << d.message << "\n";
+      }
+    }
+    std::cerr << "pluss check: " << (built.stage == "configure" ? "CMake could not set up the build" : "the build failed")
+              << " (" << main_file.filename().string() << ")\n";
+  }
   if (json) {
-    std::string out = "{\"ok\": " + std::string(ok ? "true" : "false") + ", \"stage\": " + json_string(built.stage) +
-                      ", \"diagnostics\": [";
-    for (std::size_t i = 0; i < diagnostics.size(); ++i) {
-      const auto& d = diagnostics[i];
-      out += std::string(i ? ", " : "") + "{\"file\": " + json_string(d.file) + ", \"line\": " + std::to_string(d.line) +
-             ", \"column\": " + std::to_string(d.column) + ", \"severity\": " + json_string(d.severity) +
-             ", \"message\": " + json_string(d.message) + "}";
-    }
-    out += "]";
-    // When nothing could be read as a diagnostic (CMake itself failed, say), the raw output says what happened.
-    if (!ok && diagnostics.empty()) out += ", \"output\": " + json_string(built.output);
-    std::cout << out << "}\n";
-    return ok ? 0 : 1;
-  }
-  if (ok) {
-    std::cout << "ok: " << request->sources.front().filename().string() << " compiles and links against PlussII "
-              << PLUSS_VERSION_STRING << "\n";
-    return 0;
-  }
-  if (diagnostics.empty()) {
-    std::cerr << built.output << "\n";
-  } else {
-    for (const auto& d : diagnostics) {
-      if (!d.file.empty()) std::cerr << d.file << ":" << d.line << ":" << d.column << ": ";
-      std::cerr << d.severity << ": " << d.message << "\n";
+    if (answers.size() == 1) {
+      std::cout << answers.front() << "\n";
+    } else {
+      std::cout << "[";
+      for (std::size_t i = 0; i < answers.size(); ++i) std::cout << (i ? ", " : "") << answers[i];
+      std::cout << "]\n";
     }
   }
-  std::cerr << "pluss check: " << (built.stage == "configure" ? "CMake could not set up the build" : "the build failed") << "\n";
-  return 1;
+  return all_ok ? 0 : 1;
 }
 
 [[nodiscard]] bool valid_name(std::string_view name) {
