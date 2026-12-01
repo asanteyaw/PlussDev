@@ -2,10 +2,12 @@
 
     pluss kernel list
     pluss kernel remove name
+    pluss kernel purge [--yes]
 
 Several PlussII kernels can be installed side by side, each under its own name (see `pluss kernel install --name`).
 `list` shows each one with what editors call it and the download it runs; `remove` unregisters one and deletes the shared
-library it was given, and touches nothing else (not the download, not the notebooks).
+library it was given, and touches nothing else (not the download, not the notebooks). `purge` removes every PlussII
+kernel the same way, after asking (--yes answers for you).
 """
 import argparse
 import os
@@ -58,15 +60,45 @@ def remove_kernel(name):
     return 0
 
 
+def purge_kernels(yes):
+    kernels = installer.pluss_kernels()
+    if not kernels:
+        print("No PlussII kernel is installed: nothing to remove.")
+        return 0
+    print("These PlussII kernels will be removed:")
+    for name, spec in kernels:
+        print("  %s   (%s)" % (name, spec.display_name))
+    if not yes:
+        if not sys.stdin.isatty():
+            print("Not removed: there is no one to ask. Run  pluss kernel purge --yes  to remove them without asking.")
+            return 1
+        try:
+            answer = input("Are you sure you want to remove all %d kernel%s? This cannot be undone. [y/N] "
+                           % (len(kernels), "" if len(kernels) == 1 else "s"))
+        except (EOFError, KeyboardInterrupt):  # Ctrl+D or Ctrl+C at the question: a no
+            print()
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("Nothing was removed.")
+            return 0
+    failed = 0
+    for name, _ in kernels:
+        failed += remove_kernel(name) != 0
+    return 1 if failed else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="List and remove the PlussII notebook kernels.")
     parser.add_argument("--prefix", default=None, help=argparse.SUPPRESS)  # passed by the pluss command; not needed here
-    parser.add_argument("action", choices=["list", "remove"])
+    parser.add_argument("action", choices=["list", "remove", "purge"])
     parser.add_argument("name", nargs="?", help="the kernel to remove")
+    parser.add_argument("--yes", action="store_true", help="purge without asking")
     args = parser.parse_args()
     need_jupyter()
     if args.action == "list":
         return list_kernels()
+    if args.action == "purge":
+        return purge_kernels(args.yes)
     if not args.name:
         parser.error("remove needs the kernel's name (see pluss kernel list)")
     return remove_kernel(args.name)

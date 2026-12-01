@@ -21,6 +21,7 @@ The command finds everything from where it sits, so it works wherever the downlo
 | `pluss kernel check [--name name] [--fix] [notebook ...]` | checks a kernel and VS Code, and the notebooks named |
 | `pluss kernel list` | the installed kernels, with the download each runs |
 | `pluss kernel remove name` | unregisters a kernel and deletes its shared library |
+| `pluss kernel purge [--yes]` | removes every PlussII kernel, after asking |
 | `pluss version` | prints the version and channel |
 
 `run` accepts these options before the program's own arguments.
