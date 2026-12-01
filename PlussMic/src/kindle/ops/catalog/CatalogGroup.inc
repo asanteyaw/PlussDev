@@ -17,7 +17,7 @@ RaggedPolicy effective_policy(const std::optional<RaggedPolicy>& policy) {
 
 std::size_t key_index(const Catalog& catalog, const std::string& key, std::string_view where) {
   const auto it = std::find(catalog.keys().begin(), catalog.keys().end(), key);
-  PLUSS_CHECK(it != catalog.keys().end(), std::string(where) + ": unknown key '" + key + "'");
+  PLUSS_CHECK(it != catalog.keys().end(), std::string(where) + ": unknown key '" + key + "'", key, catalog.keys());
   return static_cast<std::size_t>(it - catalog.keys().begin());
 }
 
@@ -387,7 +387,7 @@ CatalogGrouped CatalogGroupBuilder::by(pluss::msharp::RangeView::Of<std::string_
   std::vector<std::string> names;
   for (const auto key : keys) {
     PLUSS_CHECK(!key.empty(), "Catalog::group().by: key cannot be empty");
-    PLUSS_CHECK(base_.has(key), "Catalog::group().by: unknown key '" + std::string(key) + "'");
+    PLUSS_CHECK(base_.has(key), "Catalog::group().by: unknown key '" + std::string(key) + "'", key, base_.keys());
     names.emplace_back(key);
   }
   PLUSS_CHECK(!names.empty(), "Catalog::group().by: at least one key is required");
@@ -530,7 +530,7 @@ Catalog CatalogGrouped::terminal_(pluss::table::GroupOp op,
   std::vector<GroupSpec> specs;
   if (keys) {
     for (const auto key : *keys) {
-      PLUSS_CHECK(base_.has(key), "CatalogGrouped: unknown key '" + std::string(key) + "'");
+      PLUSS_CHECK(base_.has(key), "CatalogGrouped: unknown key '" + std::string(key) + "'", key, base_.keys());
       PLUSS_CHECK(std::find(keys_.begin(), keys_.end(), std::string(key)) == keys_.end(),
                   "CatalogGrouped: key '" + std::string(key) + "' is a grouping key");
       if (std::none_of(specs.begin(), specs.end(), [&](const GroupSpec& s) { return s.feature == key; }))

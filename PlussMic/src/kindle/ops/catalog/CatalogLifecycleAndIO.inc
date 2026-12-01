@@ -231,7 +231,7 @@ bool Catalog::has(std::string_view key) const {
 Stream Catalog::at(std::string_view key) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   auto it = impl_ref_().key_to_pos_.find(std::string(key));
-  PLUSS_CHECK(it != impl_ref_().key_to_pos_.end(), "Catalog: key '" + std::string(key) + "' not found");
+  PLUSS_CHECK(it != impl_ref_().key_to_pos_.end(), "Catalog: key '" + std::string(key) + "' not found", key, keys());
   return impl_ref_().streams_[static_cast<std::size_t>(it->second)];
 }
 

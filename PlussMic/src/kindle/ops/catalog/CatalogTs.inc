@@ -70,7 +70,7 @@ std::vector<std::string> CatalogTimeSeriesAccessor::option_keys_() const {
   std::vector<std::string> out;
   for (const auto* key : {&options_.axis, &options_.group, &options_.anchor}) {
     if (key->empty()) continue;
-    PLUSS_CHECK(base_.has(*key), "Catalog::ts: unknown key '" + *key + "' in the options");
+    PLUSS_CHECK(base_.has(*key), "Catalog::ts: unknown key '" + *key + "' in the options", *key, base_.keys());
     if (std::find(out.begin(), out.end(), *key) == out.end()) out.push_back(*key);
   }
   return out;
@@ -91,7 +91,7 @@ std::vector<std::string> CatalogTimeSeriesAccessor::value_keys_(const std::vecto
 Catalog CatalogTimeSeriesAccessor::apply_(const FrameOp& op, std::vector<std::string> extra, std::string_view time_key) const {
   for (const auto& key : option_keys_())
     if (std::find(extra.begin(), extra.end(), key) == extra.end()) extra.push_back(key);
-  for (const auto& key : extra) PLUSS_CHECK(base_.has(key), "Catalog::ts: unknown key '" + key + "'");
+  for (const auto& key : extra) PLUSS_CHECK(base_.has(key), "Catalog::ts: unknown key '" + key + "'", key, base_.keys());
   const auto values = value_keys_(extra);
   std::vector<std::string> involved = values;
   involved.insert(involved.end(), extra.begin(), extra.end());
@@ -190,7 +190,7 @@ namespace {
 Catalog windowed(const Catalog& base, const std::vector<std::string>& values,
                  const std::vector<pluss::table::DataFrame::WindowSpec>& all, bool keep_input,
                  const std::function<Catalog(const std::vector<std::string>& keys)>& run) {
-  for (const auto& spec : all) PLUSS_CHECK(base.has(spec.feature), "Catalog::ts(): unknown key '" + spec.feature + "'");
+  for (const auto& spec : all) PLUSS_CHECK(base.has(spec.feature), "Catalog::ts(): unknown key '" + spec.feature + "'", spec.feature, base.keys());
   if (rectangular_frame(base, values)) return run(values);
   std::vector<std::string> with_specs;
   for (const auto& key : values)
@@ -443,7 +443,7 @@ Catalog CatalogTimeSeriesAccessor::calendar() const {
 // The calendar of a time key's own entries.
 Catalog CatalogTimeSeriesAccessor::calendar(std::string_view time_key) const {
   const std::string t(time_key);
-  PLUSS_CHECK(base_.has(t), "Catalog::ts().calendar: unknown key '" + t + "'");
+  PLUSS_CHECK(base_.has(t), "Catalog::ts().calendar: unknown key '" + t + "'", t, base_.keys());
   const auto frame = paired_frame(base_, t, {});
   return ts_result(pluss::table::DataFrameTsAccessor(frame, {t}).calendar(t), base_.keys(t).has_label());
 }

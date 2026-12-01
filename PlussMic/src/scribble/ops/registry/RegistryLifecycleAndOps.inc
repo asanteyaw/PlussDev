@@ -255,7 +255,7 @@ bool Registry::has_any(std::initializer_list<std::string_view> keys_probe) const
 Slot Registry::slot(std::string_view key) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   auto it = impl_ref_().name_to_pos_.find(std::string(key));
-  PLUSS_CHECK(it != impl_ref_().name_to_pos_.end(), "Registry: key '" + std::string(key) + "' not found");
+  PLUSS_CHECK(it != impl_ref_().name_to_pos_.end(), "Registry: field '" + std::string(key) + "' not found", key, fields());
   return impl_ref_().slots_[static_cast<std::size_t>(it->second)];
 }
 
@@ -291,7 +291,7 @@ Registry Registry::transform_fields(std::span<const std::string_view> fields_sel
   PLUSS_CHECK(!names.empty(), "Registry::fields: at least one field is required");
   Registry out = *this;
   for (const auto& name : names) {
-    PLUSS_CHECK(has(name), "Registry::fields: unknown field '" + name + "'");
+    PLUSS_CHECK(has(name), "Registry::fields: unknown field '" + name + "'", name, fields());
     auto transformed = fn(slot(name));
     PLUSS_CHECK(transformed.defined(), "Registry::fields().map: function returned undefined Slot");
     out.set_slot_(name, transformed);
@@ -355,7 +355,7 @@ Registry Registry::drop(std::span<const std::string_view> keys_drop) const {
   const auto names = normalize_names(keys_drop);
   std::unordered_set<std::string> drop_set(names.begin(), names.end());
   for (const auto& n : names) {
-    PLUSS_CHECK(has(n), "Registry::drop: unknown key '" + n + "'");
+    PLUSS_CHECK(has(n), "Registry::drop: unknown key '" + n + "'", n, fields());
   }
   return detail::RegistryAccess::each(*this, [&](detail::RegistryField f) -> std::optional<detail::RegistryField> {
     if (drop_set.contains(f.name)) return std::nullopt;
@@ -372,7 +372,7 @@ Registry Registry::drop(const std::vector<std::string>& keys_drop) const {
   const auto names = normalize_names(keys_drop);
   std::unordered_set<std::string> drop_set(names.begin(), names.end());
   for (const auto& n : names) {
-    PLUSS_CHECK(has(n), "Registry::drop: unknown key '" + n + "'");
+    PLUSS_CHECK(has(n), "Registry::drop: unknown key '" + n + "'", n, fields());
   }
   return detail::RegistryAccess::each(*this, [&](detail::RegistryField f) -> std::optional<detail::RegistryField> {
     if (drop_set.contains(f.name)) return std::nullopt;
@@ -739,7 +739,7 @@ Registry& Registry::set_(std::initializer_list<std::pair<std::string, Slot>> ite
 }
 
 Registry Registry::push(std::string_view key, const SlotValue& value) const {
-  PLUSS_CHECK(has(key), "Registry::push: unknown key '" + std::string(key) + "'");
+  PLUSS_CHECK(has(key), "Registry::push: unknown key '" + std::string(key) + "'", key, fields());
   return detail::RegistryAccess::grow(*this, key, slot(key).push(value), "Registry::push");
 }
 
@@ -763,7 +763,7 @@ Registry& Registry::push_(const SlotValue& value) {
 Registry Registry::keep(std::string_view key,
                         const std::function<bool(const SlotValue&)>& predicate) const {
   PLUSS_CHECK(static_cast<bool>(predicate), "Registry::keep: predicate is empty");
-  PLUSS_CHECK(has(key), "Registry::keep: unknown key '" + std::string(key) + "'");
+  PLUSS_CHECK(has(key), "Registry::keep: unknown key '" + std::string(key) + "'", key, fields());
   const auto field = slot(key);
   std::vector<std::int64_t> idx;
   for (std::int64_t i = 0; i < field.size(); ++i) {
@@ -781,14 +781,14 @@ Registry& Registry::keep_(std::string_view key,
 Registry Registry::morph(std::string_view key,
                          const std::function<SlotValue(const SlotValue&)>& fn) const {
   PLUSS_CHECK(static_cast<bool>(fn), "Registry::morph: fn is empty");
-  PLUSS_CHECK(has(key), "Registry::morph: unknown key '" + std::string(key) + "'");
+  PLUSS_CHECK(has(key), "Registry::morph: unknown key '" + std::string(key) + "'", key, fields());
   return set_slot(key, slot(key).transform(fn));
 }
 
 Registry& Registry::morph_(std::string_view key,
                            const std::function<SlotValue(const SlotValue&)>& fn) {
   PLUSS_CHECK(static_cast<bool>(fn), "Registry::morph_: fn is empty");
-  PLUSS_CHECK(has(key), "Registry::morph_: unknown key '" + std::string(key) + "'");
+  PLUSS_CHECK(has(key), "Registry::morph_: unknown key '" + std::string(key) + "'", key, fields());
   return set_slot_(key, slot(key).transform(fn));
 }
 
@@ -811,7 +811,7 @@ Registry& Registry::take_(std::string_view key, const std::vector<std::int64_t>&
 
 Registry Registry::concat(std::string_view key, const Slot& other) const {
   PLUSS_CHECK(other.defined(), "Registry::concat: other slot undefined");
-  PLUSS_CHECK(has(key), "Registry::concat: unknown key '" + std::string(key) + "'");
+  PLUSS_CHECK(has(key), "Registry::concat: unknown key '" + std::string(key) + "'", key, fields());
   return detail::RegistryAccess::grow(*this, key, slot(key).concat(other), "Registry::concat");
 }
 

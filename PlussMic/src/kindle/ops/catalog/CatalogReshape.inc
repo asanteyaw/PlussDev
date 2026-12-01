@@ -83,7 +83,7 @@ DataFrame observed_rows(const Catalog& catalog, const RowFrame& rf, const std::v
   std::vector<bool> keep(static_cast<std::size_t>(rf.frame.ncases()), true);
   for (const auto& key : keys) {
     const auto it = std::find(catalog.keys().begin(), catalog.keys().end(), key);
-    PLUSS_CHECK(it != catalog.keys().end(), "Catalog: unknown key '" + key + "'");
+    PLUSS_CHECK(it != catalog.keys().end(), "Catalog: unknown key '" + key + "'", key, catalog.keys());
     const auto& flags = rf.absent[static_cast<std::size_t>(it - catalog.keys().begin())];
     for (std::size_t r = 0; r < flags.size(); ++r)
       if (flags[r]) keep[r] = false;
@@ -251,7 +251,7 @@ Catalog Catalog::unify(pluss::msharp::RangeView::Of<std::string_view> left_on, c
     std::vector<bool> keep(ids.size(), true);
     for (const auto& key : on) {
       const auto it = std::find(c.keys().begin(), c.keys().end(), key);
-      PLUSS_CHECK(it != c.keys().end(), "Catalog::unify: unknown key '" + key + "'");
+      PLUSS_CHECK(it != c.keys().end(), "Catalog::unify: unknown key '" + key + "'", key, c.keys());
       const auto& a = f.absent[static_cast<std::size_t>(it - c.keys().begin())];
       for (std::size_t r = 0; r < a.size(); ++r)
         if (a[r]) keep[r] = false;
@@ -457,7 +457,7 @@ Catalog Catalog::tally(pluss::msharp::RangeView::Of<std::string_view> keys_view,
   std::vector<bool> keep(static_cast<std::size_t>(rf.frame.ncases()), true);
   for (const auto& key : names) {
     const auto it = std::find(keys().begin(), keys().end(), key);
-    PLUSS_CHECK(it != keys().end(), "Catalog::tally: unknown key '" + key + "'");
+    PLUSS_CHECK(it != keys().end(), "Catalog::tally: unknown key '" + key + "'", key, keys());
     const auto& a = rf.absent[static_cast<std::size_t>(it - keys().begin())];
     if (a.empty()) continue;
     if (dropnull) {
@@ -489,7 +489,7 @@ Catalog Catalog::aggregate(pluss::msharp::RangeView::Of<pluss::table::DataFrame:
   std::vector<std::pair<std::string, Shelf>> columns;
   std::optional<Shelf> label;
   for (const auto& spec : specs) {
-    PLUSS_CHECK(has(spec.feature), "Catalog::aggregate: unknown key '" + spec.feature + "'");
+    PLUSS_CHECK(has(spec.feature), "Catalog::aggregate: unknown key '" + spec.feature + "'", spec.feature, keys());
     const DataFrame one({{spec.feature, pluss::table::detail::clear_labels(keys(spec.feature).to_shelf())}});
     const std::array<pluss::table::DataFrame::SummarySpec, 1> single{spec};
     const DataFrame result = one.aggregate(pluss::msharp::RangeView::Of<pluss::table::DataFrame::SummarySpec>(single));

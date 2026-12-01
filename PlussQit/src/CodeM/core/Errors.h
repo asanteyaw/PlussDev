@@ -206,11 +206,52 @@ inline Hint make_hint(std::string_view given, const Options& options) {
   return hint;
 }
 
-// The text the error appends to its message: " Did you mean 'x'?" or nothing.
+// What to do about a failure that many checks report in the same words, wherever it is raised: the fix is the same,
+// so it is written once here instead of at each of the hundreds of places. Empty when the message is not one of them.
+inline std::string fix_for(const std::string& message) {
+  const auto ends_with = [&](std::string_view tail) {
+    return message.size() >= tail.size() && std::string_view(message).substr(message.size() - tail.size()) == tail;
+  };
+  // A handle (Series, DataFrame, Catalog, Slot, ...) that was declared without a value, or whose value was moved away.
+  for (const std::string_view tail : {"undefined handle", ": undefined", "undefined Series", "undefined operand",
+                                      "undefined catalog", "undefined registry", "undefined stream", "undefined slot",
+                                      "undefined shelf", "undefined frame", "expected defined Series"}) {
+    if (ends_with(tail)) {
+      return " It has no value: it was declared without one, or its value was moved to another variable. Give it a "
+             "value (from a constructor or a function that returns one) before using it.";
+    }
+  }
+  if (ends_with("is undefined") || ends_with("lhs undefined") || ends_with("rhs undefined")) {
+    return " It has no value: it was declared without one, or its value was moved to another variable. Give it a "
+           "value before passing it.";
+  }
+  const auto contains = [&](std::string_view part) { return message.find(part) != std::string::npos; };
+  if (contains("duplicate key '") || contains("duplicate field '") || contains("duplicate feature '") ||
+      contains("duplicate output feature '") || contains("duplicate name '")) {
+    return " Each name may appear only once: rename one of them, or drop the extra one.";
+  }
+  if (ends_with("dim out of range") || ends_with("dimension out of range")) {
+    return " A dimension counts from 0 up to the rank minus 1; dim() gives the rank.";
+  }
+  if (ends_with("index out of range") || ends_with("index out of bounds")) {
+    return " A position counts from 0 up to the length minus 1; size() gives the length.";
+  }
+  for (const std::string_view tail : {"callback is empty", "predicate is empty", "fn is empty", "function is empty"}) {
+    if (ends_with(tail)) return " Pass a function here, such as a lambda: [](const auto& x) { return ...; }.";
+  }
+  if (ends_with("callback returned undefined")) return " The function must return a value for every call.";
+  return {};
+}
+
+// The text the error appends to its message: " Did you mean 'x'?", what to do, or nothing. A message that does not
+// end its sentence gets the full stop first, so the two read as sentences.
 inline std::string suggestion_for(const std::string& message, const Hint& hint) {
   if (message.find("Did you mean") != std::string::npos) return {};
   const std::string near = hint.present ? closest_match(hint.given, hint.options) : auto_suggestion(message);
-  return near.empty() ? std::string{} : " Did you mean '" + near + "'?";
+  const std::string added = near.empty() ? fix_for(message) : " Did you mean '" + near + "'?";
+  if (added.empty() || message.empty()) return added;
+  const char last = message.back();
+  return (last == '.' || last == '?' || last == '!' || last == ':') ? added : "." + added;
 }
 
 // Every error the libraries raise. what() is a Python-style traceback: the frames from the program's

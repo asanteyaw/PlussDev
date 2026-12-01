@@ -147,7 +147,7 @@ Catalog Catalog::drop(const std::vector<std::string>& field_names) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   const auto drop_set = normalize_name_set(field_names);
   for (const auto& n : drop_set) {
-    PLUSS_CHECK(has(n), "Catalog::drop: unknown key '" + n + "'");
+    PLUSS_CHECK(has(n), "Catalog::drop: unknown key '" + n + "'", n, keys());
   }
   std::vector<std::pair<std::string, Stream>> kept;
   kept.reserve(static_cast<std::size_t>(nstreams()));
@@ -233,7 +233,7 @@ Catalog Catalog::sort(const std::vector<std::string>& fields,
               "Catalog::sort: ascending size must be 0 or equal to fields size");
   std::vector<pluss::table::DataFrame::ArrangeSpec> specs;
   for (std::size_t i = 0; i < names.size(); ++i) {
-    PLUSS_CHECK(has(names[i]), "Catalog::sort: unknown key '" + names[i] + "'");
+    PLUSS_CHECK(has(names[i]), "Catalog::sort: unknown key '" + names[i] + "'", names[i], keys());
     specs.push_back({names[i], ascending.empty() ? true : static_cast<bool>(ascending[i]), true});
   }
   return CatalogSortBuilder(*this).by(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec>(specs)).yield();
@@ -992,7 +992,7 @@ Catalog catalog_apply_keys(const Catalog& catalog, pluss::msharp::RangeView::Of<
   std::unordered_set<std::string> chosen;
   for (const auto& name : names) {
     const std::string key(name);
-    PLUSS_CHECK(catalog.has(key), std::string(where) + ": unknown key '" + key + "'");
+    PLUSS_CHECK(catalog.has(key), std::string(where) + ": unknown key '" + key + "'", key, catalog.keys());
     PLUSS_CHECK(applies(catalog.keys(key)), std::string(where) + ": key '" + key + "' " + std::string(need));
     chosen.insert(key);
   }

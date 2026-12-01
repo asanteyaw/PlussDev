@@ -347,7 +347,7 @@ std::vector<std::string> catalog_resolve_plot_keys(const Catalog& base,
   }
   out.reserve(keys.size());
   for (const auto key : keys) {
-    PLUSS_CHECK(base.has(key), std::string(where) + ": unknown key '" + std::string(key) + "'");
+    PLUSS_CHECK(base.has(key), std::string(where) + ": unknown key '" + std::string(key) + "'", key, base.keys());
     out.emplace_back(key);
   }
   return out;
@@ -1338,7 +1338,7 @@ CatalogKeyAccessor::CatalogKeyAccessor(Catalog base, std::vector<std::string> ke
   if (base_.empty()) return;
   PLUSS_CHECK(!keys_.empty(), "Catalog::keys: at least one key is required");
   for (const auto& key : keys_) {
-    PLUSS_CHECK(base_.has(key), "Catalog::keys: unknown key '" + key + "'");
+    PLUSS_CHECK(base_.has(key), "Catalog::keys: unknown key '" + key + "'", key, base_.keys());
   }
 }
 

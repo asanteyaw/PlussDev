@@ -119,7 +119,7 @@ pluss::table::DataFrame Catalog::tabelize_fill_(const pluss::mic::FillValue& fil
 }
 
 pluss::table::DataFrame Catalog::tabelize(const std::unordered_map<std::string, pluss::mic::FillValue>& fills) const {
-  for (const auto& [key, value] : fills) PLUSS_CHECK(has(key), "Catalog::tabelize: fills names an unknown key '" + key + "'");
+  for (const auto& [key, value] : fills) PLUSS_CHECK(has(key), "Catalog::tabelize: fills names an unknown key '" + key + "'", key, keys());
   TabelizePolicy policy;
   policy.fill = FillPolicy::Scalar;
   policy.fills = fills;

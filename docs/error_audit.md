@@ -1,0 +1,2324 @@
+# Error messages that do not name a fix
+
+Made by `tools/audit_errors.py`. 5539 checks: 1253 name the fix, 2363 say what was expected, 1923 are bare.
+
+| types | checks | name the fix | expected only | bare |
+|---|---|---|---|---|
+| DataFrame / Shelf | 1360 | 275 | 588 | 497 |
+| Series | 1232 | 185 | 685 | 362 |
+| Catalog / Stream | 650 | 437 | 86 | 127 |
+| Registry / Slot | 322 | 199 | 65 | 58 |
+| plots | 292 | 20 | 197 | 75 |
+| Note | 227 | 19 | 118 | 90 |
+| PlussMic (other) | 467 | 56 | 135 | 276 |
+| PlussMa | 425 | 15 | 266 | 144 |
+| PlussQit (other) | 239 | 16 | 78 | 145 |
+| PlussTils | 303 | 26 | 136 | 141 |
+| PlussAI | 22 | 5 | 9 | 8 |
+
+## Files to improve first
+
+### `PlussQit/src/CodeM/compat/Invoke.cpp` (Series, 310)
+
+- line 150, expected: Expected Series
+- line 155, expected: Expected Series list
+- line 195, expected: matmul: expected rank >= 2 for batched path
+- line 230, expected: matmul: MPS path expects rank>=2 inputs
+- line 231, expected: matmul: MPS path expects matching dtypes
+- line 237, bare: matmul: shape mismatch (inner dimensions)
+- line 300, bare: matmul: internal MPS batched pages unexpectedly empty
+- line 382, bare: : broadcast reduction rank mismatch
+- line 397, bare: : unsupported non-broadcast matmul sensitivity reduction
+- line 563, expected: Expected numeric scalar
+- line 571, expected: Expected int64 scalar
+- line 580, expected: Expected bool
+- line 586, expected: Expected int64 list
+- line 591, expected: Expected string
+- line 604, expected: Expected optional Series
+- line 609, expected: Expected mutable Series reference
+- line 617, expected: Expected scalar Series
+- line 620, expected: Expected numeric scalar or scalar Series
+- line 658, expected: copy_: source and destination must be on the same platform in this path
+- line 659, expected: copy_: dtype conversion must be completed before in-place copy
+- line 660, expected: copy_: source must have the same shape as destination in this path
+- line 777, expected: copy_ backward: expected matching dtype for base/view aliasing
+- line 946, bare: index_put_ backward: source shape mismatch with indexed selection
+- line 988, expected: index_put_ backward: source must be scalar or have the same length as index
+- line 1006, expected: index_put: indices list cannot be empty
+- line 1211, bare: copy_ backward: source shape mismatch with destination view
+- line 1236, expected: index_select: expected flattened int64 index
+- line 1239, expected: index_select: expected at least 1 dimension
+- line 1251, bare: index_select: internal index shape mismatch
+- line 1421, expected: : expected two 2D Series
+- line 1423, expected: : inner dimensions must match
+- line 1428, expected: : expected two 3D Series
+- line 1430, expected: : batch dimensions must match
+- line 1432, expected: : inner dimensions must match
+- line 1437, expected: : expected a 2D matrix and a 1D vector
+- line 1439, expected: : inner dimensions must match
+- line 1444, expected: : expected two 1D Series
+- line 1458, expected: split/chunk/tensor_split: start out of range
+- line 1459, expected: split/chunk/tensor_split: len must be >= 0
+- line 1481, expected: slice: step must be non-zero
+- line 1482, bare: slice: negative-step slices are unsupported
+- line 1518, expected: block: expected a 2D Series
+- line 1519, expected: block: row_count must be >= 0
+- line 1520, expected: block: col_count must be >= 0
+- line 1527, expected: block: row_start out of range
+- line 1528, expected: block: col_start out of range
+- line 1529, bare: block: requested rows exceed dim-0 bounds
+- line 1530, bare: block: requested cols exceed dim-1 bounds
+- line 1539, expected: split: split_size must be > 0
+- line 1556, expected: chunk: chunks must be > 0
+- line 1566, expected: tensor_split: sections must be > 0
+- line 1572, expected: tensor_split: expected sections(int) or indices(int[])
+- line 1578, expected: vsplit: expected input with rank >= 2
+- line 1582, expected: hsplit: expected input with rank >= 1
+- line 1586, expected: dsplit: expected input with rank >= 3
+- line 1589, bare: internal error: unsupported split family op
+- line 1599, expected: : expected non-empty split sizes
+- line 1601, expected: : split sizes must be >= 0
+- line 1609, expected: : expected at least one dimension
+- line 1634, expected: diff: expected n >= 0
+- line 1651, expected: repeat: expected non-empty repeats
+- line 1652, expected: repeat: repeats must be >= 0
+- line 1692, expected: repeat_like: cannot repeat a non-scalar Series to a scalar target
+- line 1696, expected: repeat_like: self cannot have more dimensions than like
+- line 1710, expected: repeat_like: like sizes must be >= 0
+- line 1712, expected: repeat_like: zero-sized self dimension can only map to zero-sized like dimension
+- line 1717, expected: repeat_like: each like dimension must be an integer multiple of self
+- line 1725, bare: expand: invalid target shape
+- line 1732, expected: expand: cannot expand to fewer dimensions
+- line 1749, expected: expand: target size must be >= 0 or -1
+- line 1754, bare: expand: non-singleton dimension mismatch
+- line 1782, expected: expand: target size must be >= 0 or -1
+- line 1784, bare: expand: non-singleton dimension mismatch
+- line 1795, expected: repeat_interleave: repeats must be >= 0
+- line 1859, expected: roll: shifts must be non-empty
+- line 1860, expected: roll: dims must be non-empty
+- line 1861, expected: roll: shifts and dims must have same length, or shifts length 1
+- line 1914, bare: fill_diagonal_: dtype not implemented
+- line 1918, expected: fill_diagonal_: expected a 2D tensor
+- line 1999, expected: bernoulli: probability receiver must have a floating-point dtype
+- line 2004, expected: bernoulli: probabilities must be finite and in [0, 1]
+- line 2047, expected: uniform_: receiver must have a floating-point or complex dtype
+- line 2049, expected: uniform_: expected finite bounds with to >= from
+- line 2078, expected: uniform_: receiver must have a floating-point or complex dtype
+- line 2080, expected: uniform_: expected finite bounds with to >= from
+- line 2098, expected: uniform_: receiver must have a floating-point or complex dtype
+- line 2100, expected: uniform_: expected finite bounds with to >= from
+- line 2110, expected: normal_: receiver must have a floating-point or complex dtype
+- line 2112, expected: normal_: mean and std must be finite
+- line 2114, expected: normal_: expected std >= 0
+- line 2143, expected: normal_: receiver must have a floating-point or complex dtype
+- line 2145, expected: normal_: expected finite parameters with std >= 0
+- line 2163, expected: normal_: expected std >= 0
+- line 2172, expected: exponential_: receiver must have a floating-point dtype
+- line 2174, expected: exponential_: expected lambda > 0
+- line 2182, expected: exponential_: receiver must have a floating-point dtype
+- line 2184, expected: exponential_: expected a finite lambda > 0
+- line 2198, expected: exponential_: expected lambda > 0
+- line 2208, expected: geometric_: receiver must have a floating-point dtype
+- line 2210, expected: geometric_: expected 0 < p < 1
+- line 2232, expected: geometric_: receiver must have a floating-point dtype
+- line 2234, expected: geometric_: expected 0 < p < 1
+- line 2246, expected: cauchy_: receiver must have a floating-point dtype
+- line 2248, expected: cauchy_: expected sigma > 0
+- line 2257, expected: cauchy_: receiver must have a floating-point dtype
+- line 2259, expected: cauchy_: expected finite parameters with sigma > 0
+- line 2273, expected: cauchy_: expected sigma > 0
+- line 2284, bare: bernoulli_: complex receivers are not supported
+- line 2286, expected: bernoulli_: expected a finite probability in [0, 1]
+- line 2293, bare: bernoulli_: complex receivers are not supported
+- line 2307, expected: bernoulli_: expected a finite probability in [0, 1]
+- line 2332, expected: celu: expected alpha > 0
+- line 2371, expected: feature_dropout: expected input with at least 2 dimensions
+- line 2406, expected: dropout: expected 0 <= p <= 1
+- line 2449, expected: optimizer state_step must be a defined scalar Series
+- line 2454, expected: Expected defined scalar Series
+- line 2531, expected: rrelu: input must have a floating-point dtype
+- line 2533, expected: rrelu: expected finite bounds with lower <= upper
+- line 2936, expected: bessel: order must be finite
+- line 2959, bare: bessel: unsupported kind
+- line 2984, expected: pdf: std must be > 0
+- line 2995, expected: logpdf: std must be > 0
+- line 3006, expected: cdf: std must be > 0
+- line 3016, expected: logcdf: std must be > 0
+- line 3121, expected: mov*: window must be > 0
+- line 3297, expected: cdist/pdist2: expected two 2D tensors
+- line 3298, bare: cdist/pdist2: feature dimension mismatch
+- line 3397, bare: dct/idct/dst/idst: complex input is not supported
+- line 3417, expected: hilbert: transformed axis must be non-empty
+- line 3451, expected: stft: only pad_mode 'reflect' and 'constant' are supported
+- line 3453, expected: stft: reflect padding requires n_fft/2 < signal length
+- line 3463, expected: stft: expected a 1D or 2D tensor
+- line 3464, expected: stft: n_fft must be > 0
+- line 3465, expected: stft: input must have a floating-point or complex dtype
+- line 3470, expected: stft: hop_length must be > 0
+- line 3471, expected: stft: expected 0 < win_length <= n_fft
+- line 3476, expected: stft: window must have a floating-point or complex dtype
+- line 3479, expected: stft: window must be 1D of length win_length
+- line 3485, bare: stft: onesided output is unavailable for complex input or window
+- line 3499, expected: stft: expected n_fft <= (padded) signal length
+- line 3550, expected: istft: n_fft must be > 0
+- line 3553, expected: istft: expected 0 < hop_length <= win_length <= n_fft
+- line 3555, expected: istft requires a complex-valued input (stft(..., return_complex=true))
+- line 3557, expected: istft: input spectrum cannot be empty
+- line 3558, expected: istft: length must be -1 (inferred) or greater than 0
+- line 3561, expected: istft: expected a 2D or 3D complex tensor
+- line 3567, bare: istft: frequency dimension does not match n_fft / onesided
+- line 3570, expected: istft: input and window must be on the same platform
+- line 3572, bare: istft: complex windows are not supported for real output
+- line 3574, expected: istft: window must be one-dimensional with length win_length
+- line 3649, bare: unwrap: complex input is not supported
+- line 3730, bare: cplxpair: complex value has no conjugate partner
+- line 3786, expected: vdot: expected two 1D Series
+- line 3787, expected: vdot: inputs must have the same length
+- line 3842, expected: random_: expected hi > lo
+- line 3843, bare: random_: complex receivers are not supported
+- line 3871, bare: random_: requested range is outside the receiver dtype
+- line 3875, bare: random_: complex receivers are not supported
+- line 3890, expected: random_: expected hi > lo
+- line 3891, bare: random_: complex receivers are not supported
+- line 3914, bare: random_: complex receivers are not supported
+- line 3919, expected: bitwise: dtype must be integer/bool
+- line 3960, bare: gcd: integer inputs required
+- line 3979, bare: lcm: integer inputs required
+- line 4001, bare: fmax: complex inputs are not supported…fmin: complex inputs are not supported
+- line 4091, bare: heaviside: complex inputs are not supported
+- line 4093, expected: heaviside: receiver and values must have the same dtype
+- line 4136, expected: cross: expected same rank
+- line 4137, expected: cross: expected same shape
+- line 4139, expected: cross: expected dim extent == 3
+- line 4161, expected: quantile: q must be between 0 and 1
+- line 4162, expected: quantile: input must have a floating dtype
+- line 4166, expected: quantile: input must be non-empty
+- line 4193, expected: median: input must have a floating dtype
+- line 4196, expected: median: input must be non-empty
+- line 4230, expected: median: input must have a floating dtype
+- line 4234, expected: median: cannot reduce an empty dimension
+- line 4261, expected: median: input must have a floating dtype
+- line 4266, expected: median: input must be non-empty
+- line 4307, expected: median: input must have a floating dtype
+- line 4312, expected: median: cannot reduce an empty dimension
+- line 4368, expected: mode: cannot reduce an empty Series
+- line 4418, expected: mode: cannot reduce an empty dimension
+- line 4475, expected: rot90: dims must be different
+- line 4494, expected: unflatten: new_sizes must be non-empty
+- line 4501, expected: unflatten: sizes must be >= -1
+- line 4503, expected: unflatten: only one size may be inferred
+- line 4507, bare: unflatten: size product overflow
+- line 4513, bare: unflatten: inferred size is ambiguous when known sizes multiply to zero
+- line 4515, bare: unflatten: sizes do not multiply to the selected dimension
+- line 4519, bare: unflatten: sizes do not multiply to the selected dimension
+- line 4531, expected: unfold: size and step must be > 0
+- line 4535, expected: unfold: size cannot exceed the selected dimension
+- line 4551, expected: sum_to_size: target rank must be <= input rank
+- line 4559, bare: sum_to_size: incompatible target dimension
+- line 4625, bare: sorting fallback: unsupported dtype
+- line 4876, bare: topk: unsupported platform
+- line 4906, expected: kthvalue: k must be >= 1
+- line 4908, expected: kthvalue: k must be <= size(dim)
+- line 4981, bare: kthvalue: unsupported platform
+- line 5053, bare: argsort: unsupported platform
+- line 5150, expected: topk_pair: k must be >= 0
+- line 5151, expected: topk_pair: k must be <= size(dim)
+- line 5244, expected: tril/triu: expected tensor with at least 2 dimensions
+- line 5304, expected: diag/diagonal: extraction expects a 2D input
+- line 5341, expected: diagonal: expects a Series with at least 2 dimensions
+- line 5345, expected: diagonal: dim1 and dim2 must differ
+- line 5374, expected: diag_embed/diagflat: expected 1D after flatten
+- line 5411, expected: diag_embed: expects a Series with at least 1 dimension
+- line 5415, expected: diag_embed: dim1 and dim2 must differ
+- line 5457, expected: isclose: receiver and other must have the same dtype
+- line 5461, expected: isclose: rtol must be greater than or equal to zero
+- line 5462, expected: isclose: atol must be greater than or equal to zero
+- line 5596, expected: cov: expected a 1D or 2D input
+- line 5616, expected: corrcoef: expected a 1D or 2D input
+- line 5667, expected: : in-place form requires a floating-point Series
+- line 5719, expected: factorial: expects integral or bool dtype, got
+- line 5731, expected: factorial: expects non-negative integer input
+- line 5732, bare: factorial: input too large; 21! overflows int64 (max supported input is 20)
+- line 5780, expected: integer Bessel I: order must be non-negative
+- line 5809, expected: mvlgamma: p must be >= 1
+- line 5823, expected: polygamma: n must be >= 0
+- line 5858, expected: bessel_i reverse recurrence: order must be non-negative
+- line 5958, expected: renorm: p must be > 0
+- line 5959, expected: renorm: maxnorm must be >= 0
+- line 5961, expected: renorm: expected input with at least 2 dimensions
+- line 5977, expected: multinomial: probabilities must have a floating-point dtype
+- line 5979, expected: multinomial: probability input must be 1-D or 2-D
+- line 5981, expected: multinomial: num_samples must be greater than zero
+- line 5984, expected: multinomial: each distribution must contain at least one category
+- line 5985, expected: multinomial: cannot sample more entries than categories without replacement
+- line 6001, expected: multinomial: probabilities must be finite and nonnegative
+- line 6007, expected: multinomial: each probability row must have a positive sum
+- line 6008, bare: multinomial: too few nonzero categories to sample without replacement
+- line 6126, bare: as_strided: sizes/strides rank mismatch
+- line 6127, expected: as_strided: storage_offset must be >= 0
+- line 6130, expected: as_strided: sizes must be non-negative
+- line 6131, bare: as_strided: negative strides are unsupported
+- line 6143, bare: as_strided: requested view offset overflows int64
+- line 6149, bare: as_strided: requested view exceeds storage bounds
+- line 6192, expected: as_strided: reverse-mode sensitivity currently supports CPU Series only
+- line 6277, bare: as_strided_scatter: sizes/strides rank mismatch
+- line 6278, expected: as_strided_scatter: storage_offset must be >= 0
+- line 6282, expected: as_strided_scatter: reverse-mode sensitivity requires a contiguous receiver
+- line 6284, expected: as_strided_scatter: native implementation currently supports CPU Series only
+- line 6294, bare: as_strided_scatter: invalid size
+- line 6295, bare: as_strided_scatter: negative strides are unsupported
+- line 6299, expected: as_strided_scatter: src shape must equal the requested view shape
+- line 6302, bare: as_strided_scatter: requested view exceeds receiver storage
+- line 6372, expected: diagonal_scatter: expected 2D input
+- line 6426, expected: select_scatter: self and src must be on the same platform
+- line 6427, expected: select_scatter: self and src must have the same dtype
+- line 6430, expected: select_scatter: src shape must match self.select(dim, index)
+- line 6445, expected: slice_scatter: step must be > 0
+- line 6452, expected: slice_scatter: end must be >= start
+- line 6456, expected: slice_scatter: self and src must be on the same platform
+- line 6457, expected: slice_scatter: self and src must have the same dtype
+- line 6460, expected: slice_scatter: src shape must match the selected slice of self
+- line 6486, bare: : scalar receivers are not supported
+- line 6488, expected: : index must be a scalar or one-dimensional Series
+- line 6489, expected: : index dtype must be int32 or int64
+- line 6491, expected: : self, index, and source must be on the same platform
+- line 6493, expected: : self and source must have the same dtype
+- line 6495, expected: : source and self must have the same rank
+- line 6497, expected: : index length must equal source.size(dim)
+- line 6501, expected: : source shape must match self outside dim
+- line 6510, expected: : index value out of range
+- line 6547, bare: index_fill: scalar receivers are not supported
+- line 6563, expected: index_reduce: reduce must be one of 'prod', 'mean', 'amax', or 'amin'
+- line 6710, bare: functional bridge target requested for unsupported in-place op
+- line 6821, expected: stft: expected 9 arguments from the typed wrapper
+- line 6831, expected: : expected n, dim, and norm arguments
+- line 6845, expected: istft: expected 8 arguments from the typed wrapper
+- line 6949, bare: : complex input is not supported
+- line 7042, expected: item: expected tensor with exactly one element
+- line 7046, expected: is_nonzero: expected tensor with exactly one element
+- line 7073, expected: : expected a series with at least 2 dimensions, got a …-D series
+- line 7092, expected: fliplr: expected input with rank >= 2
+- line 7215, expected: squeeze: expected 0 or 1 args
+- line 7229, expected: unique: expected 0, 1, or 2 args
+- line 7234, expected: bitwise_not: expected 0 args
+- line 7246, expected: bitwise_and: expected 1 arg
+- line 7251, expected: bitwise_or: expected 1 arg
+- line 7256, expected: bitwise_xor: expected 1 arg
+- line 7558, expected: mm: expected two 2D Series
+- line 7562, expected: mv: expected a 2D matrix and a 1D vector
+- line 7578, expected: dot: expected two 1D Series
+- line 7579, expected: dot: inputs must have the same length
+- line 7585, expected: inner: flattened inputs must have same numel
+- line 7635, expected: split: split_sizes entries must be >= 0
+- line 7647, bare: roll: flattened roll accepts exactly one shift; provide dims for multiple shifts
+- line 7793, expected: split: split_sizes entries must be >= 0
+- line 8058, expected: : length must be non-negative, got
+- line 8061, expected: : start … is out of range for axis … of size
+- line 8065, bare: : start + length (… + …) exceeds axis … size
+- line 8567, expected: log_normal_: receiver must have a floating-point dtype
+- line 8595, expected: float_power_: receiver must be float64 or complex128
+- line 8666, expected: log_normal_: receiver must have a floating-point dtype
+- line 8667, expected: log_normal_: expected a finite mean
+- line 8693, expected: float_power_: receiver must be float64 or complex128
+- line 8770, expected: _amp_foreach_non_finite_check_and_unscale_: found_inf must be a defined scalar Series
+- line 8772, expected: _amp_foreach_non_finite_check_and_unscale_: inv_scale must be a defined scalar Series
+- line 8799, expected: log_normal_: receiver must have a floating-point dtype
+- line 8800, expected: log_normal_: expected a finite mean
+- line 8801, expected: log_normal_: expected stddev > 0
+- line 9069, expected: _amp_update_scale_: self must be a defined scalar Series
+- line 9070, expected: _amp_update_scale_: growth_tracker must be a defined scalar Series
+- line 9072, expected: _amp_update_scale_: found_inf must be a defined scalar Series
+- line 9074, expected: _amp_update_scale_: growth_interval must be > 0
+- line 9235, expected: : state_step must be > 0 (caller should increment step before fused update)
+
+### `PlussQit/src/CodeM/core/OpsInternal.cpp` (Series, 247)
+
+- line 183, expected: stable_erfc_piecewise_: expected float32 or float64 working dtype
+- line 337, bare: : CUDA runtime unavailable (…)
+- line 345, bare: : no native CUDA kernel yet. CPU fallback is not enabled for CUDA backend.
+- line 349, bare: : unsupported backend platform
+- line 366, bare: : strict native CUDA route requested but kernel is unsupported
+- line 371, bare: : CUDA native indexing route declared but kernel is not implemented yet
+- line 375, bare: : CUDA indexing path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 392, bare: : strict native CUDA route requested but kernel is unsupported
+- line 408, bare: : strict native CUDA route requested but kernel is unsupported
+- line 413, bare: : CUDA native scatter/gather route declared but kernel is not implemented yet
+- line 417, bare: : CUDA scatter/gather path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 434, bare: : strict native CUDA route requested but kernel is unsupported
+- line 450, bare: : strict native CUDA route requested but kernel is unsupported
+- line 455, bare: : CUDA native elementwise route declared but kernel is not implemented yet
+- line 459, bare: : CUDA elementwise path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 476, bare: : strict native CUDA route requested but kernel is unsupported
+- line 492, bare: : strict native CUDA route requested but kernel is unsupported
+- line 497, bare: : CUDA native reduction route declared but kernel is not implemented yet
+- line 501, bare: : CUDA reduction path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 518, bare: : strict native CUDA route requested but kernel is unsupported
+- line 534, bare: : strict native CUDA route requested but kernel is unsupported
+- line 539, bare: : CUDA native scan route declared but kernel is not implemented yet
+- line 543, bare: : CUDA scan path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 560, bare: : strict native CUDA route requested but kernel is unsupported
+- line 576, bare: : strict native CUDA route requested but kernel is unsupported
+- line 581, bare: : CUDA native masking route declared but kernel is not implemented yet
+- line 585, bare: : CUDA masking path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 602, bare: : strict native CUDA route requested but kernel is unsupported
+- line 618, bare: : strict native CUDA route requested but kernel is unsupported
+- line 623, bare: : CUDA native bitwise route declared but kernel is not implemented yet
+- line 627, bare: : CUDA bitwise path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 644, bare: : strict native CUDA route requested but kernel is unsupported
+- line 660, bare: : strict native CUDA route requested but kernel is unsupported
+- line 665, bare: : CUDA native compose route declared but kernel is not implemented yet
+- line 669, bare: : CUDA compose path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 686, bare: : strict native CUDA route requested but kernel is unsupported
+- line 702, bare: : strict native CUDA route requested but kernel is unsupported
+- line 707, bare: : CUDA native counting route declared but kernel is not implemented yet
+- line 711, bare: : CUDA counting path unavailable in this tranche; no CPU fallback allowed. …Move Series to CPU explicitly or enable PLUSS_CUDA_ALLOW_CPU_BRIDGE=1.
+- line 728, bare: : strict native CUDA route requested but kernel is unsupported
+- line 769, expected: : expected all Series on same platform, got … and
+- line 840, bare: binary op: native CUDA elementwise kernel launch failed
+- line 852, bare: binary kernel missing
+- line 859, bare: binary kernel missing
+- line 896, bare: comparison op: native CUDA elementwise kernel launch failed
+- line 908, bare: compare kernel missing
+- line 915, bare: compare kernel missing
+- line 945, bare: unary op: native CUDA elementwise kernel launch failed
+- line 956, bare: unary kernel missing
+- line 963, bare: unary kernel missing
+- line 1009, bare: : native CUDA unary kernel launch failed
+- line 1052, bare: : unsupported sensitivity reduction rank mismatch
+- line 1067, bare: : unsupported sensitivity reduction for non-broadcasted dims
+- line 1285, expected: complex_from_parts: output dtype must be complex
+- line 1289, bare: complex_from_parts: real/imag shape mismatch
+- line 1292, bare: complex_from_parts: MPS supports complex64 output
+- line 1605, expected: : dtype must be integral, got
+- line 1607, expected: : currently CPU-only
+- line 1617, bare: div_i64: division by zero
+- line 1621, bare: mod_i64: division by zero
+- line 2492, expected: logical_not: expects bool tensor
+- line 2500, expected: logical_and: expects bool tensors
+- line 2510, expected: logical_or: expects bool tensors
+- line 2520, expected: logical_xor: expects bool tensors
+- line 2528, expected: masked_select: mask must be bool
+- line 2556, expected: masked_select: a must match broadcasted shape
+- line 2557, expected: masked_select: a must match broadcasted shape
+- line 2576, expected: masked_select: a must match broadcasted shape
+- line 2577, expected: masked_select: a must match broadcasted shape
+- line 2622, expected: masked_fill: mask must be bool
+- line 2623, expected: masked_fill: value must be a rank-zero scalar Series
+- line 2635, expected: masked_fill_: mask must be bool
+- line 2636, expected: masked_fill_: value must be a rank-zero scalar Series
+- line 2643, expected: masked_fill_: shape mismatch (in-place requires mask broadcast to match a)
+- line 2644, expected: masked_fill_: shape mismatch (in-place requires mask broadcast to match a)
+- line 2939, bare: sum: native CUDA reduction kernel launch failed
+- line 3059, bare: sum(dim): native CUDA reduction kernel launch failed
+- line 3135, bare: prod: native CUDA reduction kernel launch failed
+- line 3205, bare: prod(dim): native CUDA reduction kernel launch failed
+- line 3247, bare: mean: native CUDA reduction kernel launch failed
+- line 3325, bare: mean(dim): native CUDA reduction kernel launch failed
+- line 3414, bare: amax: complex dtype not supported for ordered reduction
+- line 3433, bare: amax: native CUDA reduction kernel launch failed
+- line 3458, bare: amax: complex dtype not supported for ordered reduction
+- line 3499, bare: amax(dim): native CUDA reduction kernel launch failed
+- line 3528, bare: amin: complex dtype not supported for ordered reduction
+- line 3547, bare: amin: native CUDA reduction kernel launch failed
+- line 3571, bare: amin: complex dtype not supported for ordered reduction
+- line 3612, bare: amin(dim): native CUDA reduction kernel launch failed
+- line 3660, bare: all(dim): native CUDA reduction kernel launch failed
+- line 3704, bare: any(dim): native CUDA reduction kernel launch failed
+- line 3738, expected: argmax: cannot reduce an empty dimension
+- line 3765, expected: argmax: cannot reduce an empty dimension
+- line 3769, bare: argmax: native CUDA reduction kernel launch failed
+- line 3800, expected: argmin: cannot reduce an empty dimension
+- line 3827, expected: argmin: cannot reduce an empty dimension
+- line 3831, bare: argmin: native CUDA reduction kernel launch failed
+- line 3872, bare: where: native CUDA elementwise kernel launch failed
+- line 3918, expected: clamp_: min must be <= max
+- line 3919, bare: clamp_: complex dtype not supported
+- line 3932, bare: clamp_: non-contiguous target not supported yet
+- line 3937, bare: relu: complex dtype not supported
+- line 3961, bare: relu_: complex dtype not supported
+- line 4155, expected: celu: expected alpha != 0
+- line 4165, bare: selu: complex input is not supported
+- line 4214, bare: hardswish: complex input is not supported
+- line 4246, bare: mish: complex input is not supported
+- line 4278, bare: threshold: bool input is not supported
+- line 4280, bare: threshold: complex input is not supported
+- line 4379, expected: scatter duplicate-check: expected contiguous output
+- line 4380, expected: scatter duplicate-check: expected int64 index
+- line 4393, bare: scatter duplicate-check: rank mismatch between index and output
+- line 4555, expected: scatter_reduce: unsupported reduce (expected sum|amax|amin)
+- line 4564, expected: scatter_reduce: unsupported reduce (expected sum|mean|prod|amax|amin)
+- line 4598, expected: scatter_reduce: autodiff currently supports reduce in {'sum','mean','prod','amax','amin'} only; got reduce='…'
+- line 4685, bare: scatter_reduce: double backward is unsupported for src when more than one zero …is scattered to the same receiver position
+- line 4959, expected: scatter_reduce: unsupported reduce (expected sum|amax|amin)
+- line 4978, expected: scatter_reduce: unsupported reduce (expected sum|amax|amin)
+- line 5146, bare: maximum: native CUDA elementwise kernel launch failed
+- line 5189, bare: minimum: native CUDA elementwise kernel launch failed
+- line 5460, bare: rsqrt: native CUDA elementwise kernel launch failed
+- line 5889, expected: masked_scatter_: mask must be bool
+- line 5893, expected: masked_scatter_: requires contiguous Series on MPS
+- line 5895, expected: masked_scatter_: shape mismatch (require a already broadcasted)
+- line 5897, expected: masked_scatter_: shape mismatch (require a already broadcasted)
+- line 5903, expected: masked_scatter_: src numel must match number of True in mask
+- line 5918, expected: masked_scatter_: shape mismatch (require a already broadcasted)
+- line 5927, expected: masked_scatter_: src numel must match number of True in mask
+- line 5975, expected: read_i64_element: expected integral/bool dtype
+- line 6137, bare: unique: dtype not supported
+- line 6232, expected: unique(dim): expected rank >= 1
+- line 6527, expected: : expected rank >= 1
+- line 6539, expected: : input dtypes must match
+- line 6540, expected: : ranks must match
+- line 6544, expected: : non-target dimensions must match
+- line 6598, expected: internal: sieve max_n must be >= 0
+- line 6645, bare: factor: value too small to factor safely
+- line 6658, expected: : expects integral/bool dtype (UInt64 currently unsupported)
+- line 6725, expected: prime: expects n >= 1
+- line 6726, bare: prime: n too large for direct nth-prime routine
+- line 6750, bare: factor: value too small to factor safely
+- line 6809, expected: cartprod: input dtypes must match
+- line 6837, expected: isin: elements and test_elements must have the same dtype
+- line 6863, expected: union1d: input dtypes must match
+- line 6885, expected: intersect1d: input dtypes must match
+- line 6910, expected: setdiff1d: input dtypes must match
+- line 6935, expected: setxor1d: input dtypes must match
+- line 7080, expected: bincount: minlength must be >= 0
+- line 7098, expected: bincount: MPS path currently supports int32/int64 input only
+- line 7109, bare: bincount: internal scalar extraction failure
+- line 7112, expected: bincount: input must be non-negative
+- line 7121, expected: bincount: input must be integer
+- line 7128, expected: bincount: input must be non-negative
+- line 7142, expected: histc: bins must be > 0
+- line 7168, bare: histc: internal scalar extraction failure
+- line 7340, expected: : expected at least one tensor
+- line 7352, bare: : scalar tensors are not supported
+- line 7360, bare: : undefined tensor
+- line 7361, expected: : expected MPS tensors
+- line 7362, bare: : dtype mismatch across inputs
+- line 7364, bare: : rank mismatch
+- line 7373, expected: : non-concatenation dimensions must match
+- line 7440, expected: view: shape's number of elements (…) must match the current number of elements (…)
+- line 7443, expected: view: requires contiguous in v0
+- line 7508, expected: permute: dims must have length == dim()
+- line 7515, bare: permute: duplicate dim
+- line 7647, expected: flatten: start_dim must be <= end_dim
+- line 7702, expected: : expects floating dtype
+- line 7709, bare: var: empty
+- line 7722, expected: var(unbiased): n must be > 1
+- line 7736, expected: var(dim, unbiased): reduced dimension must have more than one element
+- line 7755, expected: layer_norm: input must have a floating-point dtype
+- line 7757, expected: layer_norm: normalized_shape must contain at least one dimension
+- line 7758, bare: layer_norm: normalized_shape rank exceeds input rank
+- line 7759, expected: layer_norm: weight and bias must be defined
+- line 7761, expected: layer_norm: input, weight, and bias must be on the same platform
+- line 7763, expected: layer_norm: input, weight, and bias must have the same dtype
+- line 7765, expected: layer_norm: eps must be finite and non-negative
+- line 7771, expected: layer_norm: weight shape must equal normalized_shape
+- line 7774, expected: layer_norm: bias shape must equal normalized_shape
+- line 7777, expected: layer_norm: normalized_shape must match the input's trailing dimensions
+- line 7881, bare: Series::to(CPU): CUDA CPU materialization is forbidden by …PLUSS_CUDA_ALLOW_CPU_BRIDGE=0 or PLUSS_CUDA_FORBID_CPU_MATERIALIZATION=1
+- line 7888, bare: Series::to(CUDA): CUDA runtime unavailable:
+- line 7895, bare: Series::to(MPS): MPS runtime unavailable:
+- line 7899, bare: Series::to(MPS): float64 is unsupported on MPS; cast to float32/float16/bfloat16 first
+- line 7904, bare: Series::to: unsupported platform
+- line 7928, bare: Series::to(…): CUDA storage transfer failed
+- line 7946, bare: Series::to(MPS, float64): float64 is unsupported on MPS
+- line 7962, bare: Series::to(float64): float64 is unsupported on MPS
+- line 8072, bare: to: unsupported source dtype
+- line 8099, bare: to: unsupported destination dtype
+- line 8149, expected: select: cannot be applied to a 0-dim Series
+- line 8200, expected: Series::slice: step must be non-zero
+- line 8214, bare: Series::slice: negative-step slices are not supported by this cheap view helper
+- line 8279, bare: inplace copy: dtype mismatch
+- line 8280, bare: inplace copy: rank mismatch
+- line 8282, bare: inplace copy: shape mismatch
+- line 8348, expected: add_: 'out' must alias self
+- line 8374, expected: sub_: 'out' must alias self
+- line 8516, expected: duplicate-index check: expected CPU index
+- line 8517, expected: duplicate-index check: expected int64 1D index
+- line 8542, expected: bitwise op: expected integral/bool inputs
+- line 8546, bare: bitwise op: unsupported promoted dtype
+- line 8571, expected: bitwise_not: expected integral/bool input
+- line 8862, expected: equal: expected two defined Series
+- line 8894, expected: is_nonzero: expected a Series with exactly one element
+- line 9024, expected: index: tracked backward expects rank >= 1 input
+- line 9027, bare: index: index is out of bounds for an empty input
+- line 9064, expected: Series::index: internal index packer expects advanced-index specs only
+- line 9082, bare: index: MPS path currently supports exactly one index tensor
+- line 9130, bare: Series::index: internal dimension cursor overflow
+- line 9593, expected: cartprod: input dtypes must match
+- line 9763, expected: multi-axis reduction: dims must not be empty
+- line 9916, bare: frexp: floating-point input required
+- line 9957, expected: aminmax: cannot reduce over an empty tensor
+- line 9968, expected: aminmax: cannot reduce over an empty dimension
+- line 9978, expected: histogram: bins must be > 0
+- line 10001, expected: histogram: range max must be >= range min
+- line 10063, expected: : cannot split a 0-dim Series
+- line 10098, expected: chunk: chunks must be > 0
+- line 10109, expected: split: split_size must be > 0
+- line 10122, expected: split_with_sizes: expected a non-empty size list
+- line 10126, expected: split_with_sizes: sizes must be >= 0
+- line 10130, expected: split_with_sizes: sizes must sum to size(dim) (… != …)
+- line 10156, expected: tensor_split: sections must be > 0
+- line 10183, expected: vsplit: expected input with rank >= 2
+- line 10187, expected: hsplit: expected input with rank >= 1
+- line 10190, expected: dsplit: expected input with rank >= 3
+- line 10197, bare: hsplit: axis is not divisible by sections
+- line 10205, bare: vsplit: axis is not divisible by sections
+- line 10213, bare: dsplit: axis is not divisible by sections
+- line 10277, bare: Series::where: the receiver is a Bool Series, which is the data to keep, but the condition is not Bool. `x.where(condition, y)` …keeps x where the condition is true; to select between two values with a mask write pluss::series::where(mask, a, b).
+- line 10423, expected: trapezoid: x must either match y's rank or be 1-D
+- line 10454, expected: trapezoid: expected defined x
+- line 10467, expected: cumulative_trapezoid: expected defined x
+- line 10703, expected: : values must be 1D
+- line 10704, expected: : group_ids must be 1D
+- line 10705, expected: : group_ids length must match values length
+- line 10707, expected: : group_count must be non-negative
+- line 10717, expected: : group id out of range; expected every id in [0, …)
+- line 10752, expected: Series::grouped_sum: values must be bool, integral, or floating
+- line 10776, expected: Series::grouped_var: ddof must be non-negative
+- line 10778, expected: Series::grouped_var: values must be bool, integral, or floating
+- line 10806, expected: Series::grouped_min: values must be bool, integral, or floating
+- line 10819, expected: Series::grouped_max: values must be bool, integral, or floating
+- line 10832, expected: Series::grouped_median: values must be bool, integral, or floating
+- line 10880, expected: Series::grouped_mode: values must be bool, integral, or floating
+
+### `PlussMic/src/table/ops/shelf/ShelfCoreOps.inc` (DataFrame / Shelf, 203)
+
+- line 176, bare: Shelf::with_labels: labels are undefined
+- line 177, bare: Shelf::with_labels: labels length mismatch
+- line 189, bare: Shelf::with_labels_: labels are undefined
+- line 190, bare: Shelf::with_labels_: labels length mismatch
+- line 323, expected: Shelf::label: expected temporal payload
+- line 562, bare: Shelf::label().pos: label not found
+- line 579, bare: Shelf::label().slice: start label not found
+- line 580, bare: Shelf::label().slice: stop label not found
+- line 581, bare: Shelf::label().slice: start label occurs after stop label
+- line 690, expected: Shelf::name(value): name must not be empty
+- line 799, expected: Shelf::isfinite is only valid for Series payload
+- line 822, expected: Shelf::fillnull(double) is only valid for Series payload
+- line 838, expected: Shelf::fillnull(string) is only valid for Note payload
+- line 857, expected: Shelf::fillnull(Timeline) is only valid for Timeline payload
+- line 860, expected: Shelf::fillnull(Timeline): replacement value must be scalar (numel == 1)
+- line 869, expected: Shelf::fillnull(Duration) is only valid for Duration payload
+- line 871, expected: Shelf::fillnull(Duration): replacement must contain exactly one value
+- line 874, expected: Shelf::fillnull(Duration): replacement cannot be NaT
+- line 890, expected: : mask must be a Series shelf
+- line 900, expected: : replacement kind must match target shelf kind
+- line 902, expected: : replacement value must be scalar-like or match target length
+- line 969, bare: Shelf::put(null): unsupported payload kind
+- line 976, expected: Shelf::select: at least one condition is required
+- line 977, bare: Shelf::select: condition/choice count mismatch
+- line 982, expected: Shelf::select: default value kind must match choice kind
+- line 989, expected: Shelf::select: conditions must be Series-backed boolean masks
+- line 997, expected: Shelf::select: all conditions must have the same length
+- line 1014, expected: Shelf::select: each choice must be scalar-like or match condition length
+- line 1018, expected: Shelf::select: default value must be scalar-like or match condition length
+- line 1025, expected: Shelf::select: validity mask must match output size or be scalar-like
+- line 1116, bare: Shelf::select: unsupported payload kind
+- line 1123, expected: Shelf::select(double): at least one choice is required
+- line 1124, expected: Shelf::select(double): choices must be Series-backed
+- line 1149, expected: Shelf::select(Timeline): default value must be scalar-like
+- line 1160, expected: Shelf::select(null): at least one choice is required
+- line 1180, expected: Shelf::abs is only valid for Series payload
+- line 1185, expected: Shelf::clip is only valid for Series payload
+- line 1190, expected: Shelf::round is only valid for Series payload
+- line 1200, expected: Shelf::log is only valid for Series payload
+- line 1212, expected: Shelf::exp is only valid for Series payload
+- line 1224, expected: Shelf::fillnull_(double) is only valid for Series payload
+- line 1230, bare: Shelf::fillnull_: internal payload mismatch
+- line 1305, expected: : payload kinds must match
+- line 1309, expected: : Series dtypes must match
+- line 1311, expected: : Series platforms must match
+- line 1330, expected: : Timeline platforms must match
+- line 1343, bare: : unsupported Shelf kind
+- line 1374, expected: Shelf::append: both Shelves must either have case labels or both be unlabeled
+- line 1387, expected: Shelf::sample: n must be >= 0
+- line 1397, expected: Shelf::sample: frac must be finite
+- line 1398, expected: Shelf::sample: frac must be >= 0
+- line 1399, expected: Shelf::sample: frac > 1 requires replace = true
+- line 1546, expected: Shelf::filter: bool mask must be a Bool-typed Series shelf
+- line 1748, expected: Shelf::interp: limit must be -1 or >= 0
+- line 1749, expected: Shelf::interp is only valid for numeric Series payload
+- line 1805, expected: Shelf::bucketize is only valid for Series payload
+- line 1806, expected: Shelf::bucketize is only valid for numeric Series payload
+- line 1810, expected: Shelf::bucketize: bins must contain at least two edges
+- line 1812, expected: Shelf::bucketize: bin edges must not be NaN
+- line 1815, expected: Shelf::bucketize: bin edges must be strictly increasing
+- line 1826, expected: Shelf::bucketize: labels size must equal bins.size() - 1
+- line 1909, expected: Shelf::freq: top must be >= 0
+- line 1999, expected: Shelf::duplicated: keep_first and keep_last cannot both be true
+- line 2098, bare: Shelf::describe supports numeric Series and Note payloads
+- line 2102, expected: Shelf::sum is only valid for Series payload
+- line 2107, bare: Shelf::sum on an empty (all-null) selection
+- line 2112, expected: Shelf::prod is only valid for Series payload
+- line 2117, bare: Shelf::prod on an empty (all-null) selection
+- line 2130, expected: Shelf::count(false) is only valid for Bool Series payload
+- line 2142, expected: Shelf::any is only valid for Series payload
+- line 2144, expected: Shelf::any is only valid for Bool Series payload
+- line 2148, bare: Shelf::any(skipnull=false) is not supported for nullable Bool Series payload
+- line 2159, expected: Shelf::all is only valid for Series payload
+- line 2161, expected: Shelf::all is only valid for Bool Series payload
+- line 2165, bare: Shelf::all(skipnull=false) is not supported for nullable Bool Series payload
+- line 2176, expected: Shelf::mean is only valid for Series payload
+- line 2187, bare: Shelf::mean on an empty (all-null) selection
+- line 2192, expected: Shelf::median is only valid for Series payload
+- line 2203, bare: Shelf::median on an empty (all-null) selection
+- line 2210, bare: Shelf::min on an empty (all-null) selection
+- line 2229, bare: Shelf::min: unsupported payload kind
+- line 2234, bare: Shelf::max on an empty (all-null) selection
+- line 2253, bare: Shelf::max: unsupported payload kind
+- line 2257, bare: Shelf::csmin on an empty Shelf
+- line 2267, bare: Shelf::csmin on an all-null Shelf
+- line 2273, bare: Shelf::csmax on an empty Shelf
+- line 2283, bare: Shelf::csmax on an all-null Shelf
+- line 2289, expected: Shelf::var is only valid for Series payload
+- line 2300, bare: Shelf::var on an empty (all-null) selection
+- line 2305, expected: Shelf::std is only valid for Series payload
+- line 2316, bare: Shelf::std on an empty (all-null) selection
+- line 2321, expected: Shelf::corr: both operands must be Series
+- line 2323, expected: Shelf::corr: both operands must be numeric Series
+- line 2400, expected: Shelf::lower: expected Note payload
+- line 2405, expected: Shelf::strip is only valid for Note payload
+- line 2410, expected: Shelf::strip(chars) is only valid for Note payload
+- line 2415, expected: Shelf::lstrip is only valid for Note payload
+- line 2420, expected: Shelf::lstrip(chars) is only valid for Note payload
+- line 2425, expected: Shelf::rstrip is only valid for Note payload
+- line 2430, expected: Shelf::rstrip(chars) is only valid for Note payload
+- line 2459, expected: Shelf::replace: expected Note payload
+- line 2464, expected: Shelf::replace(double, double) is only valid for Series payload
+- line 2470, expected: Shelf::replace(double, null) is only valid for Series payload
+- line 2486, expected: Shelf::replace(Series, Series): from Series must be scalar
+- line 2487, expected: Shelf::replace(Series, Series): to Series must be scalar
+- line 2490, expected: Shelf::replace(Series, Series): from Series must be numeric or bool
+- line 2492, expected: Shelf::replace(Series, Series): to Series must be numeric or bool
+- line 2499, expected: Shelf::replace(Series, null): from Series must be scalar
+- line 2501, expected: Shelf::replace(Series, null): from Series must be numeric or bool
+- line 2508, expected: Shelf::replace(null, Series): to Series must be scalar
+- line 2510, expected: Shelf::replace(null, Series): to Series must be numeric or bool
+- line 2516, expected: Shelf::replace(Note, Note) is only valid for Note payload
+- line 2519, expected: Shelf::replace(Note, Note): from Note must be scalar
+- line 2520, expected: Shelf::replace(Note, Note): to Note must be scalar
+- line 2544, expected: Shelf::replace(Note, null) is only valid for Note payload
+- line 2546, expected: Shelf::replace(Note, null): from Note must be scalar
+- line 2567, expected: Shelf::replace(null, Note): to Note must be scalar
+- line 2591, expected: Shelf::replace(Timeline, Timeline) is only valid for Timeline payload
+- line 2595, expected: Shelf::replace(Timeline, Timeline): from Timeline must be scalar
+- line 2596, expected: Shelf::replace(Timeline, Timeline): to Timeline must be scalar
+- line 2603, expected: Shelf::replace(Timeline, null) is only valid for Timeline payload
+- line 2606, expected: Shelf::replace(Timeline, null): from Timeline must be scalar
+- line 2622, expected: Shelf::replace(Duration, Duration) is only valid for Duration payload
+- line 2624, expected: Shelf::replace(Duration, Duration): from must contain exactly one value
+- line 2626, expected: Shelf::replace(Duration, Duration): to must contain exactly one value
+- line 2636, expected: Shelf::replace(Duration, null) is only valid for Duration payload
+- line 2638, expected: Shelf::replace(Duration, null): from must contain exactly one value
+- line 2677, bare: Shelf::has: failed to extract numeric membership value
+- line 2691, expected: Shelf::year is only valid for Timeline payload
+- line 2698, expected: Shelf::month is only valid for Timeline payload
+- line 2705, expected: Shelf::day is only valid for Timeline payload
+- line 2712, expected: Shelf::hour is only valid for Timeline payload
+- line 2728, expected: Shelf::math_: rhs must be numeric Series
+- line 2797, bare: Shelf::compare(string): temporal rhs literal '…' could not be parsed as Timeline:
+- line 2845, expected: Shelf::compare(Series): scalar rhs Series must be numeric or bool
+- line 2849, expected: Shelf::compare(Series): rhs Series must be scalar or 1D
+- line 2861, expected: Shelf::compare(Note): rhs Note must be scalar or 1D
+- line 2875, expected: Shelf::compare(Timeline): rhs Timeline must be scalar or 1D
+- line 2884, expected: Shelf::compare(Duration): lhs must be Duration-backed
+- line 2893, expected: Shelf::compare(Duration): rhs Duration must be scalar or 1D
+- line 2895, expected: Shelf::compare(Duration): positional comparison requires identical lengths
+- line 2914, expected: Shelf::between(double,double,...): Series payload must be numeric
+- line 2936, expected: Shelf::between(string,string,...): requires Timeline payload
+- line 2957, expected: Shelf::between(Shelf,Shelf,...): lower/upper bounds must be defined
+- line 3039, bare: Shelf::compare_rows: unsupported payload kind
+- line 3043, expected: Shelf::window: window must be > 0
+- line 3044, expected: Shelf::window: min_periods must be > 0
+- line 3045, expected: Shelf::window: min_periods cannot exceed window
+- line 3046, expected: Shelf::window: only Series payload supports rolling ops
+- line 3047, expected: Shelf::window: Series payload must be numeric
+- line 3066, bare: Shelf::window: failed numeric extraction
+- line 3151, bare: cast_parse_ndigits_: output pointer is null
+- line 3328, bare: : could not parse datetime value '…'
+- line 3423, bare: Shelf::cast(Series): unsupported source type
+- line 3481, bare: Shelf::cast(Note): unsupported source type
+- line 3493, bare: Shelf::cast(Timeline): Duration is elapsed time, not an epoch timestamp
+- line 3496, expected: Shelf::cast(Timeline): Series source must be numeric epoch-nanos or YYYYMMDD
+- line 3527, bare: Shelf::cast(Timeline): invalid YYYYMMDD value(s)
+- line 3537, bare: Shelf::cast(Timeline): failed numeric extraction from Series
+- line 3547, bare: Shelf::cast(Timeline): unsupported source type
+- line 3571, expected: Shelf::cast(Duration): format is not accepted; text must contain exact signed nanoseconds
+- line 3574, expected: Shelf::cast(Duration): Series source must have Int64 dtype
+- line 3580, expected: Shelf::cast(Duration): source must be an Int64 Series or decimal-nanosecond Note
+- line 3600, bare: Shelf::cast(Duration): could not parse exact signed nanoseconds from '…'
+- line 3607, bare: Shelf::cast: unsupported target
+- line 3631, expected: : duration cannot be empty
+- line 3638, bare: : duration is too large
+- line 3643, expected: : duration must start with a positive integer
+- line 3651, bare: : duration unit is required, e.g. \"7D\", \"12H\", \"30min\"
+- line 3671, bare: : unsupported duration unit '…'
+- line 3673, bare: : duration is too large
+- line 3689, bare: : supported time-window statistics are Sum, Mean, Var, and Std
+- line 3695, expected: : time axis must be Timeline
+- line 3715, bare: : values are undefined
+- line 3716, expected: : values must be numeric Series
+- line 3734, bare: : left values and left time axis length mismatch
+- line 3736, bare: : right values and right time axis length mismatch
+- line 3846, bare: detail::grouped_window_aggregate: unsupported grouped window aggregate
+- line 3862, bare: detail::grouped_window_aggregate: unsupported grouped window aggregate
+- line 3890, expected: : time axis must be Timeline or Int64 epoch-nanos Series
+- line 3901, expected: : time axis length must match DataFrame cases
+- line 3922, bare: detail::grouped_window_aggregate: unsupported closure
+- line 3938, bare: : group keys are required
+- line 3940, expected: : group length must match DataFrame cases
+- line 3947, expected: : group names length must match group key count
+- line 4019, expected: TimeSeriesAccessor::…: source must be Series
+- line 4020, expected: TimeSeriesAccessor::…: source Series must be numeric
+- line 4088, expected: TimeSeriesAccessor::rolling: axis must be Timeline
+- line 4105, expected: TimeSeriesAccessor::rolling: axis must be Timeline
+- line 4107, bare: TimeSeriesAccessor::rolling: groups are undefined
+- line 4109, expected: TimeSeriesAccessor::rolling: groups length must match values
+- line 4204, expected: TimeSeriesAccessor::sort: axis length must match values
+- line 4206, expected: TimeSeriesAccessor::sort: axis must be Timeline
+- line 4244, expected: TimeSeriesAccessor::lag_block: expected at least one lag
+- line 4256, expected: TimeSeriesAccessor::rolling_block: expected at least one window
+- line 4324, bare: TimeSeriesAccessor::resample: unsupported ResampleOp
+- line 4336, expected: TimeSeriesResampler: source Shelf must be a numeric Series
+- line 4339, expected: TimeSeriesResampler: axis must be Timeline
+- line 4341, expected: TimeSeriesResampler: axis length must match source Shelf
+- line 4343, expected: TimeSeriesResampler: freq cannot be empty
+- line 4344, expected: TimeSeriesResampler: step must be positive
+- line 4437, expected: TimeSeriesAccessor::resample: axis must be Timeline
+- line 4543, expected: TimeSeriesAccessor::calendar: axis must be Timeline
+
+### `PlussMic/src/table/ops/dataframe/DataFrameCoreAndFeatures.inc` (DataFrame / Shelf, 103)
+
+- line 207, expected: : selector shelf must contain exactly one label
+- line 231, bare: : current DataFrame has no case levels
+- line 233, expected: : level name cannot be empty
+- line 239, bare: : unknown case level '…'
+- line 276, expected: : keep_first and keep_last cannot both be true
+- line 314, bare: : current DataFrame has no structured labels
+- line 373, expected: resolve_case_positions_: mask selectors must be handled by DataFrame::case_study directly
+- line 523, bare: DataFrame::caselbl: current DataFrame has no case labels
+- line 525, bare: DataFrame::caselbl: case-label position out of bounds
+- line 667, expected: DataFrame::labels().names: expected one name per current label level
+- line 820, expected: DataFrame::labels().swap: label names must differ
+- line 941, bare: DataFrame::case_study: current DataFrame has no case labels
+- line 952, expected: DataFrame::case_study: full key length must match case-label count
+- line 959, expected: DataFrame::case_study: expected a case-label selector or full key
+- line 960, bare: DataFrame::case_study: names/values length mismatch
+- line 984, bare: DataFrame::case_study: no cases matched case level selector
+- line 1295, bare: DataFrame::with_cases: cases are undefined
+- line 1296, bare: DataFrame::with_cases: case length mismatch
+- line 1303, bare: DataFrame::with_cases_: cases are undefined
+- line 1304, bare: DataFrame::with_cases_: case length mismatch
+- line 1453, expected: DataFrame::select: at least one condition is required
+- line 1454, bare: DataFrame::select: condition/choice count mismatch
+- line 1461, expected: DataFrame::select: all choices must match default case count
+- line 1463, expected: DataFrame::select: all choices must match default feature count
+- line 1465, expected: DataFrame::select: all choices must match default feature order
+- line 1467, expected: DataFrame::select: all choices must match default case labels
+- line 1469, expected: DataFrame::select: all choices must match default structured case metadata
+- line 1521, bare: DataFrame::feataxis().match: invalid regex '…':
+- line 1657, expected: DataFrame::cast: feature name cannot be empty
+- line 1729, expected: DataFrame::insert: feature name cannot be empty
+- line 1732, bare: DataFrame::insert: case count mismatch
+- line 1734, bare: DataFrame::insert: duplicate feature name '…'
+- line 1751, expected: DataFrame::place: feature name cannot be empty
+- line 1754, bare: DataFrame::place: case count mismatch
+- line 1758, expected: DataFrame::place: anchor feature cannot be empty
+- line 1760, bare: DataFrame::place: unknown anchor feature '…'
+- line 1799, expected: DataFrame::place: feature name cannot be empty
+- line 1801, bare: DataFrame::place: unknown feature '…'
+- line 1812, bare: DataFrame::drop: unknown column '…'
+- line 1849, expected: DataFrame::reorder: each ReorderSpec must provide feature names or a regex pattern
+- line 1852, bare: DataFrame::reorder: provide either explicit feature names or a regex pattern, not both
+- line 1861, bare: DataFrame::reorder: invalid regex '…':
+- line 1869, bare: DataFrame::reorder: regex '…' did not match any features
+- line 1878, expected: DataFrame::reorder: feature name cannot be empty
+- line 1879, bare: DataFrame::reorder contains duplicate column name '…'
+- line 1880, bare: DataFrame::reorder unknown column '…'
+- line 1918, expected: DataFrame::reorder: anchor feature cannot be empty for before/after placement
+- line 1919, bare: DataFrame::reorder: unknown anchor feature '…'
+- line 1921, expected: DataFrame::reorder: anchor feature '…' cannot also be one of the moved features
+- line 1935, bare: DataFrame::reorder: failed to place moved features relative to anchor
+- line 1980, bare: DataFrame::bucketize: no numeric Series features available
+- line 2074, expected: : feature name cannot be empty
+- line 2075, bare: : unknown feature '…'
+- line 2097, expected: : feature name cannot be empty
+- line 2098, bare: : duplicate sort key '…'
+- line 2142, bare: : internal sort order size mismatch
+- line 2156, expected: : keep must be >= 0
+- line 2282, expected: : n must be >= 0
+- line 2437, bare: DataFrame::sort_caselbl: current DataFrame has no case labels
+- line 2459, expected: DataFrame::top: n must be >= 0
+- line 2468, expected: DataFrame::bottom: n must be >= 0
+- line 2487, bare: DataFrame::repeated_caselbl: unknown feature '…'
+- line 2555, expected: DataFrame::set_caselbl: expected at least one feature
+- line 2562, expected: DataFrame::set_caselbl: feature name cannot be empty
+- line 2563, bare: DataFrame::set_caselbl: unknown feature '…'
+- line 2637, expected: DataFrame::reset_caselbl: replacement names must match case-label count
+- line 2648, bare: DataFrame::reset_caselbl: feature already exists '…'
+- line 2665, bare: DataFrame::rename_caselbls: current DataFrame has no case levels
+- line 2669, expected: DataFrame::rename_caselbls: source case label cannot be empty
+- line 2670, expected: DataFrame::rename_caselbls: target case label cannot be empty
+- line 2672, bare: DataFrame::rename_caselbls: duplicate target case label '…'
+- line 2678, bare: DataFrame::rename_caselbls: duplicate case-label name '…'
+- line 2687, bare: DataFrame::order_caselbls: current DataFrame has no case levels
+- line 2688, expected: DataFrame::order_caselbls: expected every case level exactly once
+- line 2696, bare: DataFrame::order_caselbls: duplicate case label '…'
+- line 2707, bare: DataFrame::drop_caselbls: current DataFrame has no case levels
+- line 2741, expected: : feature label cannot be empty
+- line 2742, bare: : duplicate target feature '…'
+- line 2750, expected: : output size must be non-negative
+- line 2767, bare: : target case labels are undefined
+- line 2842, bare: DataFrame::align: target case labels are undefined
+- line 2937, bare: DataFrame::unify: supported modes are 'common', 'keep_left', …'keep_right', 'unite', 'cross', 'left_only', and 'right_only'
+- line 2956, bare: DataFrame::unify: supported `validate` values are 'many_to_many', 'one_to_one', …'one_to_many', and 'many_to_one'
+- line 3038, bare: DataFrame::unify: unsupported numeric key dtype
+- line 3078, bare: DataFrame::unify: unsupported key payload kind
+- line 3194, bare: DataFrame::unify: unsupported Shelf kind
+- line 3298, bare: DataFrame::factor: internal level lookup failure
+- line 3355, bare: DataFrame::encode: unknown EncodeMode
+- line 3413, bare: CategoryEncoding::decode: codes are undefined
+- line 3414, bare: CategoryEncoding::decode: levels are undefined
+- line 3415, expected: CategoryEncoding::decode: codes must be an Int64 Series Shelf
+- line 3426, bare: CategoryEncoding::decode: code is outside the level range
+- line 3571, bare: DataFrame::set_features: names/value size mismatch
+- line 3582, bare: DataFrame::set_features_: names/value size mismatch
+- line 3611, bare: DataFrame::rename_: target name already exists
+- line 3664, expected: DataFrame::conform: both frames must have same feature count
+- line 3674, bare: DataFrame::conform: duplicate feature in target '…'
+- line 3714, expected: DataFrame::unify: at least one left key feature is required
+- line 3717, expected: DataFrame::unify(cross): key features must be empty
+- line 3724, expected: DataFrame::unify: left/right key feature counts must match
+- line 3735, bare: DataFrame::unify: left key feature not found '…'
+- line 3737, bare: DataFrame::unify: right key feature not found '…'
+- line 3762, bare: DataFrame::unify(cross): result case count overflows int64
+
+### `PlussQit/src/CodeM/core/Series.cpp` (Series, 99)
+
+- line 16, expected: Series.calc.diff: input must be defined
+- line 17, bare: Series.calc.diff: function is required
+- line 19, expected: Series.calc.diff: order must be non-negative
+- line 37, expected: Series.calc.diff: elementwise mode needs fn(x) to have the shape of x
+- line 51, bare: Series.calc.diff: the function does not depend on x at …derivative order
+- line 79, expected: : function must return a rank-zero scalar Series
+- line 91, expected: Series.calc.grad: input must be defined
+- line 92, bare: Series.calc.grad: function is required
+- line 102, expected: Series.calc.jac: input must be defined
+- line 103, bare: Series.calc.jac: function is required
+- line 113, expected: Series.calc.hess: input must be defined
+- line 114, bare: Series.calc.hess: function is required
+- line 124, expected: Series.calc.antidiff: upper endpoint must be defined
+- line 126, bare: Series.calc.antidiff: integrand callback is required
+- line 128, expected: Series.calc.antidiff: upper endpoints must have a real floating dtype
+- line 131, expected: Series.calc.antidiff: lower endpoint must be finite
+- line 133, expected: Series.calc.antidiff: order must be at least one
+- line 135, expected: Series.calc.antidiff: intervals must be positive
+- line 137, expected: Series.calc.antidiff: max_refinements must be non-negative
+- line 139, expected: Series.calc.antidiff: atol must be finite and non-negative
+- line 141, expected: Series.calc.antidiff: rtol must be finite and non-negative
+- line 143, expected: Series.calc.antidiff: initial must be empty or contain one …value per order
+- line 148, bare: Series.calc.antidiff: rule is not recognized
+- line 172, expected: Series.calc.antidiff: integrand output must remain on the …endpoint platform
+- line 175, expected: Series.calc.antidiff: integrand output shape must match the …quadrature-node shape
+- line 178, bare: Series.calc.antidiff: the integrand returned a non-finite value (nan …or inf) at a …quadrature node; the integral may be singular or the integrand …undefined on …[lower, upper]
+- line 242, bare: Series.calc.antidiff: interval refinement overflows int64
+- line 260, bare: Series.calc.antidiff: adaptive quadrature did not converge; error=…, tolerance=
+- line 298, expected: : sigma must be defined
+- line 302, expected: : sigma must have the shape of the state, or the shape of …the state followed by one axis of Brownian factors
+- line 313, expected: : jump arrays must have K atoms on axis 0
+- line 320, expected: : a jump array must be [K] or [K] + shape(x)
+- line 342, expected: : the state must be defined
+- line 343, bare: : function is required
+- line 344, expected: : states must have a real floating dtype
+- line 358, expected: : all states must have the same shape
+- line 360, expected: : each drift must have the shape of its state
+- line 362, expected: : all states must share dtype and platform
+- line 365, expected: : all states must be driven by the same number of Brownian …factors
+- line 374, expected: : a Marcus jump measure holds the sizes of the …scalar driver in sizes[0]…: jumps need one size array per state
+- line 411, expected: : the function must act elementwise (output shape equals …the shape of the state)
+- line 486, expected: : a jump measure needs at least one atom
+- line 502, expected: : the jump coefficient must return one …array per state
+- line 514, expected: : the jump coefficient must return one …array per state
+- line 545, expected: : the function must accept the stacked …[K] + shape(x) arguments used for the jump …atoms
+- line 571, expected: Series.calc.diff: state and drift must be defined
+- line 573, bare: Series.calc.diff: sigma callback is required
+- line 575, expected: Series.calc.diff: the drift must have the shape of the state
+- line 602, expected: : the path must be defined
+- line 603, bare: : integrand callback is required
+- line 605, expected: : the path must have a real floating dtype
+- line 607, expected: : theta must lie in [0, 1]
+- line 610, expected: : the path needs a time axis
+- line 615, expected: : the path needs at least two samples
+- line 616, expected: : the time grid must be one-dimensional with one entry per …path sample
+- line 621, expected: : the time grid must be finite
+- line 623, expected: : the time grid must be strictly increasing
+- line 644, expected: : the integrand must return one value per path sample …(shape of the path)
+- line 652, expected: : the integrand must act pointwise (output shape equals the …shape of its path argument)
+- line 656, bare: : the integrand returned a non-finite value
+- line 760, bare: Series.calc.diff.marcus: jump coefficient callback is required
+- line 770, bare: Series.calc.diff.marcus_flow: vector field callback is required
+- line 772, expected: Series.calc.diff.marcus_flow: z must be defined
+- line 774, expected: Series.calc.diff.marcus_flow: the start must be defined
+- line 815, expected: Series.calc.antidiff: the path must be defined
+- line 817, expected: Series.calc.antidiff: the path needs a time axis
+- line 821, expected: Series.calc.antidiff: need finite t0 < t1
+- line 888, expected: : the receiver must be defined
+- line 889, bare: : functional is required
+- line 890, bare: : real floating dtype required
+- line 894, bare: : no increments
+- line 918, expected: : increments must be defined
+- line 919, bare: : integrand callback is required
+- line 920, expected: : dt must be positive
+- line 921, bare: : real floating dtype required
+- line 928, expected: : u must return one value per increment
+- line 952, expected: : the path must be defined
+- line 953, bare: : integrand callback is required
+- line 954, bare: : real floating dtype required
+- line 957, expected: : the path needs at least two samples
+- line 958, expected: : the time grid needs one entry per path sample
+- line 960, expected: : the jump mask must be defined
+- line 962, expected: : the time grid must be strictly increasing
+- line 979, expected: : the integrand must act pointwise
+- line 988, expected: : the integrand must act pointwise
+- line 1001, bare: : the integrand returned a non-finite value
+- line 1014, expected: : integrand and path must be defined
+- line 1016, bare: : real floating dtypes required
+- line 1018, expected: : theta must lie in [0, 1]
+- line 1021, expected: : integrand and path must have the same rank
+- line 1024, expected: : the path needs at least two samples
+- line 1026, expected: : the integrand needs one sample per path sample (n - 1 are …enough for the Ito form, which uses left endpoints only)
+- line 1032, expected: : integrand and path shapes must agree off the time axis
+- line 1034, bare: : the integrand contains a non-finite value
+- line 1065, bare: Series.antidiff.quadratic_variation: real path required
+- line 1072, bare: Series.antidiff.quadratic_variation: real path required
+- line 1082, expected: Series.antidiff.covariation: the two paths must have the same shape
+- line 1090, expected: Series.antidiff.covariation: the two paths must have the same shape
+- line 1111, expected: Series.calc.antidiff.marcus: jump_threshold must be positive
+
+### `PlussMic/src/table/ops/shelf/ShelfAdvancedOps.inc` (DataFrame / Shelf, 87)
+
+- line 10, expected: : expected a real numeric Series Shelf
+- line 73, bare: : unsupported cumulative operation
+- line 88, expected: Shelf::moving: window must be > 0
+- line 119, expected: : bounds must match Shelf size
+- line 123, expected: : min_count must be > 0
+- line 125, expected: : ddof must be >= 0
+- line 128, bare: : invalid window bounds
+- line 250, bare: : window is smaller than required observations
+- line 403, bare: : invalid regular expression:
+- line 419, bare: : invalid regular expression:
+- line 504, expected: Shelf::split: delimiter cannot be empty
+- line 635, expected: Shelf::covar: ddof and min_count must be >= 0
+- line 638, expected: Shelf::covar: operands must share a platform
+- line 669, expected: Shelf::percentiles: expected at least one point
+- line 671, expected: Shelf::percentiles: min_count must be >= 0
+- line 682, expected: Shelf::percentiles: points must be in [0, 1]
+- line 712, bare: Shelf::mode: unsupported payload
+- line 734, bare: Shelf::mode: no values
+- line 788, bare: Shelf::mode: no values
+- line 812, bare: Shelf::mode: no values
+- line 962, expected: Shelf::var: ddof and min_count must be >= 0
+- line 992, expected: Shelf::se: ddof and min_count must be >= 0
+- line 1023, bare: Shelf::scan: unsupported statistic
+- line 1052, expected: Shelf::corr_with: min_count must be >= 1
+- line 1054, expected: Shelf::corr_with: operands must share a platform
+- line 1108, bare: Shelf::matmul: null values are not supported
+- line 1162, expected: Shelf::decay: alpha must be in (0, 1]
+- line 1164, expected: Shelf::decay: min_count must be > 0
+- line 1172, expected: Shelf::decay(adjusted=false): nullable input requires …adjusted=true
+- line 1209, expected: Shelf::decay: alpha must be in (0, 1]
+- line 1249, expected: Shelf::decay(adjusted=false): nullable input …requires adjusted=true
+- line 1306, expected: Shelf::decay: only Mean, Var, and Std are supported
+- line 1315, expected: Shelf::weigh: weights cannot be empty
+- line 1317, bare: Shelf::weigh: invalid min_count
+- line 1381, bare: Shelf::timed: axis length mismatch
+- line 1383, expected: Shelf::timed: duration_nanos must be > 0
+- line 1385, expected: Shelf::timed: axis cannot contain null values
+- line 1397, expected: Shelf::timed: axis must be Timeline or Int64 …nanoseconds
+- line 1401, expected: Shelf::timed: axis must be monotonic
+- line 1456, bare: Shelf::grouped: group length mismatch
+- line 1495, bare: Shelf::flow: callback returned an undefined Shelf
+- line 1509, expected: Shelf::fold: Reduce requires one value
+- line 1512, expected: Shelf::fold: Preserve requires input length
+- line 1542, expected: Shelf::map: callback must return one value
+- line 1545, expected: Shelf::map: output kinds must be consistent
+- line 1616, bare: Shelf::map: unsupported mapped output kind
+- line 1628, expected: Shelf::upper: expected Note payload
+- line 1634, expected: Shelf::casefold: expected Note payload
+- line 1640, expected: Shelf::titlecase: expected Note payload
+- line 1646, expected: Shelf::length: expected Note payload
+- line 1659, expected: Shelf::starts: expected Note payload
+- line 1665, expected: Shelf::ends: expected Note payload
+- line 1673, expected: Shelf::nt().has: expected Note payload
+- line 1707, expected: Shelf::nt().count: expected Note payload
+- line 1730, expected: Shelf::nt().findall: expected Note payload
+- line 1771, expected: Shelf::matches: expected Note payload
+- line 1778, expected: Shelf::fullmatch: expected Note payload
+- line 1787, expected: Shelf::extract: expected Note payload
+- line 1792, expected: Shelf::extract: pattern needs a capture group
+- line 1794, expected: Shelf::extract: names must match capture groups
+- line 1858, expected: Shelf::split: expected Note payload
+- line 1894, expected: Shelf::split: expected Note payload
+- line 1938, expected: Shelf::partition: expected Note payload
+- line 1940, expected: Shelf::partition: separator cannot be empty
+- line 1972, expected: Shelf::pad: expected Note payload
+- line 1974, expected: Shelf::pad: width must be >= 0
+- line 2000, expected: Shelf::chars: expected Note payload
+- line 2002, expected: Shelf::chars: step cannot be zero
+- line 2037, expected: Shelf::normalize: expected Note payload
+- line 2050, bare: Shelf::normalize: unsupported Unicode form
+- line 2054, expected: Shelf::encode: expected Note payload
+- line 2065, expected: Shelf::encode: encoding must be base64, hex, or url
+- line 2072, expected: Shelf::replace: expected Note payload
+- line 2099, expected: Shelf::indicate: expected Note payload
+- line 2101, expected: Shelf::indicate: delimiter cannot be empty
+- line 2231, expected: : expected Timeline payload
+- line 2276, bare: : unknown TimeUnit
+- line 2376, expected: Shelf::tl: expected Timeline payload
+- line 2454, expected: Shelf::tl().fmt: pattern cannot be empty
+- line 2481, bare: Shelf::tl().epoch: unknown TimeUnit
+- line 2515, expected: Shelf::tl().floor: unit cannot be empty
+- line 2520, expected: Shelf::tl().ceil: unit cannot be empty
+- line 2525, expected: Shelf::tl().round: unit cannot be empty
+- line 2538, expected: Shelf::tl().shift: freq cannot be empty
+- line 2546, expected: Shelf::tl().period: freq cannot be empty
+- line 2553, expected: Shelf::tl().tz: timezone cannot be empty
+- line 2558, expected: Shelf::tl().localize: timezone cannot be empty
+
+### `PlussMic/src/table/DataFrame.cpp` (DataFrame / Shelf, 78)
+
+- line 49, bare: : no Series payloads available
+- line 59, bare: : Series payload length mismatch
+- line 68, bare: : no Note payloads available
+- line 75, bare: : Note payload length mismatch
+- line 104, bare: : no Timeline payloads available
+- line 113, bare: : Timeline payload length mismatch
+- line 128, bare: : no Duration payloads available
+- line 138, bare: : Duration payload length mismatch
+- line 156, bare: DataFrame::MatrixValues::as_series: no Series matrix block available
+- line 157, expected: DataFrame::MatrixValues::as_series: expected a single Series matrix block
+- line 163, bare: DataFrame::MatrixValues::as_note: no Note matrix block available
+- line 164, expected: DataFrame::MatrixValues::as_note: expected a single Note matrix block
+- line 170, bare: DataFrame::MatrixValues::as_timeline: no Timeline matrix block available
+- line 171, expected: DataFrame::MatrixValues::as_timeline: expected a single Timeline matrix block
+- line 177, bare: DataFrame::MatrixValues::as_duration: no Duration matrix block available
+- line 178, expected: DataFrame::MatrixValues::as_duration: expected a single Duration matrix block
+- line 336, expected: : mask must be 1D
+- line 337, expected: : mask dtype must be Bool
+- line 338, bare: : mask length mismatch
+- line 352, expected: DataFrame: nrows must be non-negative
+- line 501, bare: make_f64_shelf: values/valid length mismatch
+- line 542, bare: make_i64_shelf: values/valid length mismatch
+- line 645, expected: DataFrame::summarize: numeric reductions require Series feature
+- line 646, expected: DataFrame::summarize: numeric reductions require numeric Series feature
+- line 663, expected: : scalar reduction must have numel=1
+- line 665, bare: : non-numeric scalar reduction result
+- line 687, bare: DataFrame::summarize: unsupported numeric SummaryOp
+- line 827, bare: DataFrame::query: dangling escape in string literal
+- line 841, bare: DataFrame::query: unterminated string literal
+- line 854, bare: DataFrame::query: unterminated backtick identifier
+- line 889, bare: DataFrame::query: invalid numeric literal
+- line 900, bare: DataFrame::query: invalid numeric exponent
+- line 988, bare: DataFrame::query: empty backtick identifier
+- line 1030, bare: DataFrame::query: unsupported character '{}'
+- line 1208, bare: DataFrame::math: unsupported binary math op
+- line 1233, bare: DataFrame::math: unsupported binary math op
+- line 1251, bare: DataFrame::compare: unsupported binary compare op
+- line 1269, bare: DataFrame::compare: unsupported binary compare op
+- line 1314, bare: DataFrame: batched pow is not supported by the Series backend
+- line 1483, bare: : unsupported alignment mode
+- line 1516, expected: : rhs Shelf must be numeric Series-backed
+- line 1566, expected: : rhs Shelf must be numeric Series-backed
+- line 1619, expected: DataFrame::math(Shelf): rhs Shelf must be numeric Series-backed
+- line 1643, bare: DataFrame::math(Shelf, Axis::Case): AlignBy::Feature is not valid for case-axis Shelf alignment
+- line 1645, expected: DataFrame::math(Shelf): AlignBy::Both is only valid for DataFrame-to-DataFrame alignment
+- line 1671, bare: DataFrame::math(Shelf, Axis::Feature): AlignBy::Caselbl is not valid for feature-axis Shelf alignment
+- line 1673, expected: DataFrame::math(Shelf): AlignBy::Both is only valid for DataFrame-to-DataFrame alignment
+- line 1779, bare: DataFrame::compare(Shelf, Axis::Case): AlignBy::Feature is not valid for case-axis Shelf alignment
+- line 1781, expected: DataFrame::compare(Shelf): AlignBy::Both is only valid for DataFrame-to-DataFrame alignment
+- line 1806, bare: DataFrame::compare(Shelf, Axis::Feature): AlignBy::Caselbl is not valid for feature-axis Shelf alignment
+- line 1808, expected: DataFrame::compare(Shelf): AlignBy::Both is only valid for DataFrame-to-DataFrame alignment
+- line 1840, expected: : feature name cannot be empty
+- line 1841, bare: : unknown feature '…'
+- line 2029, bare: (message built from values only)
+- line 2056, bare: DataFrame::query: invalid numeric literal
+- line 2061, expected: DataFrame::query: expected a string, bool, or numeric literal
+- line 2112, expected: DataFrame::query: expected a comparison operator
+- line 2144, expected: DataFrame::query: contains(feature, literal) requires string literal
+- line 2172, expected: DataFrame::query: in-list cannot be empty
+- line 2178, expected: DataFrame::query: expected 'in' after 'not' in predicate
+- line 2234, bare: DataFrame::describe: quantile on empty data
+- line 2263, bare: DataFrame: names/columns size mismatch
+- line 2271, expected: DataFrame: column names must be non-empty
+- line 2273, bare: DataFrame: duplicate column name '…'
+- line 2280, expected: DataFrame: all columns must have identical length
+- line 2295, bare: DataFrame: cases are undefined
+- line 2296, bare: DataFrame: case length mismatch (cases={}, nrows={}, cols={})
+- line 2305, expected: DataFrame: case level names must be non-empty
+- line 2306, bare: DataFrame: case level values are undefined
+- line 2307, bare: DataFrame: case level length mismatch for '…'
+- line 2309, bare: DataFrame: duplicate case level name '…'
+- line 2334, expected: : output size must be non-negative
+- line 2360, expected: : scalar broadcast requires a single value
+- line 2381, bare: : duplicate rhs case label '…'
+- line 2470, expected: : AlignBy::Feature is not valid here; … expects one value per case
+- line 2473, expected: : AlignBy::Both is only valid for DataFrame-to-DataFrame alignment
+- line 2475, bare: : unsupported alignment mode
+- line 2492, expected: : mask must be a Series shelf
+
+### `PlussMic/src/table/ops/dataframe/DataFrameSelectionAndTransform.inc` (DataFrame / Shelf, 69)
+
+- line 13, expected: : feature cannot be empty
+- line 16, bare: : unknown feature '…'
+- line 18, bare: : feature '…' is not text
+- line 21, bare: : repeated feature '…'
+- line 79, bare: : no features supplied; current frame contains non-Timeline feature '…'. Select timeline feature(s) first, e.g. df.features({\"date\"}).tl()
+- line 84, bare: : current frame has no Timeline features
+- line 93, expected: : feature name cannot be empty
+- line 98, bare: : feature '…' is not Timeline
+- line 123, expected: : feature name cannot be empty
+- line 136, expected: : mask must be a Series shelf
+- line 270, expected: DataFrame::sample: n must be >= 0
+- line 276, bare: DataFrame::sample: invalid case count
+- line 281, bare: DataFrame::sample: feature sampling with replacement is not supported
+- line 301, expected: DataFrame::sample: frac must be finite
+- line 302, expected: DataFrame::sample: frac must be >= 0
+- line 303, expected: DataFrame::sample: frac > 1 requires replace = true
+- line 414, expected: DataFrame::take: indices shelf must be a Series
+- line 416, expected: DataFrame::take: indices shelf must be 1D
+- line 436, expected: DataFrame::split: frac must be finite
+- line 437, expected: DataFrame::split: frac must be in [0, 1]
+- line 541, expected: DataFrame::query: expression cannot be empty
+- line 556, expected: DataFrame::assign: feature name cannot be empty
+- line 565, expected: DataFrame::assign: feature name cannot be empty
+- line 566, bare: DataFrame::assign: assign expression is empty
+- line 591, expected: DataFrame::transform: callback must return one value
+- line 594, expected: DataFrame::transform: output kinds must be consistent
+- line 641, bare: DataFrame::transform: unsupported callback output kind
+- line 668, expected: DataFrame::transform: selected shape requires one output case
+- line 677, expected: DataFrame::transform: Expand requires a stable case count
+- line 680, expected: DataFrame::transform: Expand requires a stable feature schema
+- line 685, expected: DataFrame::transform: Preserve requires the input feature schema
+- line 739, expected: DataFrame::fold: Reduce requires one value
+- line 742, expected: DataFrame::fold: Preserve requires the case count
+- line 764, bare: DataFrame::nt: current frame contains non-Note feature '…'. Select text feature(s) first, e.g. df.features({\"name\"}).nt()
+- line 769, bare: DataFrame::nt: current frame has no Note features
+- line 887, expected: DataFrame::nt().findall requires one feature
+- line 889, expected: DataFrame::nt().findall: feature must be Note
+- line 896, expected: DataFrame::nt().findall requires one feature
+- line 898, expected: DataFrame::nt().findall: feature must be Note
+- line 905, expected: DataFrame::nt().extract requires one feature
+- line 907, expected: DataFrame::nt().extract: feature must be Note
+- line 915, expected: DataFrame::nt().split requires one feature
+- line 917, expected: DataFrame::nt().split: feature must be Note
+- line 924, expected: DataFrame::nt().split requires one feature
+- line 926, expected: DataFrame::nt().split: feature must be Note
+- line 932, expected: DataFrame::nt().partition requires one feature
+- line 934, expected: DataFrame::nt().partition: feature must be Note
+- line 967, expected: DataFrame::nt().indicate requires one feature
+- line 969, expected: DataFrame::nt().indicate: feature must be Note
+- line 1003, expected: DataFrame::tl: expected at least one Timeline feature
+- line 1016, bare: : feature '…' is not Timeline
+- line 1146, bare: DataFrame::tl().span: feature '…' is not Timeline
+- line 1148, bare: DataFrame::tl().span: other DataFrame is missing feature '…'
+- line 1207, bare: DataFrame::transform: transform returned undefined Shelf
+- line 1208, expected: DataFrame::transform: transformed feature length must match DataFrame case count
+- line 1237, expected: DataFrame::transform: at least one TransformSpec is required
+- line 1245, expected: DataFrame::transform: feature name cannot be empty
+- line 1246, bare: DataFrame::transform: transform expression is empty
+- line 1247, bare: DataFrame::transform: duplicate transform target '…'
+- line 1254, bare: DataFrame::transform: transform returned undefined Shelf
+- line 1255, expected: DataFrame::transform: transformed feature length must match DataFrame case count
+- line 1290, expected: DataFrame::put: feature name cannot be empty
+- line 1329, expected: DataFrame::put(double): feature name cannot be empty
+- line 1368, expected: DataFrame::put(string): feature name cannot be empty
+- line 1407, expected: DataFrame::put(null): feature name cannot be empty
+- line 1428, expected: DataFrame::put_: feature name cannot be empty
+- line 1447, expected: DataFrame::put_(double): feature name cannot be empty
+- line 1466, expected: DataFrame::put_(string): feature name cannot be empty
+- line 1485, expected: DataFrame::put_(null): feature name cannot be empty
+
+### `PlussQit/src/CodeM/core/Series.h` (Series, 63)
+
+- line 286, bare: Series::host()…a rank-zero Series to read as a scalar…scalar
+- line 291, bare: Series::host()…a rank-one Series to read as a vector…vector
+- line 296, bare: Series::host()…a Series of rank two or more to read as an N-D array…array
+- line 323, bare: Series::host()…a rank-zero Series for a scalar conversion…scalar
+- line 339, bare: Series::host(): scalar numeric conversion requested on non-scalar
+- line 353, expected: Series::host(): cannot cast complex scalar with …non-zero imaginary part to double
+- line 469, bare: Series::host<T>()…a rank-zero Series to read as a scalar…scalar
+- line 470, expected: Series::HostValue: scalar payload must contain exactly one element
+- line 516, bare: Series::host<T>()…a rank-one Series for a flat vector destination…vector
+- line 519, bare: Series::host<T>()…a rank-… Series for a destination nested … deep…nested
+- line 525, bare: Series::host<T>(): shape does not match materialized data
+- line 593, bare: Series::host<T>(): shape exceeds materialized data
+- line 597, bare: Series::host<T>(): invalid nested host rank
+- line 600, bare: Series::host<T>(): negative Series extent
+- line 834, expected: Series.stat.icdf: sigma must be positive
+- line 914, bare: Series.stat(): null self
+- line 919, expected: Series.stat(...): this operation requires one peer Series
+- line 1055, bare: Series.stat: unbound accessor
+- line 1199, bare: Series.linearalg(): null self
+- line 1204, expected: Series.linearalg(...): this operation requires one peer Series
+- line 1313, bare: Series.linearalg: unbound accessor
+- line 1392, bare: Series.antidiff(): null self
+- line 1396, expected: Series.antidiff(...): this operation requires one peer …Series (the x coordinates)
+- line 1447, bare: Series.antidiff: unbound accessor
+- line 1653, bare: Series.calc.diff: unbound accessor
+- line 1754, bare: Series.calc.antidiff: unbound accessor
+- line 1813, bare: Series.calc: unbound accessor
+- line 2118, bare: Series::item<T>()…a rank-zero Series…item
+- line 2120, expected: Series::item<T>(): scalar payload must contain one value
+- line 2128, bare: Series::items<T>()…a rank-one Series…items
+- line 2135, bare: Series::item()…a rank-zero Series…item
+- line 2172, expected: Series::item(): complex dtype requires explicit …item<Complex64>() or item<Complex128>()
+- line 2175, bare: Series::item(): unsupported dtype for dynamic scalar extraction
+- line 2237, bare: Series::host(): unsupported dtype
+- line 2440, expected: Series::count(false) is only valid for Bool Series
+- line 2480, expected: Series::extract: at most one ellipsis is allowed
+- line 2488, bare: Series::extract: too many indexing specs for Series rank
+- line 2499, expected: Series::extract: ellipsis cannot compensate for …too many indexing specs
+- line 2531, bare: Series::extract: invalid dimension size
+- line 2532, expected: Series::extract: step cannot be 0
+- line 2564, bare: Series::extract: invalid dimension size
+- line 2585, bare: Series::extract: invalid internal spec kind
+- line 2594, expected: Series::extract: boolean advanced index must be 1D and …match the indexed dimension size
+- line 2614, expected: Series::extract: advanced index Series must be bool or integer dtype
+- line 2676, bare: Series::extract: internal dimension cursor overflow
+- line 2734, bare: Series::traverse_slice: internal dimension cursor overflow
+- line 2773, bare: Series::extract_put_: too many consuming specs
+- line 2795, bare: Series::extract_put_: normalized specs did …not consume all source dimensions
+- line 2816, expected: Series::extract_put_: source must be scalar or match selected …element count
+- line 2845, bare: Series::extract_put: too many consuming specs
+- line 2867, bare: Series::extract_put: normalized specs did …not consume all source dimensions
+- line 2889, expected: Series::extract_put: source must be scalar or match selected …element count
+- line 3029, expected: Series::index_put_(int64, value): value must be scalar (numel==1)
+- line 3054, expected: Series::index_put_(specs, value): specs cannot be empty
+- line 3062, expected: Series::index_put_({i}, value): target must be 1D
+- line 3064, expected: Series::index_put_({i}, value): spec must be a scalar index
+- line 3067, expected: Series::index_put_({i}, value): value must be scalar (numel==1)
+- line 3073, expected: Series::index_put_({SliceAll(), j}, value): target must be 2D
+- line 3076, expected: Series::index_put_({SliceAll(), j}, value): first spec must …be SliceAll()
+- line 3080, expected: Series::index_put_({SliceAll(), j}, value): second spec must …be a scalar column index
+- line 3083, expected: Series::index_put_({SliceAll(), j}, value): value must be 1D …with length equal to size(0)
+- line 3234, bare: Series::host(): scalar payload is empty
+- line 3253, bare: Series::host(): scalar payload is empty
+
+### `PlussQit/src/CodeM/compat/LinearAlgFunctional.cpp` (Series, 62)
+
+- line 196, expected: subsp::linearalg: expected matrix input for reverse-mode rule
+- line 227, expected: subsp::linearalg::det: expected 1x1 or 2x2 complex matrix
+- line 239, expected: subsp::linearalg::inverse: expected 1x1 or 2x2 complex matrix
+- line 283, expected: subsp::linearalg::triangular_solve: expected 1x1 or 2x2 complex factor/rhs
+- line 380, expected: subsp::linearalg: triangular mask expects matrix input
+- line 433, expected: subsp::linearalg: identity helper expects matrix input
+- line 534, bare: subsp::linearalg::svd: singular-vector loss depends on an arbitrary complex phase
+- line 607, bare: subsp::linearalg::svd: singular-vector loss depends on an arbitrary complex phase
+- line 732, bare: subsp::linearalg::qr: complete QR is not differentiable when rows exceed columns
+- line 836, bare: subsp::linearalg::matrix_exp: invalid complex reverse-mode batch shape
+- line 872, bare: subsp::linearalg::matrix_exp: invalid reverse-mode batch shape
+- line 920, expected: subsp::linearalg::inverse: reverse-mode expects matrix input
+- line 935, expected: subsp::linearalg::det: reverse-mode expects matrix input
+- line 960, expected: subsp::linearalg::logdet: reverse-mode expects matrix input
+- line 976, expected: subsp::linearalg::slogdet: reverse-mode expects matrix input
+- line 1017, expected: subsp::linearalg::triangular_solve: reverse-mode expects matrix factor
+- line 1154, bare: subsp::linearalg::qr: complete QR is not differentiable when rows exceed columns
+- line 1224, expected: subsp::linearalg::eigh: an eigenvector-dependent complex loss …must be invariant to each eigenvector's arbitrary phase
+- line 1241, expected: subsp::linearalg::eigh: eigenvector gradients require distinct …eigenvalues; the loss depends on a degenerate eigenspace basis
+- line 1282, expected: subsp::linearalg::…: expected matching platforms
+- line 1296, expected: subsp::linearalg::…: expected 2D input
+- line 1297, expected: subsp::linearalg::…: expected square matrix
+- line 1303, expected: subsp::linearalg::…: internal stack expects non-empty parts
+- line 1322, expected: subsp::linearalg::…: expected rank >= tail rank
+- line 1330, expected: subsp::linearalg::…: expected rank >= tail rank
+- line 1350, bare: subsp::linearalg::…: batch shapes are not broadcastable
+- line 1380, expected: subsp::linearalg: expected non-negative shape extent
+- line 1399, bare: subsp::linearalg::…: invalid flattened batch size
+- line 1421, expected: subsp::linearalg::…: rhs must have rank >= 1
+- line 1428, bare: subsp::linearalg::…: rhs leading solve dimension mismatch
+- line 1608, expected: subsp::linearalg::cholesky: native MPS path expects square 2D input
+- line 1637, expected: subsp::linearalg::det: native MPS path expects square 2D input
+- line 1646, bare: subsp::linearalg::det: internal slogdet shape mismatch
+- line 1656, expected: subsp::linearalg::inverse: native MPS path expects square 2D input
+- line 1689, expected: subsp::linearalg::lu_solve: native MPS path expects square 2D matrix and 1D/2D rhs
+- line 2007, expected: subsp::linearalg::qr: expected non-empty matrix
+- line 2049, expected: subsp::linearalg::qr: native MPS path expects non-empty 2D input with reduced=true
+- line 2077, expected: subsp::linearalg::svd: native MPS path expects non-empty 2D input with full_matrices=false
+- line 2106, expected: subsp::linearalg::pinverse: native MPS path expects non-empty 2D input
+- line 2109, expected: subsp::linearalg::pinverse: rcond must be finite and non-negative
+- line 2132, expected: subsp::linearalg::triangular_solve: native MPS path expects square 2D factor and 1D/2D rhs
+- line 2535, expected: subsp::linearalg::det: expected square matrices on last two dims
+- line 2574, expected: subsp::linearalg::det: complex MPS det currently supports only 1x1 and 2x2 matrices
+- line 2621, expected: subsp::linearalg::inverse: expected square matrices on last two dims
+- line 2662, expected: subsp::linearalg::inverse: complex MPS inverse currently supports only 1x1 and 2x2 matrices
+- line 2711, expected: subsp::linearalg::cholesky: expected square matrices on last two dims
+- line 2770, expected: subsp::linearalg::logdet: expected square matrices on last two dims
+- line 2804, bare: subsp::linearalg::logdet: complex MPS logdet is not implemented yet
+- line 2843, expected: subsp::linearalg::slogdet: expected square matrices on last two dims
+- line 2879, bare: subsp::linearalg::slogdet: complex MPS slogdet is not implemented yet
+- line 2921, expected: subsp::linearalg::matrix_power: expected square matrices on last two dims
+- line 2975, expected: subsp::linearalg::matrix_exp: expected floating or complex input
+- line 2988, expected: subsp::linearalg::matrix_exp: expected square matrices on last two dims
+- line 3039, expected: subsp::linearalg::pinverse: expected floating or complex input
+- line 3041, expected: subsp::linearalg::pinverse: rcond must be finite and non-negative
+- line 3274, expected: subsp::linearalg::eigh: MPS requires the CPU solver bridge
+- line 3282, expected: subsp::linearalg::eigh: CUDA requires the CPU solver bridge
+- line 3608, expected: subsp::linearalg::triangular_solve: expected square coefficient matrix
+- line 3678, expected: subsp::linearalg::triangular_solve: complex solve currently supports only 1x1 and 2x2 matrices
+- line 3690, expected: subsp::linearalg::triangular_solve: complex MPS solve currently supports only 1x1 and 2x2 matrices
+- line 3740, expected: subsp::linearalg::cholesky_solve: expected square factor matrix
+- line 3964, expected: subsp::linearalg::lu_solve: expected square LU matrix
+
+### `PlussMic/src/table/FlashDatasetInterop.h` (DataFrame / Shelf, 53)
+
+- line 63, expected: flash::Dataset::frame: target size cannot be smaller than source size
+- line 72, bare: flash::Dataset::frame: validity mask length mismatch
+- line 92, bare: flash::Dataset::frame: numeric feature is longer than the selected rectangular size
+- line 112, bare: flash::Dataset::frame: text feature is longer than the selected rectangular size
+- line 134, bare: flash::Dataset::frame: temporal feature is longer than the selected rectangular size
+- line 190, bare: flash::Dataset::frame: missing numeric feature '…'
+- line 196, bare: flash::Dataset::frame: missing text feature '…'
+- line 202, bare: flash::Dataset::frame: missing temporal feature '…'
+- line 206, bare: flash::Dataset::frame: unsupported feature kind '…'
+- line 264, bare: : unknown feature '…'; DataFrame features =
+- line 282, expected: : expected a numeric or temporal Shelf
+- line 291, expected: : expected a numeric or temporal Shelf
+- line 298, expected: : expected a text Shelf
+- line 352, bare: : no columns named. …; DataFrame features =
+- line 357, expected: : this plot takes named columns (x_feature, y_feature, ...) only; …column selections (all_columns, include_columns, exclude_columns) do not apply
+- line 373, expected: : z_feature is only valid for 3D plotting
+- line 375, expected: : univariate selection accepts only one of feature/x_feature/y_feature
+- line 421, expected: : 2D selection accepts only x_feature and y_feature
+- line 426, expected: : a 2D plot requires both x_feature and y_feature
+- line 439, bare: : 3D selection does not accept feature
+- line 444, expected: : a 3D plot requires x_feature, y_feature, and z_feature
+- line 468, expected: : this plot accepts only x_feature, y_feature and a column selection
+- line 501, expected: : x and y features must both be numeric or temporal
+- line 577, expected: : x, y, and z features must all be numeric or temporal
+- line 593, expected: : x, y, z, and value features must all be numeric or temporal
+- line 610, expected: : grouping feature must be text
+- line 612, expected: : value feature must be numeric or temporal
+- line 626, expected: : grouping feature must be text
+- line 628, expected: : value feature must be numeric or temporal
+- line 630, expected: : hue feature must be text
+- line 677, expected: : categorical plotting requires x_feature (or label_feature) and y_feature
+- line 762, bare: : frame has no features
+- line 782, bare: : no numeric Series features remain after applying the current selection
+- line 809, bare: : no numeric Series payloads available
+- line 818, bare: : numeric Series payload length mismatch
+- line 837, expected: : expected at least one numeric Series feature
+- line 862, expected: : explicit heatmap selection requires x_feature and y_feature
+- line 866, expected: : explicit heatmap selection requires z_feature or feature for levels
+- line 897, bare: flash::Dataset::from_table: missing feature '…'
+- line 904, bare: flash::Dataset::from_table: series feature '…' was selected but series export is disabled
+- line 913, bare: flash::Dataset::from_table: text feature '…' was selected but text export is disabled
+- line 922, bare: flash::Dataset::from_table: timeline feature '…' was selected but temporal export is disabled
+- line 931, bare: flash::Dataset::from_table: unsupported shelf kind for feature '…'
+- line 935, bare: flash::Dataset::from_table: no exportable features were selected
+- line 1377, expected: flash::barplot(DataFrame): 2D bar plots require numeric/temporal pairs or one text axis with one numeric/temporal value axis
+- line 1514, expected: flash::relplot(DataFrame): hue_feature must be text, numeric, or temporal
+- line 2128, bare: flash::isoshell(DataFrame): explicit x_feature, y_feature, z_feature, and feature are required
+- line 2183, bare: flash::pointplot(DataFrame): x_feature and y_feature are required
+- line 2207, bare: flash::whiskplot(DataFrame): x_feature and y_feature are required
+- line 2228, bare: flash::whiskplot(DataFrame): either err_feature or both yneg_feature/ypos_feature are required
+- line 2554, expected: flash::parallelplot(DataFrame): class_feature must be a text feature
+- line 2594, expected: flash::andrews_curves(DataFrame): class_feature must be a text feature
+- line 2634, expected: flash::radviz(DataFrame): class_feature must be a text feature
+
+### `PlussMic/src/table/ops/dataframe/DataFrameGroupAndCombine.inc` (DataFrame / Shelf, 51)
+
+- line 2, bare: DataFrame::summarize: no SummarySpec supplied
+- line 11, expected: DataFrame::summarize: SummarySpec.feature cannot be empty
+- line 15, bare: DataFrame::summarize: duplicate output name '…'
+- line 47, expected: {}: expected at least one {} feature
+- line 52, expected: {}: {} feature names cannot be empty
+- line 54, bare: {}: unknown {} feature '{}'
+- line 56, bare: {}: duplicate {} feature '{}'
+- line 75, expected: DataFrame::contingency: expected at least one column feature
+- line 76, bare: DataFrame::contingency: column key metadata mismatch
+- line 109, expected: : contingency shape cannot contain negative extents
+- line 113, bare: : contingency table is too large to materialize densely
+- line 169, expected: : expected at least one contingency dimension
+- line 211, bare: : contingency tensor stride overflow
+- line 303, expected: DataFrame::contingency: expected at least one row feature
+- line 304, expected: DataFrame::contingency: expected at least one column feature
+- line 309, expected: DataFrame::contingency: the same feature cannot appear on both row and column axes
+- line 329, expected: DataFrame::group: at least one key feature is required
+- line 330, expected: DataFrame::group: at least one GroupSpec is required
+- line 355, bare: DataFrame::group: feature is required for non-count aggregations
+- line 368, bare: DataFrame::group: feature is required for non-count aggregations
+- line 445, expected: {}: {} feature names cannot be empty
+- line 447, bare: {}: unknown {} feature '{}'
+- line 449, bare: {}: duplicate {} feature '{}'
+- line 487, expected: DataFrame::pivot_table: only Count supports an empty value feature
+- line 503, expected: {}: the same feature cannot appear on both index and column axes ('{}')
+- line 509, expected: : at least one index or column feature is required
+- line 511, expected: : margins_name cannot be empty when margins=true
+- line 518, bare: : feature is required for non-count pivot value specs
+- line 522, bare: {}: feature '{}' does not support pivot aggregation '{}'
+- line 574, bare: {}: feature '{}' does not support pivot aggregation '{}'
+- line 591, bare: : no compatible value aggregations resolved
+- line 660, expected: DataFrame::pivot_table: Duration output requires a Duration fill_value
+- line 663, expected: DataFrame::pivot_table: Duration fill_value cannot be NaT
+- line 688, bare: DataFrame::pivot_table: fill_value does not support timeline-like pivot outputs
+- line 692, bare: DataFrame::pivot_table: unsupported pivot fill dispatch
+- line 719, bare: DataFrame::pivot_table: column metadata mismatch while building display labels
+- line 1349, bare: {}: unknown contingency dimension '{}'
+- line 1362, bare: {}: duplicate dimension '{}'
+- line 1417, bare: ContingencyTable::to_frame: duplicate row dimension '…'
+- line 1424, expected: ContingencyTable::to_frame: a dimension cannot be both a row and column dimension
+- line 1426, bare: ContingencyTable::to_frame: duplicate column dimension '…'
+- line 1448, bare: {}: level '{}' was not found in dimension '{}'
+- line 1619, bare: ContingencyTable::condition: duplicate dimension '…'
+- line 1902, bare: ContingencyTable::facet: duplicate row dimension '…'
+- line 1907, expected: ContingencyTable::facet: a dimension cannot be both a row and facet column dimension
+- line 1909, bare: ContingencyTable::facet: duplicate column dimension '…'
+- line 2035, expected: DataFrame::combine(features): collision_suffix must be non-empty when duplicate features exist
+- line 2052, expected: DataFrame::unsqueeze requires a defined DataFrame
+- line 2057, expected: DataFrame::unsqueeze requires a defined DataFrame
+- line 2058, bare: DataFrame::unsqueeze: depth labels are undefined
+- line 2059, expected: DataFrame::unsqueeze: depth labels must have size 1
+
+### `PlussMic/src/table/ops/dataframe/DataFrameMathMissingAndDescribe.inc` (DataFrame / Shelf, 49)
+
+- line 20, expected: : feature counts must match
+- line 22, expected: : case counts must match
+- line 25, expected: : feature labels must match for positional logical operation
+- line 61, bare: DataFrame::cast: unsupported cast target
+- line 999, expected: : axis must be Axis::Feature or Axis::Case
+- line 1020, bare: : no numeric features
+- line 1040, expected: : feature name cannot be empty
+- line 1048, bare: : no features selected
+- line 1051, expected: : feature '…' must be a Bool Series
+- line 1053, expected: : feature '…' must be a Bool Series
+- line 1094, expected: : numeric features must share a platform
+- line 1408, bare: DataFrame::count: no features
+- line 1463, expected: DataFrame::csmin: cannot reduce an empty axis
+- line 1481, expected: DataFrame::csmax: cannot reduce an empty axis
+- line 1510, expected: DataFrame::ndistinct: feature name cannot be empty
+- line 1520, bare: DataFrame::ndistinct: no features
+- line 1540, expected: DataFrame::freq: top must be >= 0
+- line 1541, bare: DataFrame::freq: no features
+- line 1592, expected: DataFrame::duplicated: keep_first and keep_last cannot both be true
+- line 1680, expected: DataFrame::corr: feature name cannot be empty
+- line 1687, expected: DataFrame::corr: feature '…' must be numeric
+- line 1693, bare: DataFrame::corr: no numeric features
+- line 1885, expected: DataFrame::missing(fill): value must be provided
+- line 1949, expected: DataFrame::missing(fill): value must be provided
+- line 2071, bare: count_kinds: one name per column is required
+- line 2169, expected: DataFrame::shownull: axis must be Axis::Case or Axis::Feature
+- line 2197, expected: DataFrame::cast: feature name cannot be empty
+- line 2218, expected: DataFrame::cast: feature name cannot be empty
+- line 2247, expected: DataFrame::cast: feature name cannot be empty
+- line 2275, expected: DataFrame::window: at least one WindowSpec is required
+- line 2287, expected: DataFrame::window: WindowSpec.feature cannot be empty
+- line 2290, expected: DataFrame::window: WindowSpec.window must be > 0
+- line 2291, expected: DataFrame::window: WindowSpec.min_periods must be > 0
+- line 2459, bare: DataFrame::fillnull(Duration): unknown feature '…'
+- line 2495, expected: DataFrame::fillnull: FillSpec.feature cannot be empty
+- line 2498, bare: DataFrame::fillnull: FillSpec.value is undefined for feature '…'
+- line 2557, expected: DataFrame::dropnull: threshold must be -1 or >= 0
+- line 2596, expected: DataFrame::dropnull: axis must be Axis::Case or Axis::Feature
+- line 2642, expected: DataFrame::ffill: limit must be -1 or >= 0
+- line 2671, expected: DataFrame::bfill: limit must be -1 or >= 0
+- line 2702, expected: DataFrame::interp: limit must be -1 or >= 0
+- line 2722, expected: DataFrame::interp: feature '…' must be a numeric Series
+- line 2749, expected: DataFrame::mask: mask must be a Series shelf
+- line 2828, bare: DataFrame::describe: no numeric columns to describe
+- line 2858, expected: DataFrame::tally: at least one feature is required
+- line 2859, expected: DataFrame::tally: top_n must be >= 0
+- line 2878, expected: DataFrame::tally: feature name cannot be empty
+- line 3122, expected: DataFrame::equals(tolerant): atol must be non-negative
+- line 3123, expected: DataFrame::equals(tolerant): rtol must be non-negative
+
+### `PlussMic/src/table/sql/DataFrameSql.cpp` (DataFrame / Shelf, 48)
+
+- line 150, bare: DataFrame::sql().execute: unterminated SQL string literal
+- line 169, bare: DataFrame::sql().execute: unterminated backtick identifier
+- line 252, bare: DataFrame::sql().execute: unbalanced parentheses
+- line 261, bare: DataFrame::sql().execute: unterminated quoted token
+- line 262, bare: DataFrame::sql().execute: unbalanced parentheses
+- line 269, expected: : identifier cannot be empty
+- line 279, expected: : expected identifier
+- line 311, expected: DataFrame::sql().execute: identifier param '…' cannot be empty
+- line 314, bare: DataFrame::sql().execute: identifier param '…' has invalid character
+- line 356, bare: DataFrame::sql().execute: unterminated '{' in SQL params template
+- line 359, bare: DataFrame::sql().execute: empty SQL params placeholder '{}'
+- line 363, bare: DataFrame::sql().execute: empty SQL identifier placeholder '{@...}'
+- line 370, bare: DataFrame::sql().execute: SQL identifier params missing key '…'
+- line 383, bare: DataFrame::sql().execute: SQL params missing key '…'
+- line 400, bare: DataFrame::sql().execute: unmatched '}' in SQL params template
+- line 408, bare: DataFrame::sql().execute: unused SQL param key '…'
+- line 412, bare: DataFrame::sql().execute: unused SQL identifier param key '…'
+- line 480, bare: DataFrame::sql().execute: unbalanced parentheses
+- line 535, bare: DataFrame::sql().execute: failed to explain SQL plan:
+- line 631, bare: DataFrame::sql().execute: sqlite bind null failed
+- line 636, bare: DataFrame::sql().execute: sqlite bind text failed
+- line 652, bare: DataFrame::sql().execute: sqlite bind bool failed
+- line 656, bare: DataFrame::sql().execute: sqlite bind int8 failed
+- line 660, bare: DataFrame::sql().execute: sqlite bind int16 failed
+- line 664, bare: DataFrame::sql().execute: sqlite bind int32 failed
+- line 668, bare: DataFrame::sql().execute: sqlite bind int64 failed
+- line 672, bare: DataFrame::sql().execute: sqlite bind uint8 failed
+- line 676, bare: DataFrame::sql().execute: sqlite bind uint16 failed
+- line 680, bare: DataFrame::sql().execute: sqlite bind uint32 failed
+- line 684, bare: DataFrame::sql().execute: sqlite bind uint64 failed
+- line 688, bare: DataFrame::sql().execute: sqlite bind float16 failed
+- line 694, bare: DataFrame::sql().execute: sqlite bind bfloat16 failed
+- line 700, bare: DataFrame::sql().execute: sqlite bind float32 failed
+- line 704, bare: DataFrame::sql().execute: sqlite bind float64 failed
+- line 716, bare: DataFrame::sql().execute: sqlite bind timeline failed
+- line 724, bare: DataFrame::sql().execute: sqlite bind duration failed
+- line 763, bare: :
+- line 888, expected: DataFrame::sql().execute: memory_budget_mb must be > 0
+- line 890, bare: DataFrame::sql().execute: estimated memory exceeds budget at stage '…'
+- line 909, expected: DataFrame::sql().execute: timeout_ms must be >= 0
+- line 1428, bare: DataFrame::sql().execute: sqlite prepare failed:
+- line 1459, bare: DataFrame::sql().execute: timeout exceeded during SQL execution
+- line 1462, bare: DataFrame::sql().execute: sqlite step failed:
+- line 1525, bare: DataFrame::sql().execute: duplicate projected column name '…'
+- line 1558, bare: DataFrame::sql().execute: failed to open in-memory sqlite database
+- line 1561, bare: DataFrame::sql().execute: failed to register the frame tables
+- line 1574, bare: DataFrame::sql().execute: source '…' is bound to null DataFrame
+- line 1631, expected: DataFrame::sql().execute: SQL statement cannot be empty
+
+### `PlussMic/src/table/ops/dataframe/DataFrameTimeSeries.inc` (DataFrame / Shelf, 47)
+
+- line 29, expected: TsGroup::size: all group keys must have the same length
+- line 44, bare: : current frame has no features
+- line 59, bare: : no features supplied; current frame contains no numeric Series …feature to bind. Select time-series value feature(s) first, e.g. df.features({\"price\"}).ts()
+- line 70, expected: : feature name cannot be empty
+- line 71, bare: : unknown feature '…'
+- line 73, expected: : feature '…' must be a numeric Series
+- line 82, expected: : axis feature must be Timeline
+- line 88, bare: : unknown time feature '…'
+- line 94, bare: : cases are undefined
+- line 102, expected: : target axis must be Timeline
+- line 113, expected: : target axis must be Timeline or Int64 nanoseconds
+- line 149, bare: : group keys are required
+- line 165, expected: : axis length must match DataFrame cases
+- line 169, expected: : group length must match DataFrame cases
+- line 173, expected: : anchor length must match DataFrame cases
+- line 232, bare: DataFrameTsAccessor::resample: unsupported ResampleOp
+- line 267, expected: : duration cannot be empty
+- line 274, bare: : duration is too large
+- line 279, expected: : duration must start with a positive integer
+- line 288, bare: : duration unit is required, e.g. \"7D\", \"12H\", \"30min\"
+- line 309, bare: : unsupported duration unit '…'
+- line 311, bare: : duration is too large
+- line 324, bare: : value feature is required unless exactly one ts feature is selected
+- line 331, bare: : unknown value feature '…'
+- line 335, expected: : value feature '…' must be a numeric Series
+- line 350, bare: : TsOptions.group is required
+- line 399, bare: DataFrameTsAccessor::binary: right frame is missing feature '…'
+- line 437, bare: DataFrameTsAccessor: unsupported binary operation
+- line 445, expected: DataFrameTsAccessor: expected at least one feature
+- line 558, bare: DataFrameTsAccessor::grouped: unknown group feature '…'
+- line 568, expected: DataFrameTsAccessor::grouped: groups length must match DataFrame cases
+- line 675, expected: DataFrameTsAccessor::timed: axis length must match DataFrame cases
+- line 732, expected: DataFrameTsAccessor::window: duration cannot be empty
+- line 734, bare: DataFrameTsAccessor::window: TsOptions.group is required
+- line 829, expected: DataFrameTsAccessor::resample: expected at least one feature
+- line 857, expected: DataFrameTsAccessor::resample: expected at least one feature
+- line 984, expected: DataFrameTsResampler: expected at least one feature
+- line 985, expected: DataFrameTsResampler: freq cannot be empty
+- line 986, expected: DataFrameTsResampler: step must be positive
+- line 1117, expected: DataFrameTsAccessor::align_to: constant fill requires a value
+- line 1150, expected: DataFrameTsAccessor::align_to: constant fill requires a value
+- line 1203, bare: DataFrameTsAccessor::calendar: unknown time feature
+- line 1205, expected: DataFrameTsAccessor::calendar: time feature must be Timeline
+- line 1207, expected: DataFrameTsAccessor::calendar: expected at least one bound feature
+- line 1221, expected: DataFrameTsAccessor::calendar: expected at least one bound feature
+- line 1226, expected: DataFrameTsAccessor::lag_block: expected at least one lag
+- line 1240, expected: DataFrameTsAccessor::rolling_block: expected at least one window
+
+### `PlussMic/src/table/ops/dataframe/DataFrameStatisticsAndWindows.inc` (DataFrame / Shelf, 32)
+
+- line 23, expected: frame_from_matrix: expected a two-dimensional value matrix
+- line 24, bare: frame_from_matrix: feature count mismatch
+- line 40, expected: statistics: min_count must be >= 0
+- line 85, expected: : Shelf reduction must return one numeric value
+- line 92, bare: : no numeric features
+- line 102, bare: pad_modes: invalid output size
+- line 190, bare: : no features
+- line 205, bare: : unsupported scan statistic
+- line 265, expected: : expected a Series feature
+- line 267, expected: : expected a numeric feature
+- line 269, expected: : window must be > 0
+- line 270, expected: : min_count must be in [1, window]
+- line 272, expected: : ddof must be >= 0
+- line 373, expected: : expected a numeric Series feature
+- line 376, expected: : window must be > 0
+- line 377, expected: : ddof must be >= 0
+- line 385, bare: : window is smaller than the required observations
+- line 499, expected: DataFrame::covar: ddof must be >= 0
+- line 500, expected: DataFrame::covar: min_count must be >= 0
+- line 536, expected: DataFrame::percentiles: expected at least one point
+- line 537, expected: DataFrame::percentiles: min_count must be >= 0
+- line 541, expected: DataFrame::percentiles: points must be in [0, 1]
+- line 557, bare: DataFrame::percentiles: no numeric features
+- line 577, bare: DataFrame::mode: no supported features
+- line 665, expected: DataFrame::var: ddof and min_count must be >= 0
+- line 708, expected: DataFrame::se: only ErrorTarget::Mean is currently supported
+- line 711, expected: DataFrame::se: ddof must be >= 0
+- line 786, expected: DataFrame::corr_with: min_count must be >= 1
+- line 816, bare: DataFrame::corr_with: no common numeric features
+- line 827, expected: DataFrame::corr_with: expected at least one comparison frame
+- line 841, expected: DataFrame::matmul: left feature count must equal right case count
+- line 843, bare: DataFrame::matmul: null values are not supported
+
+### `PlussMic/src/table/ops/shelf/ShelfOperatorsAndValue.inc` (DataFrame / Shelf, 31)
+
+- line 19, expected: : operation requires a Series-backed Shelf
+- line 21, expected: : operation requires a numeric Series payload
+- line 31, expected: : operation requires a Series-backed Shelf
+- line 33, expected: : operation requires a Bool Series payload
+- line 117, bare: : underlying … operation failed:
+- line 119, bare: : underlying … operation failed
+- line 138, expected: : Note repetition requires a non-negative integral scalar
+- line 146, bare: : unsupported payload for operator '…' (… with scalar)
+- line 196, bare: : unsupported payload combination for operator '…' (… vs …)
+- line 238, bare: : unsupported payload combination for operator '…' (… vs …)
+- line 658, bare: Shelf: payload is not Series
+- line 663, bare: Shelf: payload is not Note
+- line 668, bare: Shelf: payload is not Timeline
+- line 673, bare: Shelf: payload is not Duration
+- line 684, expected: ShelfValue::host: Series payload must contain exactly one value
+- line 699, bare: ShelfValue::host: unsupported Series scalar storage
+- line 707, expected: : Timeline payload must contain exactly one value
+- line 710, bare: : Timeline payload host export returned unexpected size
+- line 718, expected: : Duration payload must contain exactly one value
+- line 797, bare: ShelfValue::host().to_dbl: Note values are not numeric
+- line 803, bare: ShelfValue::host().to_dbl: unsupported scalar kind
+- line 815, bare: ShelfValue::host().to_int: unsigned value exceeds int64 range
+- line 821, bare: ShelfValue::host().to_int: floating value is not finite
+- line 822, bare: ShelfValue::host().to_int: floating value exceeds int64 range
+- line 832, bare: ShelfValue::host().to_int: Note values are not integral
+- line 834, bare: ShelfValue::host().to_int: unsupported scalar kind
+- line 858, bare: ShelfValue::host().to_str: unsupported scalar kind
+- line 878, bare: ShelfValue::payload: unsupported ShelfKind
+- line 889, expected: ShelfValue::host: Shelf payload must contain exactly one value
+- line 896, expected: ShelfValue::host: Note payload must contain exactly one value
+- line 910, bare: ShelfValue::host: unsupported ShelfKind
+
+### `PlussQit/include/pluss/codem/series_factory.h` (Series, 30)
+
+- line 329, expected: rand_btw: expected hi >= lo
+- line 343, expected: rand_btw: expected hi >= lo
+- line 344, bare: rand_btw: CUDA native route supports float32/float64 outputs
+- line 444, expected: logspace: expected steps > 0
+- line 445, expected: logspace: expected base > 0 and base != 1
+- line 455, expected: logspace: expected steps > 0
+- line 456, expected: logspace: expected base > 0 and base != 1
+- line 457, bare: logspace: CUDA native route supports float32/float64 outputs
+- line 472, expected: randperm: expected n >= 0
+- line 510, expected: normal: expected std >= 0
+- line 518, expected: normal: expected std >= 0
+- line 559, expected: bernoulli: expected 0 <= p <= 1
+- line 562, expected: bernoulli: sizes must be >= 0
+- line 582, expected: bernoulli: expected 0 <= p <= 1
+- line 621, expected: poisson: expected finite lambda >= 0
+- line 624, expected: poisson: sizes must be >= 0
+- line 667, expected: multinomial: probs cannot be empty
+- line 668, expected: multinomial: expected num_samples >= 0
+- line 671, expected: multinomial: probs must be non-negative
+- line 691, bare: multinomial: not enough non-zero probability mass for sampling without replacement
+- line 840, expected: eye_like: expected input with rank >= 2
+- line 846, expected: eye_like: expected input with rank >= 2
+- line 859, expected: complex: dtype must be Complex64 or Complex128
+- line 861, expected: complex: real and imag must have the same shape
+- line 863, expected: complex: real and imag must be on the same platform
+- line 913, expected: polar: abs and angle must have the same shape
+- line 915, expected: polar: dtype must be Complex64 or Complex128
+- line 917, expected: polar: abs and angle must be on the same platform
+- line 1082, expected: pluss::series::branch: at least one choice is required
+- line 1092, expected: pluss::series::branch: at least one choice is required
+
+### `PlussMic/src/table/plot/DataFramePlot.cpp` (DataFrame / Shelf, 29)
+
+- line 190, bare: DataFrame::plot: unsupported Shelf kind for numeric plotting
+- line 284, bare: DataFrame::plot: feature '…' length mismatch with cases
+- line 289, bare: DataFrame::plot: feature '…' length mismatch with cases
+- line 297, bare: : feature '…' length mismatch with cases
+- line 465, bare: : unknown feature '…'.… Available features = ….
+- line 494, bare: : feature '…' is not a numeric Series
+- line 517, bare: : feature '…' is not a numeric Series
+- line 530, bare: : no numeric columns available
+- line 536, expected: : feature '…' cannot be converted to Note
+- line 559, expected: DataFrame::plot: expected at least one column
+- line 612, bare: DataFrame::plot().corr_heatmap: missing correlation feature '…'
+- line 653, expected: DataFrame::plot().scatter_matrix: need at least two numeric features
+- line 802, expected: DataFrame::plot().box: at least one numeric feature is required
+- line 839, expected: DataFrame::plot().violin: at least one numeric feature is required
+- line 884, expected: : at least one y feature is required
+- line 998, bare: DataFrame::plot().scatter: hue/x/y length mismatch
+- line 1021, bare: DataFrame::plot().bar(ci): x/y length mismatch
+- line 1312, expected: DataFrame::plot().area_stacked: at least one y feature is required
+- line 1375, expected: DataFrame::plot().scatter: hue feature '…' must be note-like or time-like
+- line 1440, expected: DataFrame::plot().bar: at least one y feature is required
+- line 1526, expected: DataFrame::plot().bar_stacked: at least one y feature is required
+- line 1810, bare: DataFrame::plot().pie: feature '…' has no positive finite values
+- line 1861, bare: DataFrame::plot().pie: internal trace construction failed
+- line 1890, bare: DataFrame::plot().heatmap: feature '…' length mismatch with cases
+- line 1947, bare: DataFrame::plot().heatmap: pivot produced no columns for feature '…'
+- line 1958, bare: DataFrame::plot().heatmap: feature '…' length mismatch with cases
+- line 1998, bare: : pivot produced zero rows
+- line 1999, bare: : pivot produced zero columns
+- line 2034, bare: : feature '…' length mismatch with cases
+
+### `PlussMic/src/table/plot/atlas/AtlasPlotAccessor.cpp` (DataFrame / Shelf, 29)
+
+- line 71, bare: .frames: … has no
+- line 83, expected: .frames: at least one … index is required
+- line 95, bare: .frames: no valid … indices selected
+- line 102, bare: : … has no
+- line 122, expected: Atlas::plot: axis length must be non-negative
+- line 166, bare: : feature '…' is not numeric
+- line 187, expected: : … length mismatch (expected …, got …)
+- line 194, bare: : … length mismatch (minimum …, got …)
+- line 205, bare: : empty depth selection
+- line 258, bare: Atlas::plot: quantile on empty data
+- line 304, bare: Atlas::plot().depth: unsupported reduction statistic
+- line 311, bare: : empty depth selection
+- line 348, bare: Atlas::plot().triplot: atlas has no frames
+- line 351, expected: Atlas::plot().triplot: requires at least three numeric series features
+- line 381, bare: : … has no
+- line 440, expected: : requires at least one numeric
+- line 453, bare: : empty depth selection
+- line 459, bare: : … has zero
+- line 460, bare: : missing … '…'
+- line 476, bare: : … has zero
+- line 488, bare: : missing … '…'
+- line 511, bare: : empty depth selection
+- line 518, bare: : … has zero
+- line 519, bare: : missing … '…' in one or more
+- line 677, bare: .frames: missing y … '…' in one or more
+- line 814, bare: .cloud3: … has zero
+- line 815, bare: .cloud3: one or more requested … are missing in one or more
+- line 868, bare: .depth: … has zero
+- line 869, bare: .depth: missing … '…'
+
+### `PlussMic/src/table/ops/DataFrameReshape.cpp` (DataFrame / Shelf, 26)
+
+- line 62, bare: DataFrame::lengthen: unsupported Shelf kind
+- line 87, bare: DataFrame::lengthen: no value features selected
+- line 204, bare: DataFrame::lengthen: unsupported case-label kind
+- line 208, expected: DataFrame::unstack: cannot infer null payload from an empty feature
+- line 284, expected: DataFrame::lengthen: feature_name cannot be empty
+- line 285, expected: DataFrame::lengthen: value_name cannot be empty
+- line 286, expected: DataFrame::lengthen: feature_name and value_name must differ
+- line 296, bare: DataFrame::lengthen: unknown id feature '…'
+- line 297, bare: DataFrame::lengthen: duplicate id feature '…'
+- line 313, bare: DataFrame::lengthen: unknown value feature '…'
+- line 314, expected: DataFrame::lengthen: a feature cannot be both id and value: '…'
+- line 316, bare: DataFrame::lengthen: duplicate value feature '…'
+- line 322, bare: DataFrame::lengthen: no value features selected
+- line 323, bare: DataFrame::lengthen: output names collide with id features
+- line 373, expected: DataFrame::stack: feature_name cannot be empty
+- line 374, expected: DataFrame::stack: value_name cannot be empty
+- line 375, expected: DataFrame::stack: feature_name and value_name must differ
+- line 377, expected: DataFrame::stack: expected at least one feature
+- line 395, bare: DataFrame::stack: duplicate case level name '…'
+- line 398, bare: DataFrame::stack: feature_name collides with a case level
+- line 400, bare: DataFrame::stack: value_name collides with a case level or feature-name output
+- line 449, bare: DataFrame::unstack: current DataFrame has no case labels
+- line 450, expected: DataFrame::unstack: label cannot be empty
+- line 451, expected: DataFrame::unstack: cannot unstack an empty frame
+- line 454, bare: DataFrame::unstack: unknown case label '…'
+- line 505, bare: DataFrame::unstack: duplicate cells found; aggregate before unstacking
+
+### `PlussMic/src/table/ops/shelf/ShelfInternals.inc` (DataFrame / Shelf, 26)
+
+- line 50, expected: Shelf: bool mask length must be non-negative
+- line 79, expected: Shelf: default cases size must be non-negative
+- line 87, expected: : bool mask must be 1D
+- line 88, bare: : bool mask length mismatch
+- line 89, expected: : bool mask dtype must be Bool
+- line 99, expected: Shelf: validity mask must be 1D
+- line 101, bare: Shelf: validity mask length mismatch
+- line 109, bare: Shelf: display labels are undefined
+- line 110, bare: Shelf: display labels length mismatch
+- line 115, expected: Shelf: Series payload must be strictly 1D
+- line 121, expected: Shelf: Note payload must be strictly 1D
+- line 127, expected: Shelf: Timeline payload must be strictly 1D
+- line 133, expected: Shelf: Duration payload must be strictly 1D
+- line 497, bare: Shelf::pow: operand length mismatch
+- line 526, bare: Shelf: unsupported numeric binary op
+- line 560, bare: Shelf: unsupported numeric binary op
+- line 589, bare: Shelf: unsupported compare op
+- line 611, bare: Shelf: unsupported temporal compare op
+- line 633, bare: Shelf: unsupported compare op
+- line 658, expected: : validity mask must be 1D
+- line 666, expected: : validity mask must match output size or be scalar-like
+- line 814, bare: Shelf: unsupported payload kind in scalar formatting
+- line 854, bare: Shelf: dtype mismatch in copy_series_value
+- line 917, bare: Shelf: unsupported Series dtype in copy_series_value
+- line 982, expected: Shelf::ffill: limit must be -1 or >= 0
+- line 1068, expected: Shelf::bfill: limit must be -1 or >= 0
+
+### `PlussQit/src/CodeM/core/SeriesFactories.cpp` (Series, 24)
+
+- line 114, bare: pluss::codem::factory::empty(..., CUDA): CUDA runtime unavailable:
+- line 121, bare: pluss::codem::factory::empty(..., MPS): MPS runtime unavailable:
+- line 158, bare: pluss::codem::factory::zeros(..., CUDA): cudaMemset failed
+- line 176, bare: pluss::codem::factory::ones(..., CUDA): native CUDA fill kernel is unsupported for dtype
+- line 247, bare: ones: dtype not implemented
+- line 262, bare: pluss::codem::factory::full(..., CUDA, 0): cudaMemset failed
+- line 267, bare: pluss::codem::factory::full(..., CUDA): native CUDA fill kernel is unsupported for dtype
+- line 371, bare: full: dtype not implemented
+- line 380, expected: arange: step cannot be 0
+- line 388, bare: pluss::codem::factory::arange(..., CUDA): native CUDA arange kernel is unsupported for dtype
+- line 410, bare: arange: dtype not implemented
+- line 422, expected: linspace: steps must be >= 0
+- line 431, bare: pluss::codem::factory::linspace(..., CUDA): native CUDA linspace kernel is unsupported for dtype
+- line 444, expected: linspace: dtype not implemented (float types only for now)
+- line 459, expected: eye: sizes must be >= 0
+- line 464, bare: pluss::codem::factory::eye(..., CUDA): native CUDA eye kernel is unsupported for dtype
+- line 485, bare: eye: dtype not implemented
+- line 498, expected: rand: dtype must be float
+- line 514, expected: randn: dtype must be float
+- line 542, bare: rand(..., CUDA): native CUDA rand supports float32/float64 in this tranche
+- line 546, bare: pluss::codem::factory::rand(..., CUDA): native CUDA uniform kernel failed
+- line 556, bare: randn(..., CUDA): native CUDA randn supports float32/float64 in this tranche
+- line 560, bare: pluss::codem::factory::randn(..., CUDA): native CUDA normal kernel failed
+- line 570, bare: from_storage: undefined storage
+
+### `PlussQit/src/CodeM/compat/MatrixEquations.cpp` (Series, 23)
+
+- line 46, bare: subsp::linearalg::…: matrix batch dimensions are not broadcastable
+- line 58, expected: must be defined
+- line 59, expected: must have matrix axes
+- line 61, expected: must be non-empty
+- line 63, expected: must have a floating or complex dtype
+- line 71, expected: subsp::linearalg::…: … must be square
+- line 80, expected: max_iterations must be positive
+- line 82, expected: check_interval must be positive
+- line 84, expected: tolerance must be finite and positive
+- line 153, expected: subsp::linearalg::…: … must be Hermitian
+- line 164, expected: subsp::linearalg::…: A, G, and Q must have the same matrix size
+- line 167, expected: subsp::linearalg::…: A, G, and Q must share one platform
+- line 184, expected: subsp::linearalg::sylv: C must have shape [..., A.rows, B.rows]
+- line 187, expected: subsp::linearalg::sylv: A, B, and C must share one platform
+- line 240, bare: subsp::linearalg::dlyap: iteration produced non-finite values
+- line 248, bare: subsp::linearalg::dlyap: doubling iteration did not converge; …A may not be Schur stable
+- line 272, bare: subsp::linearalg::lyap: continuous residual exceeds tolerance; …A may not be Hurwitz stable
+- line 303, bare: subsp::linearalg::care: matrix-sign iteration became singular
+- line 313, bare: subsp::linearalg::care: matrix-sign iteration produced …non-finite values
+- line 321, bare: subsp::linearalg::care: matrix-sign iteration did not …converge; the Hamiltonian may have imaginary-axis spectrum
+- line 337, bare: subsp::linearalg::care: stabilizing solution residual exceeds …tolerance
+- line 380, bare: subsp::linearalg::dare: doubling iteration produced …non-finite values
+- line 388, bare: subsp::linearalg::dare: doubling iteration did not converge; …the stabilizing solution may not exist
+
+### `PlussQit/src/CodeM/native/cpu/AdvancedIndexing.cpp` (Series, 22)
+
+- line 49, bare: copy_into: dtype mismatch
+- line 50, bare: copy_into: numel mismatch
+- line 59, bare: copy_into: dim mismatch
+- line 61, bare: copy_into: shape mismatch
+- line 106, expected: bool_1d_to_positions: expects 1D mask
+- line 146, bare: index: advanced index tensors are not broadcastable
+- line 154, expected: expand_int64_to_shape_contig: expects int64
+- line 202, expected: expand_bool_to_shape_contig: expects bool
+- line 279, bare: index: bool mask dims exceed input dims
+- line 281, expected: index: multi-d bool mask must match input sizes for the masked block
+- line 287, bare: index: multi-d bool mask overlaps with other indices
+- line 292, bare: index: internal mask conversion error
+- line 303, expected: index: bool index must be 1D or ND mask handled earlier
+- line 304, bare: index: bool mask length mismatch
+- line 307, expected: index: indices must be int64 or bool
+- line 566, expected: index_put: values must match tensor size when no indices
+- line 675, bare: index: internal broadcast index dtype mismatch
+- line 881, bare: index_put: bool index size mismatch for dimension
+- line 919, bare: index_put: multi-dim bool mask exceeds tensor rank
+- line 921, bare: index_put: multi-dim bool mask shape mismatch
+- line 934, expected: index_put: indices must be Int64, Bool, or undefined(slice)
+- line 947, bare: index_put: internal broadcast index dtype mismatch
+
+### `PlussQit/src/CodeM/core/SeriesContraction.cpp` (Series, 21)
+
+- line 43, expected: tensordot: both dimension lists should have same length
+- line 51, expected: tensordot: dims_self out of range
+- line 52, expected: tensordot: dims_other out of range
+- line 65, expected: tensordot: contracted dimension sizes must match (or be 1)
+- line 100, expected: einsum: invalid subscript '…' (only letters and '...' are allowed)
+- line 117, expected: einsum: '.' must be part of an ellipsis '...'
+- line 119, expected: einsum: a term may contain only one ellipsis
+- line 145, expected: einsum: repeated subscript must index axes of equal size
+- line 211, bare: einsum: operands do not broadcast for a shared subscript
+- line 218, bare: einsum: operands do not broadcast for a shared subscript
+- line 256, expected: tensordot: dims must be non-negative
+- line 258, bare: tensordot: dims exceeds the rank of an operand
+- line 276, expected: einsum: expected at least one operand
+- line 285, bare: einsum: malformed output specification
+- line 295, bare: einsum: number of operands does not match the equation
+- line 302, expected: einsum: expected defined operands
+- line 306, bare: einsum: operand has fewer axes than its subscripts
+- line 309, bare: einsum: operand rank does not match its subscripts
+- line 332, bare: einsum: output subscript repeated
+- line 339, bare: einsum: output subscript does not appear in any input
+- line 368, bare: einsum: internal error: missing output label
+
+### `PlussMic/src/table/ops/dataframe/DataFrameGroupAccessor.inc` (DataFrame / Shelf, 18)
+
+- line 112, bare: DataFrameGrouped(LabelGroup): current DataFrame has no case labels
+- line 121, expected: DataFrameGrouped(LabelGroup): expected at least one case label
+- line 128, expected: DataFrameGrouped(LabelGroup): case-label name cannot be empty
+- line 149, expected: DataFrameGrouped::agg: only Flat layout is currently supported
+- line 151, expected: DataFrameGrouped::agg: at least one GroupSpec is required
+- line 162, bare: DataFrameGrouped::agg: feature is required for non-count aggregations
+- line 210, expected: DataFrameGrouped::transform: only Flat layout is currently supported
+- line 212, expected: DataFrameGrouped::transform: at least one GroupSpec is required
+- line 224, bare: DataFrameGrouped::transform: feature is required for non-count aggregations
+- line 269, expected: DataFrameGrouped::filter: only Flat layout is currently supported
+- line 299, bare: DataFrameGrouped: no value features remain after excluding grouping keys
+- line 317, expected: : feature name cannot be empty
+- line 318, bare: : unknown feature '…'
+- line 319, bare: : feature '…' is a grouping key
+- line 330, expected: : at least one value feature is required
+- line 458, expected: DataFrameGrouped::yield: only Flat layout is currently supported
+- line 467, expected: DataFrameGrouped::mode_ties: only Flat layout is currently supported
+- line 469, bare: DataFrameGrouped::mode_ties: feature is required
+
+### `PlussMic/src/table/ops/shared/GroupInternals.inc` (DataFrame / Shelf, 18)
+
+- line 464, bare: group ndistinct: unsupported Series scalar type
+- line 506, expected: : expected at least one key
+- line 514, bare: : key length mismatch
+- line 626, bare: : key/name size mismatch
+- line 698, bare: group: unsupported transform op
+- line 702, bare: group: grouped transform result length mismatch
+- line 724, bare: group: broadcast validity size mismatch (mask={}, out={})
+- line 739, expected: : keep mask must be a Bool Series shelf
+- line 740, expected: : keep mask must be Bool
+- line 742, expected: : keep mask length must equal number of groups
+- line 776, bare: : feature is required for non-count aggregations
+- line 804, bare: : unsupported group aggregation op
+- line 866, bare: group ndistinct: unsupported Shelf kind
+- line 971, expected: DataFrameGrouped::mode_ties: value feature must be Note or a numeric Series
+- line 1033, expected: group: numeric aggregation requires a numeric Series shelf
+- line 1117, bare: group: invalid numeric aggregation dispatch
+- line 1120, bare: group: numeric validity size mismatch (op={}, validity={}, out={})
+- line 1134, expected: group: temporal aggregation only supports min/max
+
+### `PlussMic/src/table/ops/atlas/AtlasCoreOps.inc` (DataFrame / Shelf, 15)
+
+- line 57, expected: Atlas::features: expected at least one feature
+- line 146, expected: Atlas::squeeze requires depth == 1
+- line 179, expected: Atlas::ts().resample: freq cannot be empty
+- line 180, expected: Atlas::ts().resample: step must be positive
+- line 468, bare: Atlas::loc(string): label not found
+- line 476, bare: Atlas::loc(int64): label not found
+- line 484, bare: Atlas::loc(Timeline): label not found
+- line 549, bare: Atlas::align_depth: current atlas has no depth labels
+- line 551, bare: Atlas::align_depth: new labels are undefined
+- line 721, bare: Atlas::flow: callback returned an undefined Atlas
+- line 735, expected: Atlas depth reduction requires at least one frame
+- line 783, expected: Atlas depth reduction requires numeric Series columns
+- line 787, expected: Atlas depth reduction requires real numeric columns
+- line 845, expected: Atlas::kindelize requires a defined Atlas
+- line 864, expected: Atlas::scribbelize requires a defined Atlas
+
+### `PlussQit/src/CodeM/Traverse/TraverseTypes.cpp` (Series, 15)
+
+- line 21, expected: TraverseMatch: indexed_rank must be non-negative
+- line 22, expected: TraverseMatch: coords must be defined
+- line 23, expected: TraverseMatch: coords must be rank-2 [K, R]
+- line 27, expected: TraverseMatch: coords second dimension must match indexed_rank
+- line 28, expected: TraverseMatch: source_shape rank must match indexed_rank
+- line 44, expected: TraverseMatch::count: coords must be rank-2 [K, R]
+- line 73, bare: TraverseMatch::split_indices: undefined match
+- line 74, expected: TraverseMatch::split_indices: coords must be rank-2 [K, R]
+- line 92, bare: TraverseMatch::linear_indices: undefined match
+- line 93, expected: TraverseMatch::linear_indices: coords must be rank-2 [K, R]
+- line 94, expected: TraverseMatch::linear_indices: source_shape rank must match indexed_rank
+- line 123, bare: TraverseMatch::select_from: undefined match
+- line 124, bare: TraverseMatch::select_from: indexed rank exceeds target rank
+- line 128, bare: TraverseMatch::select_from: selector/source shape mismatch at indexed dimension
+- line 143, expected: TraverseMatch::select_from: scalar selector must have count 0 or 1
+
+### `PlussQit/src/CodeM/native/cpu/ScatterKernels.cpp` (Series, 15)
+
+- line 28, bare: : bad dim
+- line 29, expected: : index must have same dim as input
+- line 36, expected: : index size mismatch (non-scatter dims must match input)
+- line 49, bare: : undefined input
+- line 50, expected: : index must be int64
+- line 54, expected: : src must have same dim as index
+- line 59, expected: : src must be broadcastable to index shape
+- line 70, bare: broadcast_src_contig: internal
+- line 71, expected: broadcast_src_contig: expects contiguous index
+- line 129, expected: scatter_reduce: requires contiguous
+- line 209, expected: scatter_reduce: requires contiguous
+- line 284, expected: scatter_reduce: requires contiguous
+- line 285, expected: scatter_reduce_: complex dtype supports sum only
+- line 375, bare: scatter_reduce_: dtype mismatch
+- line 380, expected: scatter_reduce_: requires contiguous
+
+### `PlussMic/src/table/ops/atlas/AtlasInternals.inc` (DataFrame / Shelf, 14)
+
+- line 44, expected: Atlas: default depth labels size must be non-negative
+- line 54, bare: Atlas: axis0 labels are undefined
+- line 55, expected: Atlas: axis0 labels length must equal depth
+- line 66, expected: Atlas: all frames must have identical row count (strict cube)
+- line 67, expected: Atlas: all frames must have identical feature count
+- line 69, expected: Atlas: all frames must have identical column names/order
+- line 72, expected: Atlas: case label kinds must match across frames
+- line 75, expected: Atlas: case labels must identify the same observations in the same order
+- line 81, bare: Atlas: column kind mismatch across frames
+- line 82, bare: Atlas: column dtype mismatch across frames
+- line 87, expected: Atlas::loc(string): axis0 labels must be Note
+- line 98, expected: Atlas::loc(int64): axis0 labels must be numeric Series
+- line 113, expected: Atlas::loc(Timeline): axis0 labels must be Timeline
+- line 118, expected: Atlas::loc(Timeline): key must be scalar Timeline
+
+### `PlussMic/src/table/ops/shelf/ShelfAlignment.inc` (DataFrame / Shelf, 14)
+
+- line 28, bare: : target labels are undefined
+- line 84, bare: Shelf alignment: unsupported Shelf kind
+- line 151, expected: Shelf alignment: numeric fill requires a real numeric Series dtype
+- line 161, expected: : numeric fill requires a numeric Series-backed Shelf
+- line 191, expected: : aligned size must be non-negative
+- line 225, bare: : internal alignment plan size mismatch
+- line 351, expected: : alignment source/target must be defined
+- line 410, bare: Shelf alignment: unsupported AlignBy value
+- line 419, bare: : target labels are undefined
+- line 505, expected: : broadcast source/target must be defined
+- line 507, expected: : broadcast source must have one value
+- line 530, expected: : both operands must be Series-backed Shelves
+- line 532, expected: : both operands must be numeric Series payloads
+- line 609, bare: : unsupported payload combination for aligned compare
+
+### `PlussQit/include/pluss/codem/losses.h` (Series, 12)
+
+- line 25, expected: pluss::…: prediction must be defined
+- line 26, expected: pluss::…: target must be defined
+- line 27, bare: pluss::…: platform mismatch
+- line 57, expected: pluss::quantile_loss: quantiles must be defined
+- line 58, bare: pluss::quantile_loss: quantiles platform mismatch
+- line 71, expected: pluss::quantile_loss: quantiles must be scalar or 1D
+- line 72, expected: pluss::quantile_loss: quantiles must be finite
+- line 73, expected: pluss::quantile_loss: quantiles must be in [0, 1]
+- line 99, expected: pluss::huber_loss: delta must be finite and > 0
+- line 115, expected: pluss::rel_mse: divisor must be defined
+- line 116, bare: pluss::rel_mse: divisor platform mismatch
+- line 117, expected: pluss::rel_mse: epsilon must be finite and > 0
+
+### `PlussQit/src/CodeM/native/cpu/ReduceKernels.cpp` (Series, 11)
+
+- line 175, expected: sum_dim: requires contiguous
+- line 178, expected: sum_dim: bool input expects Int64 output
+- line 251, expected: prod_dim: requires contiguous
+- line 293, expected: amax_dim: requires contiguous
+- line 355, expected: amin_dim: requires contiguous
+- line 417, expected: all_dim: requires contiguous
+- line 418, expected: all_dim: out must be Bool
+- line 437, expected: any_dim: requires contiguous
+- line 438, expected: any_dim: out must be Bool
+- line 457, expected: sum_all: requires contiguous
+- line 458, expected: sum_all: out must be scalar
+
+### `PlussMic/src/table/ops/DataFrameAxisMatch.cpp` (DataFrame / Shelf, 9)
+
+- line 57, bare: DataFrame::match: unsupported Shelf kind
+- line 165, bare: DataFrame::match: unsupported numeric case dtype
+- line 218, bare: DataFrame::match: structured case axis has no levels
+- line 255, bare: DataFrame::match: case payload kinds differ; cast the case axes …to a common kind first
+- line 260, bare: DataFrame::match: numeric case dtypes differ; cast the case …axes to a common dtype first
+- line 284, expected: DataFrame::match: repeated cases on the … frame require RepeatedCaseRule::PairInOrder
+- line 365, bare: DataFrame::match: unsupported case payload kind
+- line 529, bare: DataFrame::match: invalid null feature size
+- line 632, bare: DataFrame::match: internal feature mapping failure
+
+### `PlussQit/src/CodeM/compat/Fourier.cpp` (Series, 9)
+
+- line 56, expected: : n must be greater than zero
+- line 117, expected: : input must be defined
+- line 120, expected: : input must have at least one dimension
+- line 124, expected: : transform length must be greater than zero
+- line 155, expected: rfft: input must be real-valued
+- line 157, expected: rfft: input must have at least one dimension
+- line 164, expected: irfft: input must be defined
+- line 165, expected: irfft: input must have at least one dimension
+- line 169, expected: irfft: transform length must be greater than zero
+
+### `PlussQit/src/CodeM/core/SeriesTape.cpp` (Series, 9)
+
+- line 353, expected: series_tape::backpropagate: expected defined loss
+- line 408, expected: series_tape::backpropagate: seed must be defined
+- line 409, bare: series_tape::backpropagate: seed/platform mismatch with loss
+- line 412, expected: series_tape::backpropagate: seed shape must match loss shape (or both scalar-numel)
+- line 417, expected: series_tape::backpropagate: non-scalar output requires explicit seed
+- line 448, bare: series_tape::backpropagate: internal sensitivity shape mismatch for node
+- line 459, bare: series_tape::backpropagate: captured output Series was modified after graph capture [op=…, captured_at=…]
+- line 464, bare: series_tape::backpropagate: saved parent version metadata mismatch
+- line 472, bare: series_tape::backpropagate: saved Series was modified after graph capture [op=…, captured_at=…]
+
+### `PlussQit/src/CodeM/native/cpu/GroupedReductions.cpp` (Series, 9)
+
+- line 26, expected: : values must be on CPU
+- line 28, expected: : group_ids must be on CPU
+- line 30, expected: : values must be 1D
+- line 31, expected: : group_ids must be 1D
+- line 32, expected: : group_ids must be int64
+- line 34, expected: : group_ids length must match values length
+- line 36, expected: : group_count must be non-negative
+- line 80, expected: : group id out of range
+- line 365, bare: : dtype not implemented
+
+### `PlussMic/src/table/io/CsvSchemaConvert.cpp` (DataFrame / Shelf, 8)
+
+- line 687, bare: load_csv: failed to parse datetime column '…'
+- line 712, bare: load_csv: failed to parse bool column '…'
+- line 735, bare: load_csv: failed to parse int64 column '…'
+- line 766, bare: load_csv: failed to parse float64 column '…'
+- line 808, bare: load_csv: failed to parse datetime column '…'
+- line 833, bare: load_csv: failed to parse bool column '…'
+- line 856, bare: load_csv: failed to parse int64 column '…'
+- line 887, bare: load_csv: failed to parse float64 column '…'
+
+### `PlussMic/src/table/ops/shelf/ShelfGroup.inc` (DataFrame / Shelf, 8)
+
+- line 57, bare: ShelfGrouped::agg: no grouping keys supplied
+- line 58, expected: ShelfGrouped::agg: at least one aggregation is required
+- line 74, bare: ShelfGrouped::agg: duplicate output '…'
+- line 90, bare: ShelfGrouped::transform: no grouping keys supplied
+- line 104, bare: ShelfGrouped::transform: no grouping keys supplied
+- line 105, expected: ShelfGrouped::transform: at least one aggregation is required
+- line 119, bare: ShelfGrouped::transform: duplicate output '…'
+- line 147, bare: ShelfGrouped::filter: no grouping keys supplied
+
+### `PlussMic/src/table/io/SnapshotCsv.cpp` (DataFrame / Shelf, 7)
+
+- line 18, bare: Nexus::load: missing snapshot feature '…'
+- line 21, bare: snapshot row out of bounds for feature '…'
+- line 84, bare: snapshot row out of bounds for feature '…'
+- line 102, bare: Nexus::load: malformed boolean value '…'
+- line 105, expected: Nexus::load: time snapshots cannot be decoded as boolean
+- line 107, expected: Nexus::load: duration snapshots cannot be decoded as boolean
+- line 109, bare: Nexus::load: unsupported boolean snapshot scalar kind
+
+### `PlussMic/src/table/ops/dataframe/DataFrameLifecycleAndIO.inc` (DataFrame / Shelf, 7)
+
+- line 13, expected: DataFrame::LetSlot: owner must be defined
+- line 78, expected: DataFrame::LetSlots: owner must be defined
+- line 200, bare: DataFrame::load: unsupported source type '…'
+- line 243, bare: DataFrame::load: unsupported source type '…'
+- line 529, expected: DataFrame::kindelize requires a defined DataFrame
+- line 542, bare: DataFrame::kindelize: label key collides with existing feature '…'
+- line 555, expected: DataFrame::scribbelize requires a defined DataFrame
+
+### `PlussQit/src/CodeM/native/cpu/FourierKernels.cpp` (Series, 7)
+
+- line 190, expected: fft: input must be defined
+- line 191, expected: fft: native CPU kernel requires CPU input
+- line 193, expected: fft: input must have at least one dimension
+- line 194, expected: fft: native CPU kernel requires contiguous input
+- line 196, expected: fft: a one-sided spectrum needs a real forward transform
+- line 199, expected: fft: transformed axis must be non-empty
+- line 205, expected: fft: native CPU kernel requires Complex64 or Complex128 input
+
+### `PlussQit/src/CodeM/native/cpu/WhereClampKernels.cpp` (Series, 6)
+
+- line 13, expected: clamp_inplace: requires contiguous
+- line 116, expected: relu_inplace: requires contiguous
+- line 145, expected: where: current kernel requires a,b,out have same dtype (promotion handled at Series level)
+- line 207, bare: clamp_min: dtype mismatch
+- line 223, bare: clamp_max: dtype mismatch
+- line 239, bare: nan_to_num: dtype mismatch
+
+### `PlussQit/src/CodeM/native/cpu/ActivationKernels.cpp` (Series, 5)
+
+- line 104, expected: sigmoid_inplace: requires contiguous
+- line 150, expected: softplus_inplace: requires contiguous
+- line 184, expected: silu_inplace: requires contiguous
+- line 240, expected: gelu_inplace: requires contiguous
+- line 274, expected: leaky_relu_inplace: requires contiguous
+
+### `PlussQit/src/CodeM/native/cpu/FourierInternal.h` (Series, 5)
+
+- line 25, expected: fft: transform length must be positive
+- line 28, bare: fft: transform length is too large
+- line 299, bare: fft: transform length is too large
+- line 347, expected: fft: transform length must be positive
+- line 420, bare: fft: internal plan length mismatch
+
+### `PlussQit/src/CodeM/native/cpu/SoftmaxKernels.cpp` (Series, 5)
+
+- line 14, bare: : complex dtype not supported
+- line 19, expected: : expects floating dtype
+- line 29, bare: softmax: bad dim
+- line 76, bare: softmax: bad dim
+- line 162, bare: logsumexp: bad dim
+
+### `PlussMic/src/table/DFDataset.h` (DataFrame / Shelf, 4)
+
+- line 47, bare: pluss::DFDataset: missing feature '…'
+- line 75, bare: pluss::DFDataset: DataFrame has no rows
+- line 78, bare: pluss::DFDataset: x_features is empty after inference
+- line 85, expected: pluss::DFDataset: each x feature must be vector-like (rank 1 or Nx1), got rank=
+
+### `PlussQit/src/CodeM/Traverse/Traverse.cpp` (Series, 4)
+
+- line 42, expected: Series::traverse: mask shape must exactly match the queried Series/view shape
+- line 147, bare: Series::traverse: unbound proxy
+- line 248, expected: Series::traverse.find_first: per_batch=true requires rank >= 1
+- line 271, bare: Series::traverse: unbound accessor
+
+### `PlussQit/src/CodeM/native/cpu/Arithmetic.cpp` (Series, 4)
+
+- line 408, expected: pow: Integers to negative integer powers are not allowed
+- line 422, expected: pow: Integers to negative integer powers are not allowed
+- line 436, expected: pow: Integers to negative integer powers are not allowed
+- line 450, expected: pow: Integers to negative integer powers are not allowed
+
+### `PlussQit/src/CodeM/native/cpu/SortingKernels.cpp` (Series, 4)
+
+- line 235, bare: argsort: complex dtype not supported
+- line 295, expected: topk: k must be >= 0
+- line 296, bare: topk: complex dtype not supported
+- line 302, expected: topk: k must be <= size(dim)
+
+### `PlussQit/src/CodeM/core/SeriesBody.h` (Series, 3)
+
+- line 184, bare: make_series: data size mismatch with sizes
+- line 203, bare: from_buffer: null data
+- line 204, bare: from_buffer: sizes/strides rank mismatch
+
+### `PlussQit/src/CodeM/native/cpu/CompareOps.cpp` (Series, 3)
+
+- line 83, expected: compare: out must be Bool
+- line 104, expected: compare: out must be Bool
+- line 106, expected: compare: expected complex dtype
+
+### `PlussQit/src/CodeM/native/cpu/CumKernels.cpp` (Series, 3)
+
+- line 26, expected: cum: requires contiguous
+- line 45, bare: cumsum: dtype mismatch
+- line 71, bare: cumprod: dtype mismatch
+
+### `PlussQit/src/CodeM/native/cuda/MatmulOps.cpp` (Series, 3)
+
+- line 502, bare: matmul: strict cuBLAS route unavailable:
+- line 511, bare: matmul: strict cuBLAS forward failed:
+- line 518, bare: matmul: strict cuBLAS route requested but cuBLAS kernels are not compiled in this build
+
+### `PlussQit/src/CodeM/core/Errors.h` (Series, 2)
+
+- line 580, bare: #msg
+- line 590, bare: #msg
+
+### `PlussQit/src/CodeM/native/cpu/Matmul.cpp` (Series, 2)
+
+- line 78, expected: matmul: internal 2D path expected 2D tensors
+- line 208, expected: matmul: internal batched path requires rank >= 2
+
+### `PlussQit/src/CodeM/native/cpu/Reductions.cpp` (Series, 2)
+
+- line 119, expected: max_pair: cannot reduce an empty dimension…min_pair: cannot reduce an empty dimension
+- line 158, bare: max_pair: dtype not implemented…min_pair: dtype not implemented
+
+### `PlussQit/src/CodeM/native/cpu/SignalDistanceKernels.cpp` (Series, 2)
+
+- line 85, expected: cdist/pdist2: expected 2D inputs
+- line 86, bare: cdist/pdist2: feature dimension mismatch
+
