@@ -96,27 +96,6 @@ Registry RegistryAccess::reshaped(const Registry& registry, const std::function<
   });
 }
 
-Registry RegistryAccess::filtered(const Registry& registry, const std::function<Slot(const Slot&)>& plain,
-                                  const std::function<Slot(const Slot&)>& dropped) {
-  return each(registry, [&](RegistryField f) -> std::optional<RegistryField> {
-    if (!f.label) {
-      f.slot = plain(f.slot);
-      return f;
-    }
-    // A labelled field: the positions to drop, so cells and labels leave together.
-    const auto mask = dropped(f.slot).tabelize().fillnull(0.0).as_series().to(ScalarType::Int64).items<std::int64_t>();
-    std::vector<std::int64_t> idx;
-    idx.reserve(mask.size());
-    for (std::size_t i = 0; i < mask.size(); ++i) {
-      if (mask[i] == 0) idx.push_back(static_cast<std::int64_t>(i));
-    }
-    if (idx.size() == mask.size()) return f;
-    f.slot = f.slot.take(idx);
-    f.label = f.label->take(idx);
-    return f;
-  });
-}
-
 Registry RegistryAccess::cells(const Registry& registry, std::string_view key, std::span<const std::int64_t> indices,
                                std::string_view where) {
   PLUSS_CHECK(registry.contains(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());

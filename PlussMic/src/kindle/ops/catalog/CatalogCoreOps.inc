@@ -295,26 +295,6 @@ Catalog Catalog::fillnull(const pluss::Duration& value) const {
   return carry_policy(Catalog(std::move(out)), *this);
 }
 
-Catalog Catalog::dropnull() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::optional<pluss::table::Shelf> keep;
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto valid = impl_ref_().streams_[i].notnull().to_shelf();
-    keep = keep.has_value() ? keep->land(valid) : valid;
-  }
-  if (!keep.has_value()) return *this;
-  const auto mask = keep->as_series();
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto& key = impl_ref_().keys_[i];
-    const auto& stream = impl_ref_().streams_[i];
-    out.emplace_back(key, stream.filter(mask));
-  }
-  return carry_policy(Catalog(std::move(out)), *this);
-}
-
 Catalog Catalog::isnan() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
 
@@ -377,96 +357,6 @@ Catalog Catalog::notinf() const {
   out.reserve(static_cast<std::size_t>(nstreams()));
   for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
     out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].notinf());
-  }
-  return carry_policy(Catalog(std::move(out)), *this);
-}
-
-Catalog Catalog::dropnan() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::optional<pluss::table::Shelf> keep;
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto kept = impl_ref_().streams_[i].notnan().to_shelf();
-    keep = keep.has_value() ? keep->land(kept) : kept;
-  }
-  if (!keep.has_value()) return *this;
-  const auto mask = keep->as_series();
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
-  }
-  return carry_policy(Catalog(std::move(out)), *this);
-}
-
-Catalog Catalog::dropinvalid() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::optional<pluss::table::Shelf> keep;
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto kept = pluss::table::Shelf(impl_ref_().streams_[i].invalid().to_shelf().as_series().logical_not());
-    keep = keep.has_value() ? keep->land(kept) : kept;
-  }
-  if (!keep.has_value()) return *this;
-  const auto mask = keep->as_series();
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
-  }
-  return carry_policy(Catalog(std::move(out)), *this);
-}
-
-Catalog Catalog::dropinf() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::optional<pluss::table::Shelf> keep;
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto kept = impl_ref_().streams_[i].notinf().to_shelf();
-    keep = keep.has_value() ? keep->land(kept) : kept;
-  }
-  if (!keep.has_value()) return *this;
-  const auto mask = keep->as_series();
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
-  }
-  return carry_policy(Catalog(std::move(out)), *this);
-}
-
-Catalog Catalog::dropposinf() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::optional<pluss::table::Shelf> keep;
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto kept = pluss::table::Shelf(impl_ref_().streams_[i].isposinf().to_shelf().as_series().logical_not());
-    keep = keep.has_value() ? keep->land(kept) : kept;
-  }
-  if (!keep.has_value()) return *this;
-  const auto mask = keep->as_series();
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
-  }
-  return carry_policy(Catalog(std::move(out)), *this);
-}
-
-Catalog Catalog::dropneginf() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::optional<pluss::table::Shelf> keep;
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    const auto kept = pluss::table::Shelf(impl_ref_().streams_[i].isneginf().to_shelf().as_series().logical_not());
-    keep = keep.has_value() ? keep->land(kept) : kept;
-  }
-  if (!keep.has_value()) return *this;
-  const auto mask = keep->as_series();
-
-  std::vector<std::pair<std::string, Stream>> out;
-  out.reserve(static_cast<std::size_t>(nstreams()));
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace_back(impl_ref_().keys_[i], impl_ref_().streams_[i].filter(mask));
   }
   return carry_policy(Catalog(std::move(out)), *this);
 }

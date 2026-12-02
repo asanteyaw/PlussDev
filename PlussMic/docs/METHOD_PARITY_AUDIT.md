@@ -135,3 +135,23 @@ Behavior a lower tier has and Registry has under no name:
 - **DR10** Remove the in-type aliases of section A (`nstreams`, `eloc`, `where`, `compare`, `sloc`, `sizes`, `view` on
   1D types ...) or keep one documented synonym per type? Recommended: one name per behavior, the DataFrame word where the
   tiers agree on one, and no aliases whose only job is a second spelling.
+
+## Applied (2026-12-02), under the rule "a Catalog or Registry method with a DataFrame name does what DataFrame's does"
+
+1. **`has`.** Field presence is `contains(key)` on Catalog and Registry (DataFrame's word; `contains_all`/`contains_any` on
+   Registry). `has(value)` on Catalog and Registry is DataFrame's: a Bool entry per cell, true where the cell is the value
+   (or one of several), an absent entry staying absent.
+2. **`set`.** `set(name)` is DataFrame's assignment proxy (`catalog.set("x") = stream`, `registry.set("x") = slot`, and
+   `set(names)` for several). The copying form is `assign` (Registry gained it; Catalog gained its brace-list forms). The
+   pure `set(key, value)` forms are gone; `set_(...)` stays as the in-place call form, like `put_` and `rename_`.
+3. **The drop family (DR7).** `dropnull dropnan dropinf dropposinf dropneginf dropinvalid` take DataFrame's
+   `(fields = {}, all = false)`, and `dropnull` also its `DropOptions` (axis, threshold). Catalog's version only worked on
+   equal-length data (it ANDed per-key flags positionally and raised on ragged ones); it now runs on the row engine, an absent
+   entry never counting as flagged. Registry drops whole states across fields, a mixed field read cell by cell. One shared
+   function (`kindle/RowDrop.h`, `detail::drop_flagged`) serves both. A field's own compaction is `map(dropnan)`.
+   A typed field that lost every state stays numeric (an empty Series Slot used to tabelize as text).
+
+Other collection types name field presence the same old way (`Archive::has(key)`, `Nexus::has(key)`, `Locus::has(key)`);
+they are outside this rule's reach (not Catalog or Registry) and are left as they are.
+
+Still open from the list: DR8 (`size()`/`width()`), DR9 (the field-local Registry methods), DR10 (in-type aliases).

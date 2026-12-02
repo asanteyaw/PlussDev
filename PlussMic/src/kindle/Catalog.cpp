@@ -1,5 +1,6 @@
 #include "kindle/catalog.h"
 #include "kindle/AlignPair.h"
+#include "kindle/RowDrop.h"
 #include "common/FanOut.h"
 #include "kindle/Archive.h"
 #include "table/sql/DataFrameSql.h"

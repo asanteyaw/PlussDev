@@ -492,11 +492,36 @@ public:
   Registry isposinf() const;
   Registry isneginf() const;
   Registry notinf() const;
-  Registry dropnan() const;
-  Registry dropinvalid() const;
-  Registry dropinf() const;
-  Registry dropposinf() const;
-  Registry dropneginf() const;
+  // The drop family is DataFrame's, by state: the states with a flagged cell (null, NaN, infinity...) in any of the
+  // fields (every field when none are named), or with `all` in every one of them, leave all fields together; a field
+  // that has no state at a row is absent there, never flagged. DropOptions adds the threshold and the field axis
+  // (Axis::Feature drops fields). A field of mixed kinds is read cell by cell, whatever the kinds policy. Each
+  // field's own compaction is a per-field map: registry.map([](const Slot& s) { return s.dropnull(); }).
+  Registry dropnan(pluss::msharp::RangeView::Of<std::string_view> fields = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Registry dropnan(const NameRange& fields, bool all = false) const {
+    return pluss::detail::with_name_span(fields, [&](auto names) { return dropnan(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Registry dropinvalid(pluss::msharp::RangeView::Of<std::string_view> fields = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Registry dropinvalid(const NameRange& fields, bool all = false) const {
+    return pluss::detail::with_name_span(fields, [&](auto names) { return dropinvalid(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Registry dropinf(pluss::msharp::RangeView::Of<std::string_view> fields = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Registry dropinf(const NameRange& fields, bool all = false) const {
+    return pluss::detail::with_name_span(fields, [&](auto names) { return dropinf(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Registry dropposinf(pluss::msharp::RangeView::Of<std::string_view> fields = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Registry dropposinf(const NameRange& fields, bool all = false) const {
+    return pluss::detail::with_name_span(fields, [&](auto names) { return dropposinf(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Registry dropneginf(pluss::msharp::RangeView::Of<std::string_view> fields = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Registry dropneginf(const NameRange& fields, bool all = false) const {
+    return pluss::detail::with_name_span(fields, [&](auto names) { return dropneginf(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
   Registry fillnan(const pluss::mic::FillValue& value) const;
   Registry fillinvalid(const pluss::mic::FillValue& value) const;
   Registry fillinf(const pluss::mic::FillValue& value) const;
@@ -514,7 +539,12 @@ public:
   }
   Registry fillnull(const pluss::Timeline& value) const;
   Registry fillnull(const pluss::Duration& value) const;
-  Registry dropnull() const;
+  Registry dropnull(pluss::msharp::RangeView::Of<std::string_view> fields = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Registry dropnull(const NameRange& fields, bool all = false) const {
+    return pluss::detail::with_name_span(fields, [&](auto names) { return dropnull(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Registry dropnull(const pluss::table::DataFrame::DropOptions& options) const;
   Registry distinct(pluss::kindle::DistinctOptions options = {}) const;
   Registry freq(pluss::kindle::FreqOptions options = {}) const;
   Registry ndistinct(pluss::kindle::DistinctOptions options = {}) const;

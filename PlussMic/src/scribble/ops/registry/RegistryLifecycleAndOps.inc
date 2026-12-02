@@ -537,11 +537,6 @@ Registry Registry::invalid() const {
   return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.invalid(); }, "Registry::invalid");
 }
 
-Registry Registry::dropnull() const {
-  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropnull(); },
-                                          [](const Slot& s) { return s.isnull(); });
-}
-
 Registry Registry::isnan() const {
   return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.isnan(); }, "Registry::isnan");
 }
@@ -564,31 +559,6 @@ Registry Registry::isneginf() const {
 
 Registry Registry::notinf() const {
   return detail::RegistryAccess::values(*this, [](const Slot& s) { return s.notinf(); }, "Registry::notinf");
-}
-
-Registry Registry::dropnan() const {
-  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropnan(); },
-                                          [](const Slot& s) { return s.isnan(); });
-}
-
-Registry Registry::dropinvalid() const {
-  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropinvalid(); },
-                                          [](const Slot& s) { return s.invalid(); });
-}
-
-Registry Registry::dropinf() const {
-  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropinf(); },
-                                          [](const Slot& s) { return s.isinf(); });
-}
-
-Registry Registry::dropposinf() const {
-  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropposinf(); },
-                                          [](const Slot& s) { return s.isposinf(); });
-}
-
-Registry Registry::dropneginf() const {
-  return detail::RegistryAccess::filtered(*this, [](const Slot& s) { return s.dropneginf(); },
-                                          [](const Slot& s) { return s.isneginf(); });
 }
 
 Registry Registry::fillnan(const pluss::mic::FillValue& fill_value) const {

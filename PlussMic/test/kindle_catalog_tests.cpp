@@ -3190,6 +3190,56 @@ void test_catalog_rows() {
        "has any of several values");
   expect(ct.contains("a") && !ct.contains("zzz"), "contains is field presence");
   {
+    // The drop family is DataFrame's: rows with a flagged cell leave (any of the targets, or all of them), a
+    // threshold keeps rows with enough unflagged targets, and the key axis drops keys.
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    pluss::table::DataFrame flawed({
+        {"a", Shelf(pluss::make_series(std::vector<double>{1, nan, 3, inf, 5, -inf}))},
+        {"b", Shelf(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50, 60}),
+                    pluss::make_series(std::vector<bool>{true, true, false, true, true, true}))},
+        {"c", Shelf(pluss::make_series(std::vector<double>{nan, nan, 7, 8, 9, 10}))},
+    });
+    const auto fc = flawed.kindelize();
+    same(fc.dropnull(), flawed.dropnull(), "dropnull");
+    same(fc.dropnull({"b"}), flawed.dropnull({"b"}), "dropnull one key");
+    same(fc.dropnull({"a", "b"}, true), flawed.dropnull({"a", "b"}, true), "dropnull, all");
+    same(fc.dropnan(), flawed.dropnan(), "dropnan");
+    same(fc.dropnan({"c"}), flawed.dropnan({"c"}), "dropnan one key");
+    same(fc.dropnan({"a", "c"}, true), flawed.dropnan({"a", "c"}, true), "dropnan, all");
+    same(fc.dropinf(), flawed.dropinf(), "dropinf");
+    same(fc.dropposinf(), flawed.dropposinf(), "dropposinf");
+    same(fc.dropneginf(), flawed.dropneginf(), "dropneginf");
+    same(fc.dropinvalid(), flawed.dropinvalid(), "dropinvalid");
+    same(fc.dropinvalid({"a", "c"}, true), flawed.dropinvalid({"a", "c"}, true), "dropinvalid, all");
+    pluss::table::DataFrame::DropOptions by_count;
+    by_count.threshold = 2;
+    same(fc.dropnull(by_count), flawed.dropnull(by_count), "dropnull with a threshold");
+    pluss::table::DataFrame::DropOptions by_feature;
+    by_feature.axis = pluss::table::Axis::Feature;
+    same(fc.dropnull(by_feature), flawed.dropnull(by_feature), "dropnull along the keys");
+    by_feature.all = true;
+    same(fc.dropnull(by_feature), flawed.dropnull(by_feature), "dropnull along the keys, all");
+  }
+  {
+    // Ragged: an entry a key does not have is absent, never flagged; only existing flagged entries drop their row.
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    const Catalog jag(std::vector<std::pair<std::string, Stream>>{
+        {"long", Stream(pluss::make_series(std::vector<double>{1, nan, 3, 4}))},
+        {"short", Stream(pluss::make_series(std::vector<double>{5, 6}))}});
+    const auto kept = jag.dropnan();
+    expect(kept.keys("long").size() == 3 && kept.keys("short").size() == 1, "dropnan on a ragged catalog drops the NaN row from every key that has it");
+    expect(jag.dropnan({"short"}).keys("long").size() == 4, "a target without a flagged entry drops nothing");
+    expect(jag.dropnan({"long", "short"}, true).keys("long").size() == 4, "all: a row goes only when every target is flagged there");
+    expect(jag.dropinf().keys("long").size() == 4, "nothing flagged, nothing dropped");
+    const Catalog holes(std::vector<std::pair<std::string, Stream>>{
+        {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3}), pluss::make_series(std::vector<bool>{true, false, true}))},
+        {"y", Stream(pluss::make_series(std::vector<double>{4}))}});
+    const auto dropped = holes.dropnull();
+    expect(dropped.keys("x").size() == 2 && dropped.keys("y").size() == 1,
+           "a null drops its row; an absent entry (y has one entry) does not");
+  }
+  {
     // set(name) is DataFrame's assignment proxy (in place); assign is the copying form.
     auto edited = ct;
     edited.set("c") = Stream(pluss::make_series(std::vector<double>{9, 8, 7}));

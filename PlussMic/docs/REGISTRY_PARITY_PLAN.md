@@ -355,8 +355,8 @@ on the router (R0) and are covered by the same tests now.
   showing `<absent>`; Registry::observe delegates.
 - **Not in this pass.** `sort` and its builder (R9; Registry has no top-level `sort` yet, only `labels().sort`),
   `loc`, `copy` and the `SplitOptions` form of `split` (R11).
-- **Open decision (DR7, proposed).** `Registry::dropnull/dropnan/dropinf...` drop each field's own bad states (R2); Catalog
-  and DataFrame drop whole rows. Left as it is; if the Registry should drop rows, it is a router call like the rest.
+- **DR7 (settled 2026-12-02).** `dropnull/dropnan/dropinf...` drop whole states like Catalog and DataFrame (with their
+  `(fields, all)` and `DropOptions` forms); see METHOD_PARITY_AUDIT.md.
 - **Tests.** `test_row_operations`: 19 operations against Catalog by fingerprint on a ragged registry (including a
   seeded shuffle and split), `put_` into one field, `query`, then a registry with a mixed field: filter, arrange, top,
   view, drop_duplicates, shuffle (same seed, same order, rows whole), split, a mixed sort key under Strict and

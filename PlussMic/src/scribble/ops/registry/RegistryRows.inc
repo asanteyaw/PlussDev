@@ -274,3 +274,49 @@ Registry Registry::shownull(Axis axis, bool all) const {
   return RegistryAccess::rows(
       *this, [&](const RowView& v) { return v.catalog.shownull(catalog_axis(axis), all); }, "Registry::shownull");
 }
+
+// ---- the drop family (DataFrame's rule by state; one flag per cell from the field's own Slot) -------------------
+
+namespace {
+
+Registry registry_drop(const Registry& self, std::string_view where, const std::function<Slot(const Slot&)>& bad,
+                       std::vector<std::string> targets, bool all, std::int64_t threshold, bool by_key) {
+  PLUSS_CHECK(self.defined(), "Registry: undefined handle");
+  if (targets.empty()) targets = self.fields();
+  const auto all_fields = RegistryAccess::fields(self);
+  std::vector<pluss::kindle::detail::DropFlags> flags;
+  flags.reserve(targets.size());
+  for (const auto& name : targets) {
+    PLUSS_CHECK(self.contains(name), std::string(where) + ": unknown field '" + name + "'", name, self.fields());
+    const auto at = std::find_if(all_fields.begin(), all_fields.end(), [&](const auto& f) { return f.name == name; });
+    auto stream = RegistryAccess::stream(bad(at->slot), Policy::Kinds{}, std::string(where) + ": field '" + name + "'");
+    if (at->label) stream = stream.with_label(*at->label);
+    flags.push_back({name, std::move(stream)});
+  }
+  return RegistryAccess::rows(
+      self,
+      [&](const RowView& v) { return pluss::kindle::detail::drop_flagged(v.catalog, flags, all, threshold, by_key); },
+      where);
+}
+
+}  // namespace
+
+#define PLUSS_REGISTRY_DROP(method, flagged)                                                                       \
+  Registry Registry::method(pluss::msharp::RangeView::Of<std::string_view> fields, bool all) const {              \
+    return registry_drop(*this, "Registry::" #method, [](const Slot& s) { return s.flagged(); },                  \
+                         std::vector<std::string>(fields.begin(), fields.end()), all, -1, false);                  \
+  }
+PLUSS_REGISTRY_DROP(dropnull, isnull)
+PLUSS_REGISTRY_DROP(dropnan, isnan)
+PLUSS_REGISTRY_DROP(dropinf, isinf)
+PLUSS_REGISTRY_DROP(dropposinf, isposinf)
+PLUSS_REGISTRY_DROP(dropneginf, isneginf)
+PLUSS_REGISTRY_DROP(dropinvalid, invalid)
+#undef PLUSS_REGISTRY_DROP
+
+Registry Registry::dropnull(const pluss::table::DataFrame::DropOptions& options) const {
+  PLUSS_CHECK(options.axis == pluss::table::Axis::Case || options.axis == pluss::table::Axis::Feature,
+              "Registry::dropnull: axis must be Axis::Case or Axis::Feature");
+  return registry_drop(*this, "Registry::dropnull", [](const Slot& s) { return s.isnull(); }, options.features,
+                       options.all, options.threshold, options.axis == pluss::table::Axis::Feature);
+}

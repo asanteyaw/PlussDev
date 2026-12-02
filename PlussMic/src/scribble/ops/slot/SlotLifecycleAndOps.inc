@@ -1604,6 +1604,8 @@ pluss::Duration Slot::as_duration() const { return tabelize().as_duration(); }
 pluss::table::Shelf Slot::tabelize() const {
   PLUSS_CHECK(defined(), "Slot: undefined handle");
   if (state() == CellKind::Empty) {
+    // A typed column that lost every cell keeps its payload: no cells of a number column are an empty number column.
+    if (kind() == SlotKind::Series) return pluss::table::Shelf(pluss::series::zeros({0}, pluss::codem::ScalarType::Float64));
     return pluss::table::Shelf(pluss::make_note(std::vector<std::string>{}));
   }
   if (auto packed = impl_ref_().compact_shelf()) return *packed;

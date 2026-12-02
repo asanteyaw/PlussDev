@@ -117,10 +117,6 @@ struct RegistryAccess {
   static Registry values(const Registry& registry, const std::function<Slot(const Slot&)>& fn, std::string_view where);
   // A per-field result on a new domain (distinct, freq, a user map that changes length): labels do not apply.
   static Registry reshaped(const Registry& registry, const std::function<Slot(const Slot&)>& fn);
-  // A per-field drop (dropnull, dropnan, ...): `plain` on an unlabelled field; on a labelled one the positions
-  // where `dropped(slot)` (a Bool Slot as long as the field) is true leave with their labels.
-  static Registry filtered(const Registry& registry, const std::function<Slot(const Slot&)>& plain,
-                           const std::function<Slot(const Slot&)>& dropped);
 
   // One field's cells at `indices`, its labels with them (keep, take on one field).
   static Registry cells(const Registry& registry, std::string_view key, std::span<const std::int64_t> indices,

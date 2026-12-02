@@ -786,7 +786,12 @@ public:
   Catalog cumprod(bool skip_nulls = true) const;
   Catalog cummin(bool skip_nulls = true) const;
   Catalog cummax(bool skip_nulls = true) const;
-  Catalog dropnull() const;
+  Catalog dropnull(pluss::msharp::RangeView::Of<std::string_view> keys = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Catalog dropnull(const NameRange& keys, bool all = false) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return dropnull(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Catalog dropnull(const pluss::table::DataFrame::DropOptions& options) const;
   Catalog ffill() const;
   Catalog bfill() const;
   // Value replacement in the chosen keys (all keys when none are named); keys
@@ -839,11 +844,31 @@ public:
   Catalog isposinf() const;
   Catalog isneginf() const;
   Catalog notinf() const;
-  Catalog dropnan() const;
-  Catalog dropinf() const;
-  Catalog dropposinf() const;
-  Catalog dropneginf() const;
-  Catalog dropinvalid() const;
+  Catalog dropnan(pluss::msharp::RangeView::Of<std::string_view> keys = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Catalog dropnan(const NameRange& keys, bool all = false) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return dropnan(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Catalog dropinf(pluss::msharp::RangeView::Of<std::string_view> keys = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Catalog dropinf(const NameRange& keys, bool all = false) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return dropinf(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Catalog dropposinf(pluss::msharp::RangeView::Of<std::string_view> keys = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Catalog dropposinf(const NameRange& keys, bool all = false) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return dropposinf(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Catalog dropneginf(pluss::msharp::RangeView::Of<std::string_view> keys = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Catalog dropneginf(const NameRange& keys, bool all = false) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return dropneginf(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
+  Catalog dropinvalid(pluss::msharp::RangeView::Of<std::string_view> keys = {}, bool all = false) const;
+  template <pluss::detail::StringViewNameRange NameRange>
+  Catalog dropinvalid(const NameRange& keys, bool all = false) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return dropinvalid(pluss::msharp::RangeView::Of<std::string_view>(names), all); });
+  }
   Catalog fillinvalid(const pluss::mic::FillValue& value) const;
   Catalog fillnan(const pluss::mic::FillValue& value) const;
   Catalog fillinf(const pluss::mic::FillValue& value) const;

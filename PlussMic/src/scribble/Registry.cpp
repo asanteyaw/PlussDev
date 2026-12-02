@@ -1,5 +1,6 @@
 #include "scribble/registry.h"
 #include "scribble/RegistryAccess.h"
+#include "kindle/RowDrop.h"
 #include "scribble/SlotDisplay.h"
 #include "table/display/Display.h"
 

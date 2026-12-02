@@ -720,6 +720,42 @@ void test_row_operations() {
   holes.set_("c", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0})).fillnull(0.0));
   expect(holes.shownull(pluss::scribble::Axis::Field).nfields() == 0, "no field has a null");
 
+  {
+    // The drop family is Catalog's and DataFrame's: whole states leave, any/all/threshold, an absent state is never
+    // flagged. A registry of one-kind fields agrees with Catalog; a mixed field is read cell by cell.
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    const Catalog flawed(std::vector<std::pair<std::string, Stream>>{
+        {"a", series({1.0, nan, 3.0, inf, 5.0, 6.0})},
+        {"b", Stream(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50}),
+                     pluss::make_series(std::vector<bool>{true, true, false, true, true}))},
+        {"c", series({nan, nan, 7.0, 8.0})}});
+    const auto fr = flawed.scribbelize();
+    same(fr.dropnull(), flawed.dropnull(), "dropnull");
+    same(fr.dropnull({"b"}), flawed.dropnull({"b"}), "dropnull one field");
+    same(fr.dropnull({"a", "b"}, true), flawed.dropnull({"a", "b"}, true), "dropnull, all");
+    same(fr.dropnan(), flawed.dropnan(), "dropnan");
+    same(fr.dropnan({"a", "c"}, true), flawed.dropnan({"a", "c"}, true), "dropnan, all");
+    same(fr.dropinf(), flawed.dropinf(), "dropinf");
+    same(fr.dropposinf(), flawed.dropposinf(), "dropposinf");
+    same(fr.dropneginf(), flawed.dropneginf(), "dropneginf");
+    {
+      const auto none = fr.filter(pluss::make_series(std::vector<bool>{false, false, false, false, false, false}));
+      const auto got = none.kindelize().keys("c").to_shelf().dtype();
+      expect(got == "float64", "a number field that lost every state is still a number field, got " + got);
+    }
+    same(fr.dropinvalid(), flawed.dropinvalid(), "dropinvalid");
+    pluss::table::DataFrame::DropOptions by_count;
+    by_count.threshold = 2;
+    same(fr.dropnull(by_count), flawed.dropnull(by_count), "dropnull with a threshold");
+    pluss::table::DataFrame::DropOptions by_field;
+    by_field.axis = pluss::table::Axis::Feature;
+    same(fr.dropnull(by_field), flawed.dropnull(by_field), "dropnull along the fields");
+    // Each field's own compaction is a per-field map.
+    const auto compact = fr.map([](const Slot& s) { return s.dropnan(); });
+    expect(compact.fields("a").size() == 5 && compact.fields("c").size() == 2 && compact.fields("b").size() == 5,
+           "map(dropnan) compacts each field on its own");
+  }
   // A registry with a mixed field: the rows stay whole.
   auto mixed = rg.fields({"a"});
   mixed.set_("m", Slot::mix({1.5, "two", 3.0, "two", 7.0}));
@@ -761,6 +797,22 @@ void test_row_operations() {
   const auto masked = mixed.mask(flags({false, true, false, false, false}));
   expect(is_null(masked.fields("m"), 1) && is_null(masked.fields("a"), 1) && text_at(masked.fields("m"), 3) == "two",
          "mask nulls the state in every field, mixed ones too");
+  {
+    // Drops across a mixed field read its cells as they are, so a null cell leaves the whole state.
+    auto holey = rg.fields({"a"});
+    holey.set("m") = Slot::mix({1.5, "two", pluss::series::null, "x", 7.0});
+    const auto dropped = holey.dropnull();
+    expect(dropped.fields("a").size() == 4 && dropped.fields("m").size() == 4 &&
+               numbers(dropped.fields("a")) == std::vector<double>({3.0, 1.0, 1.0, 5.0}),
+           "a null in a mixed field drops that state from every field");
+    expect(text_at(dropped.fields("m"), 1) == "two" && number_at(dropped.fields("m"), 0) == 1.5,
+           "the surviving states keep their cells together");
+    expect(holey.dropnull({"a"}).fields("m").size() == 5, "naming only a typed field leaves the mixed field's null alone");
+    expect(holey.dropnan().fields("m").size() == 5, "no NaN: nothing leaves, whatever the kinds");
+    pluss::table::DataFrame::DropOptions by_field;
+    by_field.axis = pluss::table::Axis::Feature;
+    expect(holey.dropnull(by_field).nfields() == 1 && holey.dropnull(by_field).contains("a"), "dropnull along the fields drops the mixed field with a null");
+  }
   expect_pluss_error([&] { (void)mixed.put(flags({false, true, false, false, false}), 0.0); },
                      "put into a registry with a mixed field raises");
   expect_pluss_error([&] { (void)mixed.shownull(); }, "shownull across states needs fields of one kind");

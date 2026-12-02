@@ -713,3 +713,81 @@ Catalog Catalog::similarity(std::string_view field1,
     result = result.with_label(pluss::table::detail::clear_labels(rf.frame.labels().values()).take(rows));
   return assign(sim_name, result);
 }
+
+// ---- the drop family (DataFrame's rule on the row engine) ----------------------------------------------------
+
+Catalog detail::drop_flagged(const Catalog& data, const std::vector<detail::DropFlags>& flags, bool all,
+                             std::int64_t threshold, bool by_key) {
+  PLUSS_CHECK(data.defined(), "Catalog: undefined handle");
+  PLUSS_CHECK(threshold >= -1, "drop: threshold must be -1 or >= 0");
+  if (flags.empty() || data.empty()) return data;
+  if (by_key) {
+    std::vector<std::string> gone;
+    for (const auto& f : flags) {
+      const auto flagged = f.bad.to_shelf().as_series().to(pluss::codem::ScalarType::Int64).sum(0).host<std::int64_t>()[0];
+      const auto valid = f.bad.size() - flagged;
+      const bool keep = threshold >= 0 ? valid >= threshold : all ? valid > 0 : flagged == 0;
+      if (!keep) gone.push_back(f.name);
+    }
+    return gone.empty() ? data : data.drop(gone);
+  }
+  Catalog combined = data;
+  std::vector<std::string> flag_keys;
+  flag_keys.reserve(flags.size());
+  for (const auto& f : flags) {
+    flag_keys.push_back(std::string("\x1F") + "drop:" + f.name);
+    combined = combined.assign(flag_keys.back(), f.bad);
+  }
+  const auto rf = catalog_row_frame(combined);
+  std::optional<pluss::Series> valid_count;
+  for (const auto& key : flag_keys) {
+    // A flag the frame had to pad (the key has no entry at that row) is null: absent, so not flagged.
+    const auto col = rf.frame.features(key);
+    const auto flagged = col.as_series().to(pluss::codem::ScalarType::Bool).logical_and(col.notnull().as_series());
+    const auto valid = flagged.logical_not().to(pluss::codem::ScalarType::Int64);
+    valid_count = valid_count ? valid_count->add(valid) : valid;
+  }
+  const auto keep = threshold >= 0 ? valid_count->ge(static_cast<double>(threshold))
+                    : all          ? valid_count->gt(0.0)
+                                   : valid_count->eq(static_cast<double>(flags.size()));
+  return catalog_from_rows(combined, rf, rf.frame.filter(keep)).drop(flag_keys);
+}
+
+namespace {
+
+Catalog catalog_drop(const Catalog& self, std::string_view where,
+                     const std::function<Stream(const Stream&)>& bad, std::vector<std::string> targets, bool all,
+                     std::int64_t threshold, bool by_key) {
+  PLUSS_CHECK(self.defined(), "Catalog: undefined handle");
+  if (targets.empty()) targets = self.keys();
+  std::vector<detail::DropFlags> flags;
+  flags.reserve(targets.size());
+  for (const auto& key : targets) {
+    PLUSS_CHECK(self.contains(key), std::string(where) + ": unknown key '" + key + "'", key, self.keys());
+    flags.push_back({key, bad(self.keys(key))});
+  }
+  return detail::drop_flagged(self, flags, all, threshold, by_key);
+}
+
+}  // namespace
+
+#define PLUSS_CATALOG_DROP(method, flagged)                                                                         \
+  Catalog Catalog::method(pluss::msharp::RangeView::Of<std::string_view> keys, bool all) const {                    \
+    return catalog_drop(*this, "Catalog::" #method, [](const Stream& s) { return s.flagged(); }, std::vector<std::string>(keys.begin(), keys.end()), all, \
+                        -1, false);                                                                                 \
+  }
+PLUSS_CATALOG_DROP(dropnull, isnull)
+PLUSS_CATALOG_DROP(dropnan, isnan)
+PLUSS_CATALOG_DROP(dropinf, isinf)
+PLUSS_CATALOG_DROP(dropposinf, isposinf)
+PLUSS_CATALOG_DROP(dropneginf, isneginf)
+PLUSS_CATALOG_DROP(dropinvalid, invalid)
+#undef PLUSS_CATALOG_DROP
+
+// DataFrame's DropOptions: Axis::Case drops entries (rows), Axis::Feature drops keys; `all` and `threshold` as there.
+Catalog Catalog::dropnull(const pluss::table::DataFrame::DropOptions& options) const {
+  PLUSS_CHECK(options.axis == pluss::table::Axis::Case || options.axis == pluss::table::Axis::Feature,
+              "Catalog::dropnull: axis must be Axis::Case or Axis::Feature");
+  return catalog_drop(*this, "Catalog::dropnull", [](const Stream& s) { return s.isnull(); }, options.features,
+                      options.all, options.threshold, options.axis == pluss::table::Axis::Feature);
+}
