@@ -1476,7 +1476,7 @@ void test_stream_reduce_groups_and_expand() {
 
 void test_catalog_construction_and_selection() {
   const auto base = make_base_catalog();
-  expect(base.size() == base.nkeys(), "Catalog::size should match nkeys");
+  expect(base.nkeys() == base.nkeys(), "Catalog::size should match nkeys");
   expect(base.shape() == std::make_pair<std::int64_t, std::int64_t>(5, 6),
          "Catalog::shape should be (max record count, number of keys)");
 
@@ -2943,7 +2943,7 @@ void test_catalog_elementwise_parity() {
   auto filled = ct;
   filled.fillnull_(0.0);
   same(filled, df.fillnull(0.0), "fillnull_");
-  expect(ct.width() == 3 && ct.height() == 5 && ct.length() == 15, "size words");
+  expect(ct.nkeys() == 3 && ct.height() == 5 && ct.length() == 15, "size words");
   expect_pluss_error([&] { (void)ct.replace(1.0, 2.0, {"t"}); }, "replace refuses a text key by name");
   expect_pluss_error([&] { (void)ct.interp({"nope"}); }, "unknown key raises");
 

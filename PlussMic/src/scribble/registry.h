@@ -103,13 +103,11 @@ public:
   std::int64_t minstate() const;
   std::int64_t maxstate() const;
   std::int64_t nfields() const;
-  std::int64_t size() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
   bool empty() const;
-  // DataFrame's size words: height is the longest field's state count (as shape()), width the number of fields,
+  // DataFrame's size words: height is the longest field's state count (as shape(); the number of fields is nfields()),
   // length the number of cells the fields hold (nothing padded).
   std::int64_t height() const;
-  std::int64_t width() const;
   std::int64_t length() const;
   // One text per field, in fields() order: the field's kind ("Mixed" when its cells differ in kind), and the kind
   // with its dtype ("Series<float64>").
@@ -300,10 +298,6 @@ public:
   std::unordered_map<std::string, std::int64_t> sizes() const;
   std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> profiles() const;
   Registry combine(const Registry& other, std::string suffix = "_other") const;
-  Registry clear() const;
-  Registry& clear_();
-  Registry prune() const;
-  Registry& prune_();
 
   // Operations between two registries (Catalog's rules, for fields): fields match by name, a field on one side only
   // is kept unchanged (left fields in order, then right-only fields); each pair lines its states up by the ragged
@@ -585,18 +579,6 @@ public:
   Registry& push_(std::string_view key, const SlotValue& value);
   Registry push(const SlotValue& value) const;
   Registry& push_(const SlotValue& value);
-  Registry keep(std::string_view key,
-                const std::function<bool(const SlotValue&)>& predicate) const;
-  Registry& keep_(std::string_view key,
-                  const std::function<bool(const SlotValue&)>& predicate);
-  Registry morph(std::string_view key,
-                 const std::function<SlotValue(const SlotValue&)>& fn) const;
-  Registry& morph_(std::string_view key,
-                   const std::function<SlotValue(const SlotValue&)>& fn);
-  Registry take(std::string_view key, std::span<const std::int64_t> indices) const;
-  Registry take(std::string_view key, const std::vector<std::int64_t>& indices) const;
-  Registry& take_(std::string_view key, std::span<const std::int64_t> indices);
-  Registry& take_(std::string_view key, const std::vector<std::int64_t>& indices);
   Registry concat(std::string_view key, const Slot& other) const;
   Registry& concat_(std::string_view key, const Slot& other);
 

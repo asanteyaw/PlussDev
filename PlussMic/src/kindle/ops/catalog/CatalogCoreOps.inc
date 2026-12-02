@@ -869,7 +869,6 @@ Catalog Catalog::kindelize() const {
 // through unchanged, as DataFrame does with its columns.
 
 std::int64_t Catalog::height() const { return maxentries(); }
-std::int64_t Catalog::width() const { return nkeys(); }
 std::int64_t Catalog::length() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   std::int64_t total = 0;

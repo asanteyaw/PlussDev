@@ -43,7 +43,7 @@ void print_catalog_shape(std::string_view label, const pluss::kindle::Catalog& c
 }
 
 void print_registry_shape(std::string_view label, const pluss::scribble::Registry& registry) {
-  console.writef("{} -> [{} slots]\n", label, registry.size());
+  console.writef("{} -> [{} slots]\n", label, registry.nfields());
 }
 
 struct TextFixtures {

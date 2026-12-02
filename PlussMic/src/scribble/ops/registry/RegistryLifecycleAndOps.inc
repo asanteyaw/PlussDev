@@ -161,10 +161,6 @@ std::int64_t Registry::nfields() const {
   return nslots();
 }
 
-std::int64_t Registry::size() const {
-  return nslots();
-}
-
 std::pair<std::int64_t, std::int64_t> Registry::shape() const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   return {maxstate(), nslots()};
@@ -481,34 +477,6 @@ Registry Registry::combine(const Registry& other, std::string suffix) const {
   return detail::RegistryAccess::make(std::move(out), *this);
 }
 
-Registry Registry::clear() const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  return detail::RegistryAccess::make({}, *this);
-}
-
-Registry& Registry::clear_() {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  auto& w = mut_impl_();
-  w.keys_.clear();
-  w.slots_.clear();
-  w.labels_.clear();
-  w.name_to_pos_.clear();
-  return *this;
-}
-
-Registry Registry::prune() const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  return detail::RegistryAccess::each(*this, [](detail::RegistryField f) -> std::optional<detail::RegistryField> {
-    if (f.slot.size() == 0) return std::nullopt;
-    return f;
-  });
-}
-
-Registry& Registry::prune_() {
-  *this = prune();
-  return *this;
-}
-
 Registry Registry::has(double value) const { return eq(value); }
 
 Registry Registry::has(std::string_view value) const { return eq(value); }
@@ -751,55 +719,6 @@ Registry Registry::push(const SlotValue& value) const {
 Registry& Registry::push_(const SlotValue& value) {
   *this = push(value);
   return *this;
-}
-
-Registry Registry::keep(std::string_view key,
-                        const std::function<bool(const SlotValue&)>& predicate) const {
-  PLUSS_CHECK(static_cast<bool>(predicate), "Registry::keep: predicate is empty");
-  PLUSS_CHECK(contains(key), "Registry::keep: unknown key '" + std::string(key) + "'", key, fields());
-  const auto field = slot(key);
-  std::vector<std::int64_t> idx;
-  for (std::int64_t i = 0; i < field.size(); ++i) {
-    if (predicate(SlotValue(field.at(i)))) idx.push_back(i);  // the predicate is a per-cell callback
-  }
-  return detail::RegistryAccess::cells(*this, key, idx, "Registry::keep");
-}
-
-Registry& Registry::keep_(std::string_view key,
-                          const std::function<bool(const SlotValue&)>& predicate) {
-  *this = keep(key, predicate);
-  return *this;
-}
-
-Registry Registry::morph(std::string_view key,
-                         const std::function<SlotValue(const SlotValue&)>& fn) const {
-  PLUSS_CHECK(static_cast<bool>(fn), "Registry::morph: fn is empty");
-  PLUSS_CHECK(contains(key), "Registry::morph: unknown key '" + std::string(key) + "'", key, fields());
-  return set_slot(key, slot(key).transform(fn));
-}
-
-Registry& Registry::morph_(std::string_view key,
-                           const std::function<SlotValue(const SlotValue&)>& fn) {
-  PLUSS_CHECK(static_cast<bool>(fn), "Registry::morph_: fn is empty");
-  PLUSS_CHECK(contains(key), "Registry::morph_: unknown key '" + std::string(key) + "'", key, fields());
-  return set_slot_(key, slot(key).transform(fn));
-}
-
-Registry Registry::take(std::string_view key, std::span<const std::int64_t> indices) const {
-  return detail::RegistryAccess::cells(*this, key, indices, "Registry::take");
-}
-
-Registry Registry::take(std::string_view key, const std::vector<std::int64_t>& indices) const {
-  return take(key, std::span<const std::int64_t>(indices.data(), indices.size()));
-}
-
-Registry& Registry::take_(std::string_view key, std::span<const std::int64_t> indices) {
-  *this = take(key, indices);
-  return *this;
-}
-
-Registry& Registry::take_(std::string_view key, const std::vector<std::int64_t>& indices) {
-  return take_(key, std::span<const std::int64_t>(indices.data(), indices.size()));
 }
 
 Registry Registry::concat(std::string_view key, const Slot& other) const {

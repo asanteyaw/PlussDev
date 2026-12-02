@@ -453,13 +453,11 @@ public:
   std::int64_t nentries() const;
   std::int64_t minentries() const;
   std::int64_t maxentries() const;
-  std::int64_t size() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
   // DataFrame's size words for a Catalog: height is the longest key's entry
-  // count (as shape()), width the number of keys, length the number of
+  // count (as shape(); the number of keys is nkeys()), length the number of
   // entries the keys hold (no padding).
   std::int64_t height() const;
-  std::int64_t width() const;
   std::int64_t length() const;
   bool empty() const;
 

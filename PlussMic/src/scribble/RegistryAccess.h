@@ -118,9 +118,6 @@ struct RegistryAccess {
   // A per-field result on a new domain (distinct, freq, a user map that changes length): labels do not apply.
   static Registry reshaped(const Registry& registry, const std::function<Slot(const Slot&)>& fn);
 
-  // One field's cells at `indices`, its labels with them (keep, take on one field).
-  static Registry cells(const Registry& registry, std::string_view key, std::span<const std::int64_t> indices,
-                        std::string_view where);
   // One field replaced by `grown` (push, concat): new states have no labels, so a labelled field refuses.
   static Registry grow(const Registry& registry, std::string_view key, const Slot& grown, std::string_view where);
 

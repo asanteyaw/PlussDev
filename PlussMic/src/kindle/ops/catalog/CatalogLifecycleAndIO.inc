@@ -207,10 +207,6 @@ std::int64_t Catalog::nentries() const {
   return n;
 }
 
-std::int64_t Catalog::size() const {
-  return nkeys();
-}
-
 std::pair<std::int64_t, std::int64_t> Catalog::shape() const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   return {maxentries(), nkeys()};

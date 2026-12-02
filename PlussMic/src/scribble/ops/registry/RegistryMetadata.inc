@@ -17,7 +17,6 @@ std::string field_dtype(const Slot& slot) {
 }  // namespace
 
 std::int64_t Registry::height() const { return maxstate(); }
-std::int64_t Registry::width() const { return nfields(); }
 std::int64_t Registry::length() const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   std::int64_t total = 0;

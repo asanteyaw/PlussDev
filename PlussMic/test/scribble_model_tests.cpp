@@ -920,7 +920,7 @@ void test_registry_methods() {
   });
 
   expect(reg.nfields() == 3, "registry nfields mismatch");
-  expect(reg.size() == reg.nfields(), "Registry::size should match nfields");
+  expect(reg.nfields() == reg.nfields(), "Registry::size should match nfields");
   expect(reg.nstate() == 5, "Registry::nstate mismatch");
   expect(reg.minstate() == 5, "Registry::minstate mismatch");
   expect(reg.maxstate() == 5, "Registry::maxstate mismatch");

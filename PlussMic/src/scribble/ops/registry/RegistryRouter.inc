@@ -96,17 +96,6 @@ Registry RegistryAccess::reshaped(const Registry& registry, const std::function<
   });
 }
 
-Registry RegistryAccess::cells(const Registry& registry, std::string_view key, std::span<const std::int64_t> indices,
-                               std::string_view where) {
-  PLUSS_CHECK(registry.contains(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());
-  return each(registry, [&](RegistryField f) -> std::optional<RegistryField> {
-    if (f.name != key) return f;
-    f.slot = f.slot.take(indices);
-    if (f.label) f.label = f.label->take(indices);
-    return f;
-  });
-}
-
 Registry RegistryAccess::grow(const Registry& registry, std::string_view key, const Slot& grown,
                               std::string_view where) {
   PLUSS_CHECK(registry.contains(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());
