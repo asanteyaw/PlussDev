@@ -333,20 +333,51 @@ def directives_of(text):
     return "\n".join(kept)
 
 
-GUARD_IF = re.compile(r"^\s*#\s*ifndef\s+(\w+)\s*$")
-GUARD_DEFINE = re.compile(r"^\s*#\s*define\s+(\w+)\b")
+def uncommented_lines(text):
+    """The lines of a header with comments cut out (the count of lines is kept)."""
+    text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+    return [re.sub(r"//.*$", "", line) for line in text.split("\n")]
 
 
-def guard_macro(text):
-    """The macro of a header's include guard (`#ifndef X` then `#define X`), or None."""
-    lines = [l for l in text.split("\n") if l.strip() and not l.strip().startswith("//")]
-    for i, line in enumerate(lines[:12]):
-        match = GUARD_IF.match(line)
-        if match and i + 1 < len(lines):
-            follow = GUARD_DEFINE.match(lines[i + 1])
-            if follow and follow.group(1) == match.group(1):
-                return match.group(1)
-    return None
+def enclosing_namespaces(lines, upto):
+    """The namespaces the position before line `upto` is inside, outermost first, or None when it is inside anything
+    else (a class, a function, an anonymous namespace): code cannot be added to those from outside."""
+    stack, prefix = [], ""
+    for line in lines[:upto]:
+        if line.lstrip().startswith("#"):
+            continue
+        quote = None
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = None
+            elif c in "\"'":
+                quote = c
+            elif c == "{":
+                found = re.search(r"\bnamespace\b\s*([\w:]*)\s*$", prefix)
+                stack.append(found.group(1) if found else None)
+                prefix = ""
+            elif c == "}":
+                if stack:
+                    stack.pop()
+                prefix = ""
+            elif c == ";":
+                prefix = ""
+            else:
+                prefix += c
+            i += 1
+        prefix += " "
+    return None if any(not name for name in stack) else stack
+
+
+def balanced(text):
+    """Whether the braces, parentheses and brackets of a piece of code close (string and character literals aside)."""
+    text = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "", text)
+    return all(text.count(a) == text.count(b) for a, b in ("{}", "()", "[]"))
 # How many completions one request returns. The editor filters the first reply as the user keeps typing and does not ask
 # again, so a reply has to carry every member of a type (a Series has several hundred); only a name space such as std::
 # is cut.
@@ -781,43 +812,58 @@ class PlussKernel(Kernel):
                 pending.append(implementation)
         return headers, implementations
 
-    def _flattened_header(self, header, dirs):
-        """A header as text to run as a cell again after it changed: its include guard undefined (a guard remembers the
-        old one) and `#pragma once` dropped (a file is included once), its own includes made absolute. The cell logic
-        then renames what it defines again, as for any cell that runs again."""
-        text = self._read(header)
-        guard = guard_macro(text)
-        lines = []
-        for line in text.split("\n"):
-            if re.match(r"\s*#\s*pragma\s+once\b", line):
+    def _header_additions(self, old, new):
+        """The code a header gained, as pieces to run (each inside the namespaces it sits in), or a reason it cannot be
+        applied. A running session cannot redefine what it has (a class, a function's signature or body, a default
+        argument), so a change that touches lines the session already has is not applied: C++ has no way to."""
+        before = [(i, l.strip()) for i, l in enumerate(uncommented_lines(old)) if l.strip()]
+        after_lines = uncommented_lines(new)
+        after = [(i, l.strip()) for i, l in enumerate(after_lines) if l.strip()]
+        raw = new.split("\n")
+        pieces = []
+        import difflib
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, [t for _, t in before], [t for _, t in after], autojunk=False).get_opcodes():
+            if tag == "equal":
                 continue
-            match = re.match(r'(\s*#\s*include\s*)"([^"]+)"', line)
-            if match:
-                found = next((os.path.join(d, match.group(2)) for d in [os.path.dirname(header)] + dirs if os.path.isfile(os.path.join(d, match.group(2)))), None)
-                if found:
-                    line = '%s"%s"' % (match.group(1), os.path.abspath(found))
-            lines.append(line)
-        return ("#undef %s\n" % guard if guard else "") + "\n".join(lines)
+            if tag != "insert":
+                return None, "it changes lines that were already there"
+            first, last = after[j1][0], after[j2 - 1][0]
+            names = enclosing_namespaces(after_lines, first)
+            text = "\n".join(raw[first:last + 1])
+            if names is None:
+                return None, "the lines are added inside a class, a function or an anonymous namespace"
+            if not balanced(text):
+                return None, "the added lines do not close their braces"
+            wrapped = "".join("namespace %s {\n" % n for n in names) + text + "\n" + "}\n" * len(names)
+            pieces.append(wrapped)
+        return pieces, ""
 
-    def _reinclude_changed_headers(self, dirs):
-        """A script is compiled again from its files each time; a session remembers the first include of a header. So a
-        header of the user's own that changed since it was included is run again, as text, before the cell. Returns an
-        error report or ""."""
-        for header in [h for h, digest in self._user_headers.items() if self._digest(h) != digest]:
+    def _apply_header_changes(self):
+        """A script is compiled again from its files each time; a running session has already read a header. So a header of
+        the user's own that changed since it was included is brought up to date before the cell: what it gained is run
+        (a new declaration or function), a change that is only comments or spacing needs nothing, and a change to lines
+        the session already has cannot be applied, which is said at once. Returns an error report or ""."""
+        for header, included in [(h, t) for h, t in self._user_headers.items() if self._read(h) != t]:
+            current = self._read(header)
+            pieces, why = self._header_additions(included, current)
+            name = os.path.basename(header)
+            if pieces is None:
+                self._user_headers[header] = current  # said once; the session goes on with the header it has
+                return ("error: %s changed, and %s. A running session cannot redefine what it already has "
+                        "(a class, a function's signature or body, a default argument). Restart the kernel to use the new "
+                        "header; an edited implementation file (.cpp) does not need a restart.\n" % (name, why))
             saved, waiting = self._cell_info, self._pending_headers
             self._reincluding, self._pending_headers = True, []
             try:
-                out, err = self._run_cell(self._flattened_header(header, dirs))
+                for piece in pieces:
+                    out, err = self._run_cell(piece)
+                    if "error:" in err:
+                        return "error: %s changed and what it gained could not be loaded:\n%s" % (name, err)
             finally:
                 self._reincluding = False
                 self._cell_info, self._pending_headers = saved, waiting
-            if "error:" in err:
-                return "error: %s changed and could not be loaded again:\n%s" % (os.path.basename(header), err)
-            self._user_headers[header] = self._digest(header)
+            self._user_headers[header] = current
         return ""
-
-    def _digest(self, path):
-        return hashlib.sha1(self._read(path).encode("utf-8")).hexdigest()
 
     def _build_user_library(self, implementation, headers, dirs):
         """Compiles one implementation file into a shared library kept beside the kernel's own, named by its content, so
@@ -857,7 +903,7 @@ class PlussKernel(Kernel):
             self._pending_headers = headers  # included into the engine once the cell has run
             for implementation in implementations:
                 self._user_units[implementation] = headers
-        failure = self._reinclude_changed_headers(dirs) if self._user_headers else ""
+        failure = self._apply_header_changes() if self._user_headers else ""
         if failure:
             return failure, ""
         if not self._user_units:
@@ -885,7 +931,7 @@ class PlussKernel(Kernel):
     def _start_engine(self):
         self._user_libs = {}  # implementation file -> the library built from it and loaded into this engine
         self._user_units = {}  # implementation file -> the headers its build depends on, for every one this session found
-        self._user_headers = {}  # header file -> its digest when it was included into this engine
+        self._user_headers = {}  # header file -> its text when it was included into this engine
         # A new engine has new queues, so output of one that stopped can never reach the next.
         self._out = queue.Queue()
         self._err = queue.Queue()
@@ -1085,7 +1131,7 @@ class PlussKernel(Kernel):
     def _run_cell(self, code):
         """Run a cell. A name the cell declares again is bound to a new definition, as running a cell again
         rebinds a name in a notebook: the old definition keeps its place for the code compiled against it."""
-        text = self._show_last_expression(code)
+        text = code if getattr(self, "_reincluding", False) else self._show_last_expression(code)
         self._cell_info = (code, text, 0)  # what an error report is about, until the run below says more
         failure, note = self._load_user_code(code)
         if failure:
@@ -1140,7 +1186,7 @@ class PlussKernel(Kernel):
             self._types.update(VERSION.sub(r"\1", name) for name in TYPE_DEFINITION.findall(text))
         if "error:" not in err:
             for header in getattr(self, "_pending_headers", []):
-                self._user_headers[header] = self._digest(header)
+                self._user_headers[header] = self._read(header)
             self._pending_headers = []
         if note and "error:" not in err:
             err = note + err  # said under the cell, as a message
