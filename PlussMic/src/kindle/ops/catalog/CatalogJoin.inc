@@ -124,8 +124,8 @@ void encode_join_keys(const Catalog& left, const Catalog& right, const std::vect
                       const std::vector<std::string>& rk, const RaggedLayout& ll, const RaggedLayout& rl,
                       std::string_view where, EncodedJoinSide& L, EncodedJoinSide& R) {
   PLUSS_CHECK(lk.size() == rk.size(), pluss::tils::OutputEngine::format("{}: left and right key counts differ", where));
-  for (const auto& k : lk) PLUSS_CHECK(left.has(k), pluss::tils::OutputEngine::format("{}: left catalog has no key '{}'", where, k));
-  for (const auto& k : rk) PLUSS_CHECK(right.has(k), pluss::tils::OutputEngine::format("{}: right catalog has no key '{}'", where, k));
+  for (const auto& k : lk) PLUSS_CHECK(left.contains(k), pluss::tils::OutputEngine::format("{}: left catalog has no key '{}'", where, k));
+  for (const auto& k : rk) PLUSS_CHECK(right.contains(k), pluss::tils::OutputEngine::format("{}: right catalog has no key '{}'", where, k));
   L.columns.resize(lk.size());
   R.columns.resize(rk.size());
   for (std::size_t c = 0; c < lk.size(); ++c) {
@@ -226,7 +226,7 @@ CatalogMatch compute_match(const Catalog& left, const Catalog& right, const std:
   std::vector<JoinKeyMode> modes;
   if (cacheable) {
     for (std::size_t c = 0; c < lk.size() && cacheable; ++c) {
-      if (!left.has(lk[c]) || !right.has(rk[c])) {
+      if (!left.contains(lk[c]) || !right.contains(rk[c])) {
         cacheable = false;  // let the full path report the missing key
         break;
       }

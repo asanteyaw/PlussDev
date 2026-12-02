@@ -168,12 +168,12 @@ void demo_registry_methods() {
             << ", slice(ids) size: " << slice.fields("ids").size()
             << ", select nfields: " << select.nfields()
             << ", drop nfields: " << drop.nfields()
-            << ", rename has(location): " << rename.has("location")
+            << ", rename has(location): " << rename.contains("location")
             << ", applied ids[0] updated: " << to_i64(slot_cell(applied.fields("ids"), 0))
             << ", map city[0]: " << to_string_value(slot_cell(all_upper.fields("city"), 0))
             << ", combined nfields: " << combined.nfields()
-            << ", with_status has(status): " << with_status.has("status")
-            << ", has(city_copy): " << registry.has("city_copy") << "\n";
+            << ", with_status has(status): " << with_status.contains("status")
+            << ", has(city_copy): " << registry.contains("city_copy") << "\n";
 
   const auto sizes = registry.sizes();
   for (const auto& [k, n] : sizes) {
@@ -213,7 +213,7 @@ void demo_axel_methods() {
   });
   const auto selected = axel.fields({"ids"});
   const auto applied_slot = axel.map([](const Registry& r) {
-    if (!r.has("ids")) return r;
+    if (!r.contains("ids")) return r;
     return r.set("ids", r.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 3);
       return v;

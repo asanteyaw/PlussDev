@@ -273,10 +273,10 @@ int main() {
     std::cout << "  " << name << " = " << value_of(merged, name) << "   (from " << source.at(name) << ")\n";
 
   // 3. Validate: required settings must be present.
-  std::cout << "has every required field (timeout, retries, region): " << (merged.has_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
-  std::cout << "has a proxy setting: " << (merged.has("proxy") ? "yes" : "no") << "\n";
+  std::cout << "has every required field (timeout, retries, region): " << (merged.contains_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
+  std::cout << "has a proxy setting: " << (merged.contains("proxy") ? "yes" : "no") << "\n";
   auto incomplete = overlay(site, user);
-  std::cout << "site + user alone has every required field: " << (incomplete.has_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
+  std::cout << "site + user alone has every required field: " << (incomplete.contains_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
 }
 ```
 
@@ -293,7 +293,7 @@ has every required field (timeout, retries, region): yes
 has a proxy setting: no
 site + user alone has every required field: no
 ```
-`combine` keeps both versions of a clashing field (the second under a suffix, `timeout_site`), which is merging but not overriding. Overriding is `set`, applied layer by layer from the lowest priority up, and the program prints the final value of every setting with the layer it came from: `timeout` and `region` from the site, `log` and `colour` from the user and `retries` from the defaults. `has_all` then validates that the required settings are present, and the site and user layers alone are not enough.
+`combine` keeps both versions of a clashing field (the second under a suffix, `timeout_site`), which is merging but not overriding. Overriding is `set`, applied layer by layer from the lowest priority up, and the program prints the final value of every setting with the layer it came from: `timeout` and `region` from the site, `log` and `colour` from the user and `retries` from the defaults. `contains_all` then validates that the required settings are present, and the site and user layers alone are not enough.
 
 ## Decisions
 

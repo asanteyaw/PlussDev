@@ -96,7 +96,7 @@ Catalog project_catalog(const Catalog& catalog,
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(names.size());
   for (const auto& name : names) {
-    PLUSS_CHECK(catalog.has(name), std::string(where) + ": unknown key '" + name + "'", name, catalog.keys());
+    PLUSS_CHECK(catalog.contains(name), std::string(where) + ": unknown key '" + name + "'", name, catalog.keys());
     out.emplace_back(name, catalog.keys(name));
   }
   Catalog projected(std::move(out));

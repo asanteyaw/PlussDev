@@ -185,7 +185,7 @@ Registry Registry::put(const Slot& flags, double value) const {
 }
 
 Registry& Registry::put_(std::string_view field, const Slot& flags, const Slot& value) {
-  PLUSS_CHECK(has(field), "Registry::put_: unknown field '" + std::string(field) + "'", field, fields());
+  PLUSS_CHECK(contains(field), "Registry::put_: unknown field '" + std::string(field) + "'", field, fields());
   const auto only = fields({std::string(field)});
   const auto mask_stream = RegistryAccess::stream(flags, Policy::Kinds{}, "Registry::put_");
   const auto value_stream = RegistryAccess::stream(value, Policy::Kinds{}, "Registry::put_");
@@ -195,7 +195,7 @@ Registry& Registry::put_(std::string_view field, const Slot& flags, const Slot& 
 }
 
 Registry& Registry::put_(std::string_view field, const Slot& flags, double value) {
-  PLUSS_CHECK(has(field), "Registry::put_: unknown field '" + std::string(field) + "'", field, fields());
+  PLUSS_CHECK(contains(field), "Registry::put_: unknown field '" + std::string(field) + "'", field, fields());
   const auto only = fields({std::string(field)});
   const auto mask_stream = RegistryAccess::stream(flags, Policy::Kinds{}, "Registry::put_");
   const auto written = RegistryAccess::rows(

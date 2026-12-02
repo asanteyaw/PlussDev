@@ -487,7 +487,7 @@ public:
   CatalogGroupBuilder group() const;
   CatalogGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options) const;
   CatalogGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options, const RaggedPolicy& policy) const;
-  bool has(std::string_view key) const;
+  bool contains(std::string_view key) const;
   std::optional<Stream> get(std::string_view key) const;
 
   // Vectorized stream delegation.
@@ -601,6 +601,12 @@ public:
   Catalog eq(std::string_view other) const;
   Catalog ne(double other) const;
   Catalog ne(std::string_view other) const;
+  // DataFrame::has: a Bool entry per cell, true where the cell is `value` (or is one of `values`); an absent entry
+  // stays absent. Field presence is contains(key).
+  Catalog has(double value) const;
+  Catalog has(std::string_view value) const;
+  Catalog has(const char* value) const { return has(std::string_view{value != nullptr ? value : ""}); }
+  Catalog has(const Stream& values) const;
   Catalog lt(double other, bool strict = true) const;
   Catalog lt(std::string_view other, bool strict = true) const;
   Catalog gt(double other, bool strict = true) const;

@@ -56,7 +56,7 @@ Inspect:
 ```cpp
 registry.nfields();
 registry.fields();
-registry.has("field");
+registry.contains("field");
 registry.get("field");
 registry.sizes();
 registry.profiles();

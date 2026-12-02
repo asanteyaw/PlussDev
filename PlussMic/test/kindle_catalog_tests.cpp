@@ -729,7 +729,7 @@ void test_catalog_accessors() {
 
   const auto dropped = base.keys({"metric"}).dropnull();
   expect(dropped.nentries() == 3, "Catalog::keys().dropnull should drop rows by selected key mask");
-  expect(dropped.nkeys() == 1 && dropped.has("metric"),
+  expect(dropped.nkeys() == 1 && dropped.contains("metric"),
          "Catalog::keys().dropnull should keep the projected key set");
   expect(dropped.keys("metric").as_series().host<double>() == std::vector<double>({10.0, 30.0, 40.0}),
          "Catalog::keys().dropnull should keep only valid rows from the projected key");
@@ -1513,7 +1513,7 @@ void test_catalog_construction_and_selection() {
   expect(base.keyaxis().timeline().nkeys() == 2,
          "timeline projection should include every canonical temporal stream");
   expect(base.keyaxis().like("time").nkeys() == 2, "keyaxis().like should select matching keys");
-  expect(base.keyaxis().match("time_index").nkeys() == 1 && base.keyaxis().match("time_index").has("time_index"),
+  expect(base.keyaxis().match("time_index").nkeys() == 1 && base.keyaxis().match("time_index").contains("time_index"),
          "keyaxis().match should regex-select keys");
   const auto prefixed = Catalog(std::vector<std::pair<std::string, Stream>>{
       {"src_id", base.keys("id")},
@@ -1521,8 +1521,8 @@ void test_catalog_construction_and_selection() {
       {"stamp", base.keys("timestamp")},
   });
   expect(prefixed.keyaxis().prefix("src_").nkeys() == 2, "keyaxis().prefix should filter matching keys");
-  expect(prefixed.keyaxis().prefix("src_").has("src_id"), "keyaxis().prefix should keep prefixed keys");
-  expect(!prefixed.keyaxis().prefix("src_").has("stamp"), "keyaxis().prefix should exclude non-matching keys");
+  expect(prefixed.keyaxis().prefix("src_").contains("src_id"), "keyaxis().prefix should keep prefixed keys");
+  expect(!prefixed.keyaxis().prefix("src_").contains("stamp"), "keyaxis().prefix should exclude non-matching keys");
 
   const auto suffixed = Catalog(std::vector<std::pair<std::string, Stream>>{
       {"id_raw", base.keys("id")},
@@ -1530,8 +1530,8 @@ void test_catalog_construction_and_selection() {
       {"timestamp", base.keys("timestamp")},
   });
   expect(suffixed.keyaxis().suffix("_raw").nkeys() == 2, "keyaxis().suffix should filter matching keys");
-  expect(suffixed.keyaxis().suffix("_raw").has("id_raw"), "keyaxis().suffix should keep suffixed keys");
-  expect(!suffixed.keyaxis().suffix("_raw").has("timestamp"), "keyaxis().suffix should exclude non-matching keys");
+  expect(suffixed.keyaxis().suffix("_raw").contains("id_raw"), "keyaxis().suffix should keep suffixed keys");
+  expect(!suffixed.keyaxis().suffix("_raw").contains("timestamp"), "keyaxis().suffix should exclude non-matching keys");
 
   const auto h = base.head(2);
   const auto t = base.tail(2);
@@ -1566,7 +1566,7 @@ void test_catalog_construction_and_selection() {
   const auto renamed = base.rename({{"metric", "distance"}});
   expect(selected.nkeys() == 2, "select key count mismatch");
   expect(dropped.nkeys() == base.nkeys() - 1, "drop key count mismatch");
-  expect(renamed.has("distance"), "rename should create distance key");
+  expect(renamed.contains("distance"), "rename should create distance key");
 
   expect_throw([&]() { (void)base.keys({"missing_key"}); }, "keys unknown key should throw");
 
@@ -1829,7 +1829,7 @@ void test_catalog_sort_group_missing() {
   expect(city_distinct.size() == 3, "Catalog::distinct(key) should delegate to Stream::distinct");
   const auto selected_distinct = base.keys({"city"}).distinct();
   expect(selected_distinct.keys("city").size() == 3, "Catalog::distinct(keys) should transform selected key");
-  expect(selected_distinct.nkeys() == 1 && selected_distinct.has("city"),
+  expect(selected_distinct.nkeys() == 1 && selected_distinct.contains("city"),
          "Catalog::distinct(keys) should keep the projected key set");
 
   const auto city_freq = base.keys("city").freq();
@@ -1837,7 +1837,7 @@ void test_catalog_sort_group_missing() {
   expect(city_freq.has_label(), "Catalog::freq(key) result should carry value labels");
   const auto selected_freq = base.keys({"city"}).freq({.top = 2});
   expect(selected_freq.keys("city").size() == 2, "Catalog::freq(keys, top_n) should limit selected frequency");
-  expect(selected_freq.nkeys() == 1 && selected_freq.has("city"),
+  expect(selected_freq.nkeys() == 1 && selected_freq.contains("city"),
          "Catalog::freq(keys, top_n) should keep the projected key set");
 
   const auto city_ndistinct = base.keys("city").ndistinct();
@@ -1889,7 +1889,7 @@ void test_catalog_aggregates_apply_text_merge() {
       {"bonus", Stream(pluss::make_series(std::vector<double>{100, 200, 300, 400, 500}, {5}))},
   });
   const auto merged = base.merge(right, "id", "inner");
-  expect(merged.has("bonus"), "merge should include right-side feature");
+  expect(merged.contains("bonus"), "merge should include right-side feature");
   expect(merged.nentries() == 5, "merge row count mismatch");
   // merge supports left/right/outer too, and never drops a record silently.
   const auto first_two = right.head(2);
@@ -1929,13 +1929,13 @@ void test_catalog_aggregates_apply_text_merge() {
   const auto text_tfidf = base.tfidf("text");
 
   expect(text_clean.nentries() == 5, "clean should preserve row count");
-  expect(keywords.has("keyword") && keywords.has("count"), "keywords should emit keyword/count");
-  expect(similarity.has("text__city_similarity"), "similarity key mismatch");
+  expect(keywords.contains("keyword") && keywords.contains("count"), "keywords should emit keyword/count");
+  expect(similarity.contains("text__city_similarity"), "similarity key mismatch");
   expect(text_filtered.nentries() == 2, "grep('rain') row count mismatch");
-  expect(text_features.has("text_char_len"), "featurize missing text_char_len");
-  expect(text_features.has("text_word_count"), "featurize missing text_word_count");
+  expect(text_features.contains("text_char_len"), "featurize missing text_char_len");
+  expect(text_features.contains("text_word_count"), "featurize missing text_word_count");
   expect(text_stats.nentries() == 1, "stats should produce one row");
-  expect(text_tfidf.has("text_tfidf_norm"), "tfidf should add norm feature");
+  expect(text_tfidf.contains("text_tfidf_norm"), "tfidf should add norm feature");
 }
 
 void test_catalog_mutation_tabelize_io() {
@@ -1959,10 +1959,10 @@ void test_catalog_mutation_tabelize_io() {
       "flag"_k = Stream(pluss::make_series(std::vector<double>{0, 1, 0, 1, 0}, {5})),
   });
   base = base.drop({"flag"});
-  expect(base.has("id_plus"), "set should add id_plus");
-  expect(base.has("city_copy"), "set_ should add city_copy");
-  expect(base.has("ones"), "set should add ones");
-  expect(!base.has("flag"), "drop should remove flag");
+  expect(base.contains("id_plus"), "set should add id_plus");
+  expect(base.contains("city_copy"), "set_ should add city_copy");
+  expect(base.contains("ones"), "set should add ones");
+  expect(!base.contains("flag"), "drop should remove flag");
 
   pluss::kindle::TabelizePolicy policy;
   policy.align = pluss::kindle::Align::Inner;
@@ -2028,7 +2028,7 @@ void test_catalog_mutation_tabelize_io() {
   pluss::loader::ReadCsvOptions opts;
   opts.ncases = 24;
   const auto keyed = Catalog::load_labeled(data_file("bank-full.csv").string(), "job", opts);
-  expect(keyed.has("_label"), "load_labeled should materialize _label key");
+  expect(keyed.contains("_label"), "load_labeled should materialize _label key");
 
   const auto from_json = Catalog::from_json(
       R"([
@@ -2124,7 +2124,7 @@ void test_archive_to_table_bridge() {
   const auto renamed = archive.rename("city", "town");
   expect(selected.catalog(0).nkeys() == 2, "Archive::keys(names) should project each catalog");
   expect(dropped.catalog(0).nkeys() == 5, "Archive::drop should delegate to catalogs");
-  expect(renamed.catalog(0).has("town"), "Archive::rename should delegate to catalogs");
+  expect(renamed.catalog(0).contains("town"), "Archive::rename should delegate to catalogs");
   expect(archive.keyaxis().series().catalog(0).nkeys() == 2, "Archive::keyaxis().series projection mismatch");
   expect(archive.keyaxis().like("time").catalog(0).nkeys() == 2, "Archive::keyaxis().like selection mismatch");
   const auto& cat0 = archive.catalog(0);
@@ -2142,7 +2142,7 @@ void test_archive_to_table_bridge() {
   });
   expect(archive_prefixed.keyaxis().prefix("src_").catalog(0).nkeys() == 2,
          "Archive::keyaxis().prefix should filter matching keys");
-  expect(!archive_prefixed.keyaxis().prefix("src_").catalog(0).has("stamp"),
+  expect(!archive_prefixed.keyaxis().prefix("src_").catalog(0).contains("stamp"),
          "Archive::keyaxis().prefix should exclude non-matching keys");
   const auto archive_suffixed = pluss::kindle::Archive({
       Catalog(std::vector<std::pair<std::string, Stream>>{
@@ -2158,7 +2158,7 @@ void test_archive_to_table_bridge() {
   });
   expect(archive_suffixed.keyaxis().suffix("_raw").catalog(0).nkeys() == 2,
          "Archive::keyaxis().suffix should filter matching keys");
-  expect(!archive_suffixed.keyaxis().suffix("_raw").catalog(0).has("timestamp"),
+  expect(!archive_suffixed.keyaxis().suffix("_raw").catalog(0).contains("timestamp"),
          "Archive::keyaxis().suffix should exclude non-matching keys");
 
   const auto filled = archive.keys({"metric"}).fillnull(0.0);
@@ -2680,7 +2680,7 @@ void test_ragged_binary() {
   // Catalog level.
   const Catalog cat(std::vector<std::pair<std::string, Stream>>{{"x", a}, {"y", b}});
   const auto out = cat.combine("x", "y", "+");
-  expect(out.has("x+y") && out.get("x+y")->size() == 3 && out.get("x")->size() == 5 && out.get("y")->size() == 3,
+  expect(out.contains("x+y") && out.get("x+y")->size() == 3 && out.get("x")->size() == 5 && out.get("y")->size() == 3,
          "combine adds the result (where both operands have entries) and leaves the operands ragged");
   expect_throw([&] { (void)cat.combine("x", "nope", "+"); }, "combine rejects unknown keys");
 }
@@ -3184,6 +3184,11 @@ void test_catalog_rows() {
     expect(c.tabelize(kPadded).equals(d), std::string("row operation matches DataFrame: ") + std::string(what));
   };
   same(ct.arrange({"a"}), df.arrange({"a"}), "arrange");
+  // has(value) is DataFrame's: per-cell flags (field presence is contains).
+  same(ct.has(1.0), df.has(1.0), "has a number");
+  same(ct.has(Stream(pluss::make_series(std::vector<double>{1, 5}))), df.has(Shelf(pluss::make_series(std::vector<double>{1, 5}))),
+       "has any of several values");
+  expect(ct.contains("a") && !ct.contains("zzz"), "contains is field presence");
   same(ct.arrange({"a", "b"}, false), df.arrange({"a", "b"}, false), "arrange descending, two keys");
   same(ct.top("a", 2), df.top("a", 2), "top");
   same(ct.bottom("a", 2), df.bottom("a", 2), "bottom");

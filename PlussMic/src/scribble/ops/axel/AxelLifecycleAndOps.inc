@@ -132,7 +132,7 @@ Axel Axel::rename(std::string_view from, std::string_view to) const {
 bool Axel::has(std::string_view field) const {
   PLUSS_CHECK(defined(), "Axel: undefined handle");
   for (std::int64_t i = 0; i < depth(); ++i) {
-    if (registry(i).has(field)) return true;
+    if (registry(i).contains(field)) return true;
   }
   return false;
 }

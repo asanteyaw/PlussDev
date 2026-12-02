@@ -5,7 +5,7 @@ Registry registry_map_selected(const Registry& base, const std::vector<std::stri
   PLUSS_CHECK(base.defined(), "Registry: undefined handle");
   PLUSS_CHECK(!keys.empty(), "Registry: at least one field is required");
   for (const auto& key : keys) {
-    PLUSS_CHECK(base.has(key), "Registry: unknown field '" + key + "'", key, base.fields());
+    PLUSS_CHECK(base.contains(key), "Registry: unknown field '" + key + "'", key, base.fields());
   }
   return base.fields(keys).map(std::function<Slot(const Slot&)>(std::forward<Fn>(fn)));
 }

@@ -74,7 +74,7 @@ struct TimeColumn {
 
 TimeColumn load_time(const Catalog& catalog, const std::string& feature, std::string_view table,
                      std::string_view where) {
-  PLUSS_CHECK(catalog.has(feature), pluss::tils::OutputEngine::format("{}: time field '{}' is missing on table '{}'", where, feature, table));
+  PLUSS_CHECK(catalog.contains(feature), pluss::tils::OutputEngine::format("{}: time field '{}' is missing on table '{}'", where, feature, table));
   const auto stream = catalog.keys(feature);
   PLUSS_CHECK(stream.kind() == StreamKind::Timeline,
               pluss::tils::OutputEngine::format("{}: time field '{}' on table '{}' must be a Timeline stream", where, feature, table));
@@ -200,7 +200,7 @@ Catalog LocusPull::collect() const {
   };
 
   for (const auto& f : fields) {
-    PLUSS_CHECK(table(f.table).catalog.has(f.feature),
+    PLUSS_CHECK(table(f.table).catalog.contains(f.feature),
                 pluss::tils::OutputEngine::format("{}: unknown feature '{}' on table '{}'", where, f.feature, f.table));
   }
   const std::int64_t n = table(root_).layout.domain();

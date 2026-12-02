@@ -147,7 +147,7 @@ Catalog Catalog::drop(const std::vector<std::string>& field_names) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   const auto drop_set = normalize_name_set(field_names);
   for (const auto& n : drop_set) {
-    PLUSS_CHECK(has(n), "Catalog::drop: unknown key '" + n + "'", n, keys());
+    PLUSS_CHECK(contains(n), "Catalog::drop: unknown key '" + n + "'", n, keys());
   }
   std::vector<std::pair<std::string, Stream>> kept;
   kept.reserve(static_cast<std::size_t>(nstreams()));
@@ -195,7 +195,7 @@ Catalog Catalog::rename(const std::unordered_map<std::string, std::string>& mapp
   }
 
   for (const auto& [old_key, _] : mapping) {
-    PLUSS_CHECK(has(old_key), "Catalog::rename: unknown key '" + old_key + "'");
+    PLUSS_CHECK(contains(old_key), "Catalog::rename: unknown key '" + old_key + "'");
   }
   return carry_policy(Catalog(std::move(out)), *this);
 }
@@ -233,7 +233,7 @@ Catalog Catalog::sort(const std::vector<std::string>& fields,
               "Catalog::sort: ascending size must be 0 or equal to fields size");
   std::vector<pluss::table::DataFrame::ArrangeSpec> specs;
   for (std::size_t i = 0; i < names.size(); ++i) {
-    PLUSS_CHECK(has(names[i]), "Catalog::sort: unknown key '" + names[i] + "'", names[i], keys());
+    PLUSS_CHECK(contains(names[i]), "Catalog::sort: unknown key '" + names[i] + "'", names[i], keys());
     specs.push_back({names[i], ascending.empty() ? true : static_cast<bool>(ascending[i]), true});
   }
   return CatalogSortBuilder(*this).by(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec>(specs)).yield();
@@ -679,6 +679,19 @@ Catalog Catalog::eq(std::string_view other) const {
   return transform([=](const Stream& s) { return s.eq(text); });
 }
 
+Catalog Catalog::has(double value) const { return eq(value); }
+
+Catalog Catalog::has(std::string_view value) const { return eq(value); }
+
+Catalog Catalog::has(const Stream& values) const {
+  PLUSS_CHECK(values.defined(), "Catalog::has: values are undefined");
+  const auto probe = values.to_shelf();
+  return transform([&](const Stream& s) {
+    auto flags = Stream::from_shelf(pluss::table::detail::clear_labels(s.to_shelf().has(probe)));
+    return s.has_label() ? flags.with_label(*s.label()) : flags;
+  });
+}
+
 Catalog Catalog::ne(double other) const {
   return transform([=](const Stream& s) { return s.ne(other); });
 }
@@ -1019,7 +1032,7 @@ Catalog catalog_apply_keys(const Catalog& catalog, pluss::msharp::RangeView::Of<
   std::unordered_set<std::string> chosen;
   for (const auto& name : names) {
     const std::string key(name);
-    PLUSS_CHECK(catalog.has(key), std::string(where) + ": unknown key '" + key + "'", key, catalog.keys());
+    PLUSS_CHECK(catalog.contains(key), std::string(where) + ": unknown key '" + key + "'", key, catalog.keys());
     PLUSS_CHECK(applies(catalog.keys(key)), std::string(where) + ": key '" + key + "' " + std::string(need));
     chosen.insert(key);
   }

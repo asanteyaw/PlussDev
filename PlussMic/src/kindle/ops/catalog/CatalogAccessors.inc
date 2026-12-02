@@ -347,7 +347,7 @@ std::vector<std::string> catalog_resolve_plot_keys(const Catalog& base,
   }
   out.reserve(keys.size());
   for (const auto key : keys) {
-    PLUSS_CHECK(base.has(key), std::string(where) + ": unknown key '" + std::string(key) + "'", key, base.keys());
+    PLUSS_CHECK(base.contains(key), std::string(where) + ": unknown key '" + std::string(key) + "'", key, base.keys());
     out.emplace_back(key);
   }
   return out;
@@ -428,7 +428,7 @@ Studio catalog_make_xy_figure_aligned(const Catalog& base,
   const auto resolved_x = catalog_resolve_x_key(x_key, plot_options);
   const auto names = catalog_resolve_plot_keys(base, y_keys, where, style_options.keys, accessor_keys, true, resolved_x);
   if (resolved_x.has_value()) {
-    PLUSS_CHECK(base.has(*resolved_x), std::string(where) + ": unknown x key '" + std::string(*resolved_x) + "'");
+    PLUSS_CHECK(base.contains(*resolved_x), std::string(where) + ": unknown x key '" + std::string(*resolved_x) + "'");
   }
 
   auto fig = make_catalog_studio();
@@ -787,13 +787,13 @@ pluss::pl::Studio CatalogPlotAccessor::scatter(std::string_view x_key,
                                                std::optional<std::string_view> hue_key,
                                                const CatalogScatterPlotOptions& options) const {
   constexpr std::string_view where = "Catalog::plot().scatter";
-  PLUSS_CHECK(base_.has(x_key), std::string(where) + ": unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), std::string(where) + ": unknown y key '" + std::string(y_key) + "'");
+  PLUSS_CHECK(base_.contains(x_key), std::string(where) + ": unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.contains(y_key), std::string(where) + ": unknown y key '" + std::string(y_key) + "'");
   const auto resolved_hue = catalog_resolve_hue_key(hue_key, options_);
   std::vector<std::string> keys{std::string(x_key), std::string(y_key)};
   std::vector<std::string> hue_values;
   if (resolved_hue.has_value()) {
-    PLUSS_CHECK(base_.has(*resolved_hue), std::string(where) + ": unknown hue key '" + std::string(*resolved_hue) + "'");
+    PLUSS_CHECK(base_.contains(*resolved_hue), std::string(where) + ": unknown hue key '" + std::string(*resolved_hue) + "'");
     const auto hue_shelf = base_.keys(*resolved_hue).to_shelf();
     PLUSS_CHECK(catalog_shelf_supports_hue(hue_shelf),
                 std::string(where) + ": hue key '" + std::string(*resolved_hue) + "' must be note-like or time-like");
@@ -1154,14 +1154,14 @@ pluss::pl::Studio CatalogPlot3DAccessor::scatter(std::string_view x_key,
                                                  std::optional<std::string_view> size_key,
                                                  std::optional<std::string_view> color_key,
                                                  const CatalogScatter3DPlotOptions& options) const {
-  PLUSS_CHECK(base_.has(x_key), "Catalog::plot3d().scatter: unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().scatter: unknown y key '" + std::string(y_key) + "'");
-  PLUSS_CHECK(base_.has(z_key), "Catalog::plot3d().scatter: unknown z key '" + std::string(z_key) + "'");
+  PLUSS_CHECK(base_.contains(x_key), "Catalog::plot3d().scatter: unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.contains(y_key), "Catalog::plot3d().scatter: unknown y key '" + std::string(y_key) + "'");
+  PLUSS_CHECK(base_.contains(z_key), "Catalog::plot3d().scatter: unknown z key '" + std::string(z_key) + "'");
   if (size_key.has_value()) {
-    PLUSS_CHECK(base_.has(*size_key), "Catalog::plot3d().scatter: unknown size key '" + std::string(*size_key) + "'");
+    PLUSS_CHECK(base_.contains(*size_key), "Catalog::plot3d().scatter: unknown size key '" + std::string(*size_key) + "'");
   }
   if (color_key.has_value()) {
-    PLUSS_CHECK(base_.has(*color_key), "Catalog::plot3d().scatter: unknown color key '" + std::string(*color_key) + "'");
+    PLUSS_CHECK(base_.contains(*color_key), "Catalog::plot3d().scatter: unknown color key '" + std::string(*color_key) + "'");
   }
 
   // Keys may be ragged relative to each other (Catalog enforces per-key type
@@ -1225,9 +1225,9 @@ pluss::pl::Studio CatalogPlot3DAccessor::line(std::string_view x_key,
                                               std::string_view y_key,
                                               std::string_view z_key,
                                               const CatalogLine3DPlotOptions& options) const {
-  PLUSS_CHECK(base_.has(x_key), "Catalog::plot3d().line: unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().line: unknown y key '" + std::string(y_key) + "'");
-  PLUSS_CHECK(base_.has(z_key), "Catalog::plot3d().line: unknown z key '" + std::string(z_key) + "'");
+  PLUSS_CHECK(base_.contains(x_key), "Catalog::plot3d().line: unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.contains(y_key), "Catalog::plot3d().line: unknown y key '" + std::string(y_key) + "'");
+  PLUSS_CHECK(base_.contains(z_key), "Catalog::plot3d().line: unknown z key '" + std::string(z_key) + "'");
 
   const std::vector<std::string> keys{std::string(x_key), std::string(y_key), std::string(z_key)};
   const auto columns =
@@ -1262,8 +1262,8 @@ pluss::pl::Studio CatalogPlot3DAccessor::hist(std::string_view x_key,
 pluss::pl::Studio CatalogPlot3DAccessor::hist(std::string_view x_key,
                                               std::string_view y_key,
                                               const CatalogHist3DPlotOptions& options) const {
-  PLUSS_CHECK(base_.has(x_key), "Catalog::plot3d().hist: unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().hist: unknown y key '" + std::string(y_key) + "'");
+  PLUSS_CHECK(base_.contains(x_key), "Catalog::plot3d().hist: unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.contains(y_key), "Catalog::plot3d().hist: unknown y key '" + std::string(y_key) + "'");
 
   const std::vector<std::string> keys{std::string(x_key), std::string(y_key)};
   const auto columns =
@@ -1315,9 +1315,9 @@ pluss::pl::Studio CatalogPlot3DAccessor::surface(std::string_view x_key,
                                                  std::string_view z_key,
                                                  pluss::table::DataFrame::GroupOp op,
                                                  const pluss::table::Surface3DPlotOptions& options) const {
-  PLUSS_CHECK(base_.has(x_key), "Catalog::plot3d().surface: unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().surface: unknown y key '" + std::string(y_key) + "'");
-  PLUSS_CHECK(base_.has(z_key), "Catalog::plot3d().surface: unknown z key '" + std::string(z_key) + "'");
+  PLUSS_CHECK(base_.contains(x_key), "Catalog::plot3d().surface: unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.contains(y_key), "Catalog::plot3d().surface: unknown y key '" + std::string(y_key) + "'");
+  PLUSS_CHECK(base_.contains(z_key), "Catalog::plot3d().surface: unknown z key '" + std::string(z_key) + "'");
   return base_.keys({x_key, y_key, z_key}).tabelize(complete_triples()).plot3d(options_).surface(x_key, y_key, z_key, op, options);
 }
 
@@ -1326,9 +1326,9 @@ pluss::pl::Studio CatalogPlot3DAccessor::wireframe(std::string_view x_key,
                                                    std::string_view z_key,
                                                    pluss::table::DataFrame::GroupOp op,
                                                    const pluss::table::Wireframe3DPlotOptions& options) const {
-  PLUSS_CHECK(base_.has(x_key), "Catalog::plot3d().wireframe: unknown x key '" + std::string(x_key) + "'");
-  PLUSS_CHECK(base_.has(y_key), "Catalog::plot3d().wireframe: unknown y key '" + std::string(y_key) + "'");
-  PLUSS_CHECK(base_.has(z_key), "Catalog::plot3d().wireframe: unknown z key '" + std::string(z_key) + "'");
+  PLUSS_CHECK(base_.contains(x_key), "Catalog::plot3d().wireframe: unknown x key '" + std::string(x_key) + "'");
+  PLUSS_CHECK(base_.contains(y_key), "Catalog::plot3d().wireframe: unknown y key '" + std::string(y_key) + "'");
+  PLUSS_CHECK(base_.contains(z_key), "Catalog::plot3d().wireframe: unknown z key '" + std::string(z_key) + "'");
   return base_.keys({x_key, y_key, z_key}).tabelize(complete_triples()).plot3d(options_).wireframe(x_key, y_key, z_key, op, options);
 }
 
@@ -1338,7 +1338,7 @@ CatalogKeyAccessor::CatalogKeyAccessor(Catalog base, std::vector<std::string> ke
   if (base_.empty()) return;
   PLUSS_CHECK(!keys_.empty(), "Catalog::keys: at least one key is required");
   for (const auto& key : keys_) {
-    PLUSS_CHECK(base_.has(key), "Catalog::keys: unknown key '" + key + "'", key, base_.keys());
+    PLUSS_CHECK(base_.contains(key), "Catalog::keys: unknown key '" + key + "'", key, base_.keys());
   }
 }
 

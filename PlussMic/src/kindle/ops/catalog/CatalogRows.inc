@@ -665,8 +665,8 @@ Catalog Catalog::similarity(std::string_view field1,
   const auto right_name = trim_copy(field2);
   PLUSS_CHECK(!left_name.empty() && !right_name.empty(),
               "Catalog::similarity: field names cannot be empty");
-  PLUSS_CHECK(has(left_name), "Catalog::similarity: unknown field '" + left_name + "'", left_name, keys());
-  PLUSS_CHECK(has(right_name), "Catalog::similarity: unknown field '" + right_name + "'", right_name, keys());
+  PLUSS_CHECK(contains(left_name), "Catalog::similarity: unknown field '" + left_name + "'", left_name, keys());
+  PLUSS_CHECK(contains(right_name), "Catalog::similarity: unknown field '" + right_name + "'", right_name, keys());
   PLUSS_CHECK(lowercase_copy(trim_copy(method)) == "cosine",
               "Catalog::similarity currently supports only method='cosine'");
 

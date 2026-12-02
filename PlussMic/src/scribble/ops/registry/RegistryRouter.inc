@@ -119,7 +119,7 @@ Registry RegistryAccess::filtered(const Registry& registry, const std::function<
 
 Registry RegistryAccess::cells(const Registry& registry, std::string_view key, std::span<const std::int64_t> indices,
                                std::string_view where) {
-  PLUSS_CHECK(registry.has(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());
+  PLUSS_CHECK(registry.contains(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());
   return each(registry, [&](RegistryField f) -> std::optional<RegistryField> {
     if (f.name != key) return f;
     f.slot = f.slot.take(indices);
@@ -130,7 +130,7 @@ Registry RegistryAccess::cells(const Registry& registry, std::string_view key, s
 
 Registry RegistryAccess::grow(const Registry& registry, std::string_view key, const Slot& grown,
                               std::string_view where) {
-  PLUSS_CHECK(registry.has(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());
+  PLUSS_CHECK(registry.contains(key), std::string(where) + ": unknown field '" + std::string(key) + "'", key, registry.fields());
   return each(registry, [&](RegistryField f) -> std::optional<RegistryField> {
     if (f.name != key) return f;
     PLUSS_CHECK(!f.label, std::string(where) + ": field '" + f.name +
@@ -289,7 +289,7 @@ Registry RegistryAccess::fieldwise(const Registry& registry, const FieldwiseOp& 
                                    const std::optional<Policy::Kinds>& passed) {
   PLUSS_CHECK(registry.defined(), op.where + ": registry undefined");
   for (const auto& name : op.only) {
-    PLUSS_CHECK(registry.has(name), op.where + ": unknown field '" + name + "'");
+    PLUSS_CHECK(registry.contains(name), op.where + ": unknown field '" + name + "'");
   }
   const std::unordered_set<std::string> only(op.only.begin(), op.only.end());
   const auto applies = [&](const RegistryField& f) { return only.empty() || only.contains(f.name); };
@@ -373,7 +373,7 @@ std::string RowView::key(std::string_view field) const {
 RowView RegistryAccess::view(const Registry& registry, std::string_view where, const RowsOptions& options) {
   PLUSS_CHECK(registry.defined(), std::string(where) + ": registry undefined");
   for (const auto& name : options.reads) {
-    PLUSS_CHECK(registry.has(name), std::string(where) + ": unknown field '" + name + "'", name, registry.fields());
+    PLUSS_CHECK(registry.contains(name), std::string(where) + ": unknown field '" + name + "'", name, registry.fields());
   }
   RowView view{pluss::kindle::Catalog{}, options.ragged};
   if (!options.positions && typed(registry)) {

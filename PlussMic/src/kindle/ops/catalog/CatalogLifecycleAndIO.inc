@@ -223,7 +223,7 @@ const std::vector<std::string>& Catalog::keys() const {
   return impl_ref_().keys_;
 }
 
-bool Catalog::has(std::string_view key) const {
+bool Catalog::contains(std::string_view key) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   return impl_ref_().key_to_pos_.find(std::string(key)) != impl_ref_().key_to_pos_.end();
 }

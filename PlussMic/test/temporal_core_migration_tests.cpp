@@ -298,14 +298,14 @@ void test_duration_stream_boundary() {
          "Registry-to-Catalog conversion must preserve Duration values");
   expect(catalog.keyaxis().duration().keys() == std::vector<std::string>{"elapsed"},
          "Catalog duration key selection must recognize Duration streams");
-  expect(registry.fieldaxis().duration().has("elapsed"),
+  expect(registry.fieldaxis().duration().contains("elapsed"),
          "Registry duration field selection must recognize Duration slots");
   const pluss::scribble::Axel axel(std::vector<pluss::scribble::Registry>{registry});
-  expect(axel.fieldaxis().duration().registry(0).has("elapsed"),
+  expect(axel.fieldaxis().duration().registry(0).contains("elapsed"),
          "Axel duration field selection must preserve each registry");
   const pluss::kindle::Archive archive(
       std::vector<pluss::kindle::Catalog>{catalog});
-  expect(archive.keyaxis().duration().catalog(0).has("elapsed"),
+  expect(archive.keyaxis().duration().catalog(0).contains("elapsed"),
          "Archive duration key selection must preserve each catalog");
 
   const auto missing = pluss::kindle::Stream(pluss::duration::nanos(

@@ -143,7 +143,7 @@ Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolic
   std::vector<Outcome> outcomes(names.size());
   std::int64_t total = 0, biggest = 0, shared = 0;
   for (const auto& key : names) {
-    if (!rhs.has(key)) continue;
+    if (!rhs.contains(key)) continue;
     const auto cells = lhs.keys(key).size();
     ++shared;
     total += cells;
@@ -154,7 +154,7 @@ Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolic
     auto& outcome = outcomes[static_cast<std::size_t>(i)];
     try {
       const auto left = lhs.keys(key);
-      if (!rhs.has(key)) {
+      if (!rhs.contains(key)) {
         outcome.stream = left;
         return;
       }
@@ -185,7 +185,7 @@ Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolic
     out.emplace_back(names[i], std::move(*outcomes[i].stream));
   }
   for (const auto& key : rhs.keys())
-    if (!lhs.has(key)) out.emplace_back(key, rhs.keys(key));
+    if (!lhs.contains(key)) out.emplace_back(key, rhs.keys(key));
   return carry_policy(Catalog(std::move(out)), lhs);
 }
 
@@ -272,7 +272,7 @@ Catalog Catalog::update(const Catalog& other, bool overwrite) const {
   out.reserve(keys().size());
   for (const auto& key : keys()) {
     const auto mine = this->keys(key);
-    if (!other.has(key)) {
+    if (!other.contains(key)) {
       out.emplace_back(key, mine);
       continue;
     }
@@ -329,7 +329,7 @@ Catalog Catalog::conform(const Catalog& other) const {
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(keys().size());
   for (const auto& key : other.keys()) {
-    PLUSS_CHECK(has(key), "Catalog::conform: missing key '" + key + "'");
+    PLUSS_CHECK(contains(key), "Catalog::conform: missing key '" + key + "'");
     auto stream = this->keys(key);
     const auto target = other.keys(key);
     if (stream.has_label() && target.has_label()) stream = stream.lbl().align(*target.label());

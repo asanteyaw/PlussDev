@@ -237,7 +237,7 @@ Catalog Archive::aggregate_depth(const std::function<Catalog(const std::vector<C
 bool Archive::has(std::string_view key) const {
   PLUSS_CHECK(defined(), "Archive: undefined handle");
   for (const auto& catalog : impl_ref_().catalogs_) {
-    if (!catalog.has(key)) return false;
+    if (!catalog.contains(key)) return false;
   }
   return true;
 }

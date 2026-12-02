@@ -171,7 +171,7 @@ pluss::pl::Studio catalog_stacked_plot(const Catalog& base, pluss::msharp::Range
                                        const KeySelection& accessor_keys, const CatalogOptions& options,
                                        std::string_view where, Draw&& draw) {
   const auto resolved_x = catalog_resolve_x_key(x_key, plot_options);
-  if (resolved_x) PLUSS_CHECK(base.has(*resolved_x), std::string(where) + ": unknown x key '" + std::string(*resolved_x) + "'");
+  if (resolved_x) PLUSS_CHECK(base.contains(*resolved_x), std::string(where) + ": unknown x key '" + std::string(*resolved_x) + "'");
   const auto names = catalog_resolve_plot_keys(base, y_keys, where, options.keys, accessor_keys, true, resolved_x);
   std::vector<std::string> keys;
   if (resolved_x) keys.emplace_back(*resolved_x);

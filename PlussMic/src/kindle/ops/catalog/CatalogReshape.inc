@@ -489,7 +489,7 @@ Catalog Catalog::aggregate(pluss::msharp::RangeView::Of<pluss::table::DataFrame:
   std::vector<std::pair<std::string, Shelf>> columns;
   std::optional<Shelf> label;
   for (const auto& spec : specs) {
-    PLUSS_CHECK(has(spec.feature), "Catalog::aggregate: unknown key '" + spec.feature + "'", spec.feature, keys());
+    PLUSS_CHECK(contains(spec.feature), "Catalog::aggregate: unknown key '" + spec.feature + "'", spec.feature, keys());
     const DataFrame one({{spec.feature, pluss::table::detail::clear_labels(keys(spec.feature).to_shelf())}});
     const std::array<pluss::table::DataFrame::SummarySpec, 1> single{spec};
     const DataFrame result = one.aggregate(pluss::msharp::RangeView::Of<pluss::table::DataFrame::SummarySpec>(single));

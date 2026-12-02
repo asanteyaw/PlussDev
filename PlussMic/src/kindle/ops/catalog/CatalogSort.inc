@@ -32,7 +32,7 @@ CatalogSortBuilder CatalogSortBuilder::with_(Step step, std::vector<std::string>
   auto out = *this;
   out.steps_.push_back(std::move(step));
   for (auto& key : keys) {
-    PLUSS_CHECK(base_.has(key), "Catalog::sort: unknown key '" + key + "'", key, base_.keys());
+    PLUSS_CHECK(base_.contains(key), "Catalog::sort: unknown key '" + key + "'", key, base_.keys());
     if (std::find(out.keys_.begin(), out.keys_.end(), key) == out.keys_.end()) out.keys_.push_back(std::move(key));
   }
   return out;

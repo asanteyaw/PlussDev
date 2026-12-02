@@ -232,13 +232,13 @@ void test_metadata_and_labels() {
   // set(field): a field's values become the labels (Catalog's rule), on typed and mixed registries alike.
   const Registry by_id({{"id", Slot({txt("p"), txt("q")})}, {"v", Slot({num(1), txt("one")})}});
   const auto keyed = by_id.labels().set("id");
-  expect(!keyed.has("id") && labels_of(keyed, "v") == std::vector<std::string>({"p", "q"}),
+  expect(!keyed.contains("id") && labels_of(keyed, "v") == std::vector<std::string>({"p", "q"}),
          "labels().set(field) labels the states and drops the field");
-  expect(by_id.labels().set("id", false).has("id"), "labels().set(field, false) keeps the field");
+  expect(by_id.labels().set("id", false).contains("id"), "labels().set(field, false) keeps the field");
 
   // reset(name): the labels become a field.
   const auto reset = mixed.labels().reset("state");
-  expect(reset.has("state") && !reset.labels().has(), "labels().reset(name) makes the labels a field");
+  expect(reset.contains("state") && !reset.labels().has(), "labels().reset(name) makes the labels a field");
 
   // align with a fill of any kind: a new label is a new state holding the fill in every field.
   const auto aligned = mixed.labels().align(Slot({txt("z"), txt("w")}), pluss::mic::FillValue("none"));
@@ -655,6 +655,12 @@ void test_row_operations() {
     for (const auto& key : want.keys())
       expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
   };
+  // has(value) is DataFrame's per-cell membership; contains is field presence.
+  same(rg.has(1.0), ct.has(1.0), "has a number");
+  same(rg.has(Slot(pluss::make_series(std::vector<double>{1.0, 5.0}))), ct.has(series({1.0, 5.0})), "has any of several values");
+  expect(rg.contains("a") && !rg.contains("zzz") && rg.contains_all({"a", "b"}) && !rg.contains_all({"a", "zzz"}) &&
+             rg.contains_any({"zzz", "c"}) && !rg.contains_any({"zzz"}),
+         "contains, contains_all and contains_any are field presence");
   const auto cond = pluss::make_series(std::vector<bool>{true, false, true, true, false});
   same(rg.filter(cond), ct.filter(cond), "filter");
   same(rg.where(cond), ct.where(cond), "where");

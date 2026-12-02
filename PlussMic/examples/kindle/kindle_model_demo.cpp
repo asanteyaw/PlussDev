@@ -146,7 +146,7 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
 
   std::cout << "selected keys: " << selected.nkeys()
             << ", dropped keys: " << dropped.nkeys()
-            << ", renamed has(distance): " << renamed.has("distance") << "\n";
+            << ", renamed has(distance): " << renamed.contains("distance") << "\n";
   std::cout << "sorted head id: " << sorted.keys("id").head(1).as_series().host<std::int64_t>()[0] << "\n";
   std::cout << "sorted_by rows: " << sorted_by.nentries()
             << ", grouped buckets: " << grouped.size()
@@ -169,7 +169,7 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
       {"bonus", pluss::kindle::Stream(pluss::make_series(std::vector<double>{100.0, 200.0, 300.0, 400.0, 500.0}, {5}))},
   });
   const auto merged = catalog.merge(right, "id");
-  std::cout << "merged has bonus: " << merged.has("bonus") << "\n";
+  std::cout << "merged has bonus: " << merged.contains("bonus") << "\n";
 
   auto applied = catalog.keys({"id"}).map([](const pluss::kindle::Stream& s) { return s + 10.0; });
   applied = applied.keys({"id"}).map([](const pluss::kindle::Stream& s) { return s * 2.0; });
@@ -185,11 +185,11 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
 
   std::cout << "text_clean rows: " << text_clean.nentries()
             << ", keywords rows: " << keywords.nentries()
-            << ", similarity key added: " << text_sim.has("text__city_similarity")
+            << ", similarity key added: " << text_sim.contains("text__city_similarity")
             << ", text_filter rows: " << text_filter.nentries()
             << ", text_feat keys: " << text_feat.nkeys()
             << ", text_stats rows: " << text_stats.nentries()
-            << ", tfidf key added: " << text_tfidf.has("text_tfidf_norm") << "\n";
+            << ", tfidf key added: " << text_tfidf.contains("text_tfidf_norm") << "\n";
 
   catalog = catalog.set("id_plus_one", catalog.keys("id") + 1.0);
   catalog.set_("city_copy", catalog.keys("city"));
@@ -291,7 +291,7 @@ void demo_loader_entrypoints() {
   pluss::loader::ReadCsvOptions key_opts;
   key_opts.ncases = 32;
   const auto keyed = pluss::kindle::Catalog::load_labeled(bank_path, "job", key_opts);
-  std::cout << "load_labeled has(_label): " << keyed.has("_label")
+  std::cout << "load_labeled has(_label): " << keyed.contains("_label")
             << ", rows: " << keyed.nentries() << "\n";
 
   try {

@@ -100,7 +100,7 @@ Registry drop_used(Registry out, const std::vector<std::string>& used, bool drop
   if (!drop) return out;
   std::vector<std::string> present;
   for (const auto& name : used)
-    if (out.has(name)) present.push_back(name);
+    if (out.contains(name)) present.push_back(name);
   return present.empty() ? out : out.drop(present);
 }
 

@@ -687,7 +687,7 @@ Stream Catalog::corr_with(const Catalog& other, pluss::table::ShelfCorrMethod me
   std::vector<std::string> names;
   std::optional<Stream> values;
   for (const auto& key : keys()) {
-    if (!other.has(key)) continue;
+    if (!other.contains(key)) continue;
     const auto v = this->keys(key).corr_with(other.keys(key), method, min_count).stream().clear_label();
     values = values ? values->append(v) : v;
     names.push_back(key);

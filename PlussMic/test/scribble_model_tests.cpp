@@ -928,7 +928,7 @@ void test_registry_methods() {
          "Registry::fields should return field names in storage order");
   expect(reg.shape() == std::make_pair<std::int64_t, std::int64_t>(5, 3),
          "Registry::shape should be (max field length, number of fields)");
-  expect(reg.has("ids"), "registry should have ids");
+  expect(reg.contains("ids"), "registry should have ids");
   expect(!reg.get("missing").has_value(), "registry get(missing) should return nullopt");
 
   const auto ragged = Registry({
@@ -957,7 +957,7 @@ void test_registry_methods() {
   expect(slice.fields("ids").size() == 3, "Registry::slice field size mismatch");
   expect(select.nfields() == 2, "Registry::fields field count mismatch");
   expect(drop.nfields() == 2, "Registry::drop field count mismatch");
-  expect(rename.has("location"), "Registry::rename should rename key");
+  expect(rename.contains("location"), "Registry::rename should rename key");
   expect_throw([&]() { (void)reg.fields({"unknown"}); }, "Registry::fields unknown key should throw");
 
   const auto applied = reg.set("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
@@ -1044,12 +1044,12 @@ void test_registry_methods() {
       {"all_null", Slot({pluss::series::null, pluss::series::null})},
       {"vacant", Slot({})},
   });
-  expect(axis_reg.fieldaxis().series().has("score"), "Registry::fieldaxis().series should select Series slots");
-  expect(axis_reg.fieldaxis().note().has("city"), "Registry::fieldaxis().note should select Note slots");
-  expect(axis_reg.fieldaxis().mixed().has("mixed"), "Registry::fieldaxis().mixed should select Mixed slots");
-  expect(axis_reg.fieldaxis().nulls().has("all_null"), "Registry::fieldaxis().nulls should select all-null slots");
-  expect(axis_reg.fieldaxis().empty().has("vacant"), "Registry::fieldaxis().empty should select empty slots");
-  expect(axis_reg.fieldaxis().prefix("sc").has("score"), "Registry::fieldaxis().prefix should filter by field prefix");
+  expect(axis_reg.fieldaxis().series().contains("score"), "Registry::fieldaxis().series should select Series slots");
+  expect(axis_reg.fieldaxis().note().contains("city"), "Registry::fieldaxis().note should select Note slots");
+  expect(axis_reg.fieldaxis().mixed().contains("mixed"), "Registry::fieldaxis().mixed should select Mixed slots");
+  expect(axis_reg.fieldaxis().nulls().contains("all_null"), "Registry::fieldaxis().nulls should select all-null slots");
+  expect(axis_reg.fieldaxis().empty().contains("vacant"), "Registry::fieldaxis().empty should select empty slots");
+  expect(axis_reg.fieldaxis().prefix("sc").contains("score"), "Registry::fieldaxis().prefix should filter by field prefix");
 
   const auto other = Registry({
       {"ids", Slot({as_series_i64(9)})},
@@ -1057,12 +1057,12 @@ void test_registry_methods() {
   });
   const auto combined = reg.combine(other, "_rhs");
   expect(combined.nfields() == 5, "Registry::combine field count mismatch");
-  expect(combined.has("ids_rhs"), "Registry::combine should suffix colliding key");
+  expect(combined.contains("ids_rhs"), "Registry::combine should suffix colliding key");
 
   const auto with_new = reg.set("status", Slot({as_note("ok"), as_note("ok")}));
-  expect(with_new.has("status"), "Registry::set should add new field");
+  expect(with_new.contains("status"), "Registry::set should add new field");
   reg.set_("city_copy", city);
-  expect(reg.has("city_copy"), "Registry::set_ should add new field");
+  expect(reg.contains("city_copy"), "Registry::set_ should add new field");
 
   expect(!reg.to_string().empty(), "Registry::to_string should not be empty");
   expect(!reg.to_json().empty(), "Registry::to_json should not be empty");
@@ -1099,7 +1099,7 @@ void test_scribble_lvalue_name_ranges() {
   const std::vector<std::string> keys{"ids", "city"};
   const auto selected = reg.fields(keys);
   expect(selected.nfields() == 2, "Registry lvalue fields should accept reusable key vectors");
-  expect(reg.has_all(keys), "Registry lvalue has_all should accept reusable key vectors");
+  expect(reg.contains_all(keys), "Registry lvalue has_all should accept reusable key vectors");
 
   const std::vector<std::string> score{"score"};
   const auto filled = reg.fields(score).fillnull(0.0);
@@ -1133,10 +1133,10 @@ void test_registry_loaders() {
       "3,3.5,2024-01-03T00:00:00Z,\n");
 
   const auto reg_csv = Registry::load_csv(csv_path.string());
-  expect(reg_csv.has("id"), "Registry::load_csv should load id");
-  expect(reg_csv.has("mixed"), "Registry::load_csv should load mixed");
-  expect(reg_csv.has("when"), "Registry::load_csv should load when");
-  expect(reg_csv.has("text"), "Registry::load_csv should load text");
+  expect(reg_csv.contains("id"), "Registry::load_csv should load id");
+  expect(reg_csv.contains("mixed"), "Registry::load_csv should load mixed");
+  expect(reg_csv.contains("when"), "Registry::load_csv should load when");
+  expect(reg_csv.contains("text"), "Registry::load_csv should load text");
   expect(reg_csv.fields("mixed").size() == 3, "Registry::load_csv should preserve field length");
 
   const auto& mixed0 = slot_cell(reg_csv.fields("mixed"), 0);
@@ -1171,7 +1171,7 @@ void test_registry_loaders() {
           {"txt_mode", "whitespace"},
           {"header", true},
       }));
-  expect(reg_txt.has("id"), "Registry::load_txt should load id");
+  expect(reg_txt.contains("id"), "Registry::load_txt should load id");
   expect(reg_txt.fields("id").size() == 3, "Registry::load_txt row count mismatch");
 
   const auto json_path = write_temp_text_file(
@@ -1179,7 +1179,7 @@ void test_registry_loaders() {
       "json",
       R"({"id":[1,2,3], "mixed":[10,"hello",3.5], "when":["2024-01-01T00:00:00Z",null,"2024-01-03T00:00:00Z"]})");
   const auto reg_json = Registry::load_json(json_path.string());
-  expect(reg_json.has("mixed"), "Registry::load_json should load mixed");
+  expect(reg_json.contains("mixed"), "Registry::load_json should load mixed");
   expect(reg_json.fields("mixed").size() == 3, "Registry::load_json row count mismatch");
   expect(is_series(slot_cell(reg_json.fields("mixed"), 0)), "Registry::load_json mixed[0] kind mismatch");
   expect(is_note(slot_cell(reg_json.fields("mixed"), 1)), "Registry::load_json mixed[1] kind mismatch");
@@ -1202,7 +1202,7 @@ void test_registry_loaders() {
   auto reg_json_table = write_temp_text_file("registry_save_json_table", "json", "");
   stream_compatible.save_json(reg_json_table.string());
   const auto reg_json_roundtrip = Registry::load_json(reg_json_table.string());
-  expect(reg_json_roundtrip.has("id"), "stream-compatible Registry::save_json roundtrip should preserve id field");
+  expect(reg_json_roundtrip.contains("id"), "stream-compatible Registry::save_json roundtrip should preserve id field");
 
   auto reg_save_txt = write_temp_text_file("registry_save_txt", "txt", "");
   stream_compatible.save_txt(reg_save_txt.string(), pluss::loader::config_from({{"header", true}}));
@@ -1252,19 +1252,19 @@ void test_axel_methods() {
   const auto mapped = axel.map([](const Registry& reg) {
     return reg.set("flag", Slot({as_series_bool(true), as_series_bool(false), as_series_bool(true)}));
   });
-  expect(mapped.registry(0).has("flag"), "Axel::map should transform registries");
+  expect(mapped.registry(0).contains("flag"), "Axel::map should transform registries");
   expect(axel.has("ids"), "Axel::has should scan registries");
   expect(!axel.has("missing"), "Axel::has should return false for absent fields");
 
   const auto selected = axel.fields({"ids"});
   expect(selected.registry(0).nfields() == 1, "Axel::fields should project keys");
   const auto dropped = axel.drop({"city"});
-  expect(!dropped.registry(0).has("city"), "Axel::drop should delegate to Registry");
+  expect(!dropped.registry(0).contains("city"), "Axel::drop should delegate to Registry");
   const auto renamed = axel.rename("city", "town");
-  expect(renamed.registry(0).has("town"), "Axel::rename should delegate to Registry");
+  expect(renamed.registry(0).contains("town"), "Axel::rename should delegate to Registry");
 
   const auto applied = axel.map([](const Registry& reg) {
-    if (!reg.has("ids")) return reg;
+    if (!reg.contains("ids")) return reg;
     return reg.set("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 2);
       return v;
@@ -1308,7 +1308,7 @@ void test_axel_methods() {
   expect(is_note(slot_cell(ax_cast_accessor.registry(0).fields("ids"), 0)),
          "Axel::fields(...).cast().note should delegate to Registry");
   const auto ax_fieldaxis = nullable_axel.fieldaxis().note();
-  expect(ax_fieldaxis.registry(0).has("city") && !ax_fieldaxis.registry(0).has("score"),
+  expect(ax_fieldaxis.registry(0).contains("city") && !ax_fieldaxis.registry(0).contains("score"),
          "Axel::fieldaxis().note should project per-registry note fields");
 
   const auto concat = axel.concat_depth(axel);

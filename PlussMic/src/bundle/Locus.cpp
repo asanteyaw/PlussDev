@@ -342,8 +342,8 @@ Locus& Locus::link_(const locus::Relationship& rel) {
   const auto& left = impl.catalogs_[impl.name_to_pos_.at(rel.left_table)];
   const auto& right = impl.catalogs_[impl.name_to_pos_.at(rel.right_table)];
   for (const auto& [lk, rk] : rel.keys) {
-    PLUSS_CHECK(left.has(lk), pluss::tils::OutputEngine::format("Locus::link: catalog '{}' has no key '{}'", rel.left_table, lk));
-    PLUSS_CHECK(right.has(rk), pluss::tils::OutputEngine::format("Locus::link: catalog '{}' has no key '{}'", rel.right_table, rk));
+    PLUSS_CHECK(left.contains(lk), pluss::tils::OutputEngine::format("Locus::link: catalog '{}' has no key '{}'", rel.left_table, lk));
+    PLUSS_CHECK(right.contains(rk), pluss::tils::OutputEngine::format("Locus::link: catalog '{}' has no key '{}'", rel.right_table, rk));
   }
 
   auto stored = rel;
@@ -451,10 +451,10 @@ LinkAudit audit_link(const detail::LocusImpl& src, const Relationship& rel, cons
     rk.push_back(b);
   }
   for (const auto& k : lk) {
-    if (!left.has(k)) return invalid(pluss::tils::OutputEngine::format("catalog '{}' has no key '{}'", rel.left_table, k));
+    if (!left.contains(k)) return invalid(pluss::tils::OutputEngine::format("catalog '{}' has no key '{}'", rel.left_table, k));
   }
   for (const auto& k : rk) {
-    if (!right.has(k)) return invalid(pluss::tils::OutputEngine::format("catalog '{}' has no key '{}'", rel.right_table, k));
+    if (!right.contains(k)) return invalid(pluss::tils::OutputEngine::format("catalog '{}' has no key '{}'", rel.right_table, k));
   }
 
   pluss::kindle::CatalogKeyAudit measured;
@@ -608,7 +608,7 @@ pluss::kindle::Catalog Locus::join(const locus::JoinPath& path,
     const auto resolved = relational::resolve_join(src.relationships_, step.from_table, step.to_table, hop,
                                                    "Locus::join");
     for (const auto& k : resolved.left_keys) {
-      PLUSS_CHECK(current.has(k), pluss::tils::OutputEngine::format("Locus::join: the accumulated result has no key '{}' for the hop "
+      PLUSS_CHECK(current.contains(k), pluss::tils::OutputEngine::format("Locus::join: the accumulated result has no key '{}' for the hop "
                                               "from '{}' (a column may have been renamed by an earlier suffix)",
                                               k, step.from_table));
     }
@@ -1091,7 +1091,7 @@ Catalog Locus::materialize(const locus::JoinPlan& plan, const locus::JoinOptions
                                                    step.spec, "Locus::materialize");
     if (resolved.how != JoinHow::Cross) {
       for (const auto& k : resolved.left_keys) {
-        PLUSS_CHECK(current.has(k), pluss::tils::OutputEngine::format("Locus::materialize: the accumulated result has no key '{}' for "
+        PLUSS_CHECK(current.contains(k), pluss::tils::OutputEngine::format("Locus::materialize: the accumulated result has no key '{}' for "
                                                 "the step from '{}' (a column may have been renamed by an "
                                                 "earlier suffix)", k, step.left_table));
       }

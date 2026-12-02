@@ -44,8 +44,8 @@ int main() {
     std::cout << "  " << name << " = " << value_of(merged, name) << "   (from " << source.at(name) << ")\n";
 
   // 3. Validate: required settings must be present.
-  std::cout << "has every required field (timeout, retries, region): " << (merged.has_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
-  std::cout << "has a proxy setting: " << (merged.has("proxy") ? "yes" : "no") << "\n";
+  std::cout << "has every required field (timeout, retries, region): " << (merged.contains_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
+  std::cout << "has a proxy setting: " << (merged.contains("proxy") ? "yes" : "no") << "\n";
   auto incomplete = overlay(site, user);
-  std::cout << "site + user alone has every required field: " << (incomplete.has_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
+  std::cout << "site + user alone has every required field: " << (incomplete.contains_all({"timeout", "retries", "region"}) ? "yes" : "no") << "\n";
 }

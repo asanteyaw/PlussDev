@@ -138,18 +138,18 @@ public:
   RegistryCastAccessor cast(const pluss::table::ShelfCastOptions& options) const;
   RegistryNoteAccessor nt() const;
   RegistryTimelineAccessor tl() const;
-  bool has(std::string_view key) const;
-  bool has_all(std::span<const std::string_view> keys) const;
-  bool has_all(std::initializer_list<std::string_view> keys) const;
+  bool contains(std::string_view key) const;
+  bool contains_all(std::span<const std::string_view> keys) const;
+  bool contains_all(std::initializer_list<std::string_view> keys) const;
   template <pluss::detail::StringViewNameRange NameRange>
-  bool has_all(const NameRange& keys) const {
-    return pluss::detail::with_name_span(keys, [&](auto names) { return has_all(names); });
+  bool contains_all(const NameRange& keys) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return contains_all(names); });
   }
-  bool has_any(std::span<const std::string_view> keys) const;
-  bool has_any(std::initializer_list<std::string_view> keys) const;
+  bool contains_any(std::span<const std::string_view> keys) const;
+  bool contains_any(std::initializer_list<std::string_view> keys) const;
   template <pluss::detail::StringViewNameRange NameRange>
-  bool has_any(const NameRange& keys) const {
-    return pluss::detail::with_name_span(keys, [&](auto names) { return has_any(names); });
+  bool contains_any(const NameRange& keys) const {
+    return pluss::detail::with_name_span(keys, [&](auto names) { return contains_any(names); });
   }
   std::optional<Slot> get(std::string_view key) const;
 
@@ -444,6 +444,12 @@ public:
   Registry rank(pluss::table::RankTieRule ties, pluss::table::RankNullRule nulls, bool ascending, bool percentage, const Policy::Kinds& kinds) const;
   Registry eq(double other) const;
   Registry eq(std::string_view other) const;
+  // DataFrame::has: a Bool state per cell, true where the cell is `value` (or is one of `values`, which needs fields
+  // of one kind each); an absent state stays absent. Field presence is contains(key).
+  Registry has(double value) const;
+  Registry has(std::string_view value) const;
+  Registry has(const char* value) const { return has(std::string_view{value != nullptr ? value : ""}); }
+  Registry has(const Slot& values) const;
   Registry ne(double other) const;
   Registry ne(std::string_view other) const;
   Registry ge(double other) const;

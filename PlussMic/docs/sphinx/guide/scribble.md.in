@@ -38,7 +38,7 @@ Defaults, a site override and a user override.
 
 @@example scribble_layered_config.cpp@@
 
-`combine` keeps both versions of a clashing field (the second under a suffix, `timeout_site`), which is merging but not overriding. Overriding is `set`, applied layer by layer from the lowest priority up, and the program prints the final value of every setting with the layer it came from: `timeout` and `region` from the site, `log` and `colour` from the user and `retries` from the defaults. `has_all` then validates that the required settings are present, and the site and user layers alone are not enough.
+`combine` keeps both versions of a clashing field (the second under a suffix, `timeout_site`), which is merging but not overriding. Overriding is `set`, applied layer by layer from the lowest priority up, and the program prints the final value of every setting with the layer it came from: `timeout` and `region` from the site, `log` and `colour` from the user and `retries` from the defaults. `contains_all` then validates that the required settings are present, and the site and user layers alone are not enough.
 
 ## Decisions
 

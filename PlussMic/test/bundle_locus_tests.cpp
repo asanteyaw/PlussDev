@@ -68,7 +68,7 @@ std::vector<double> values_of(const Catalog& c, std::string_view key) {
   return s->as_series().to(pluss::codem::ScalarType::Float64).host<double>();
 }
 
-bool has_key(const Catalog& c, std::string_view key) { return c.has(key); }
+bool has_key(const Catalog& c, std::string_view key) { return c.contains(key); }
 
 // customers 1..3; orders 10..13 (order 13 points at a customer that does not exist);
 // items belong to orders.
@@ -99,7 +99,7 @@ void test_construction_and_selection() {
          "keys keep construction order");
   expect(shop.has("orders") && !shop.has("nope"), "has() looks catalogs up by name");
   expect(shop.catalog("orders").nkeys() == 3, "catalog(name) returns the member");
-  expect(shop.catalog(-1).has("sku") && shop.catalog(0).has("name"), "catalog(index) supports negatives");
+  expect(shop.catalog(-1).contains("sku") && shop.catalog(0).contains("name"), "catalog(index) supports negatives");
   expect(shop.get("items").has_value() && !shop.get("nope").has_value(), "get() is the non-throwing lookup");
   expect_throw([&] { (void)shop.catalog("nope"); }, "unknown catalog name should throw");
   expect_throw([&] { (void)shop.catalog(3); }, "out-of-range catalog index should throw");
@@ -117,7 +117,7 @@ void test_construction_and_selection() {
   expect_throw([&] { (void)shop.select({"customers", "nope"}); }, "select of an unknown name should throw");
 
   const auto replaced = shop.with("items", shop.catalog("customers"));
-  expect(replaced.catalog("items").has("name") && shop.catalog("items").has("sku"),
+  expect(replaced.catalog("items").contains("name") && shop.catalog("items").contains("sku"),
          "with() replaces without touching the original");
   expect(shop.with("extra", shop.catalog("items")).ntables() == 4, "with() appends a new name");
   const auto smaller = shop.without("items");
@@ -415,23 +415,23 @@ void test_join_key_kinds_and_forms() {
   JoinSpec on_id;
   on_id.keys = {{"id", "id"}};
   const auto inner = pair.join("l", "r", on_id);
-  expect(inner.nkeys() == 3 && inner.has("id") && !inner.has("id_r"), "an inner join folds the shared key into one column");
+  expect(inner.nkeys() == 3 && inner.contains("id") && !inner.contains("id_r"), "an inner join folds the shared key into one column");
   JoinSpec outer = on_id;
   outer.how = JoinHow::Outer;
   const auto full = pair.join("l", "r", outer);
-  expect(full.has("id") && full.has("id_r"), "an outer join keeps both keys, so the right-only record's key survives");
+  expect(full.contains("id") && full.contains("id_r"), "an outer join keeps both keys, so the right-only record's key survives");
   expect(values_of(full, "id_r").size() == 3 && valid_of(full, "id_r") == std::vector<bool>({false, true, true}),
          "the right key column carries the right-only record");
   pluss::bundle::locus::JoinOptions keep_both;
   keep_both.coalesce_keys = false;
-  expect(pair.join("l", "r", on_id, keep_both).has("id_r"), "coalesce_keys=false keeps both key columns");
+  expect(pair.join("l", "r", on_id, keep_both).contains("id_r"), "coalesce_keys=false keeps both key columns");
 
   // Non-key collisions get the per-table suffix; if that still collides it is an error.
   Catalog dup1(Streams{{"id", nums({1.0})}, {"name", words({"left"})}});
   Catalog dup2(Streams{{"id", nums({1.0})}, {"name", words({"right"})}});
   const Locus dup({{"dup1", dup1}, {"dup2", dup2}});
   const auto suffixed = dup.join("dup1", "dup2", on_id);
-  expect(suffixed.has("name") && suffixed.has("name_dup2"), "a clashing column gets the right table's suffix");
+  expect(suffixed.contains("name") && suffixed.contains("name_dup2"), "a clashing column gets the right table's suffix");
   JoinSpec same_suffix = on_id;
   same_suffix.right_suffix = "";
   Catalog dup3(Streams{{"id", nums({1.0})}, {"name", words({"x"})}, {"name_dup2", words({"y"})}});
@@ -587,7 +587,7 @@ Locus make_feature_store() {
 
 // One column of a Nexus pull result against one native stream: same values, same nulls.
 void expect_same_column(const Catalog& native, const pluss::table::DataFrame& nexus, const std::string& name) {
-  expect(native.has(name) && nexus.get(name).has_value(), "both pulls should produce column '" + name + "'");
+  expect(native.contains(name) && nexus.get(name).has_value(), "both pulls should produce column '" + name + "'");
   const auto theirs = nexus.features(name);
   const auto mine = *native.get(name);
   const auto their_null = theirs.isnull().as_series().host<bool>();
@@ -810,7 +810,7 @@ void test_native_traverse_and_plans() {
   const auto root = shop.from("orders");
   expect(root.pick({"order_id"}).pick({"amount"}).collect().keys() == std::vector<std::string>({"amount"}),
          "a later pick replaces the earlier pick");
-  expect(root.drop({"amount"}).drop({"cust_id"}).collect().has("amount"),
+  expect(root.drop({"amount"}).drop({"cust_id"}).collect().contains("amount"),
          "a later drop replaces the earlier drop");
   expect(root.pick({}).collect().defined() && root.pick({}).collect().nkeys() == 0,
          "an empty pick produces a defined empty catalog");
