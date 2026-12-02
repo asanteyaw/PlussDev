@@ -65,6 +65,8 @@ The latest validated development build. It carries no version number and is repl
 - Error messages say what to do for the failures many checks share: a value that was never set, an empty function, duplicate names, positions out of range; a misspelled Catalog key or Registry field gets "Did you mean ...".
 - Fixed: a thread that started a parallel Series operation could, when work it ran itself started another one, overwrite the state the other threads were reading.
 
+- Notebook: your own headers work as in a C++ program. Put headers in `include/` (or beside the notebook) and their implementations in `src/` (or beside the header), then `#include "stochastic_vol/bs.h"` and use what it declares: the kernel finds the implementation, builds it into a library and loads it. The compiler's own include rules apply (`#pragma once`, `#ifndef` guards, `#if`). An edited implementation or header is picked up by the next cell, with no restart (the PlussII engine; with plain `clang-repl` an edited implementation needs a restart). The underline checker knows the notebook's folders. `pluss run` finds `include/` and the mirrored `src/` the same way.
+
 ## Names that changed
 
 Free functions now live in the lowercase namespaces, and the types hold only methods. These spellings were removed with no alias left behind:

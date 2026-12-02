@@ -49,7 +49,11 @@ def main():
 
     from jupyter_client.manager import start_new_kernel
 
-    km, kc = start_new_kernel(kernel_name="pluss", startup_timeout=600)
+    # The notebook's own folder, laid out as a project: headers in include/, their implementations in src/.
+    project = tempfile.mkdtemp(prefix="pluss_notebook_project_")
+    os.makedirs(os.path.join(project, "include", "mylib"))
+    os.makedirs(os.path.join(project, "src"))
+    km, kc = start_new_kernel(kernel_name="pluss", startup_timeout=600, cwd=project)
     kc.kernel_info()
     info = kc.get_shell_msg(timeout=60)["content"].get("language_info", {})
     check("the kernel reports the language its registration declares", info.get("name") == "cpp", info)
@@ -207,6 +211,35 @@ def main():
         check("a member's help comes from the documentation", r.get("found") and "Series::sum" in r["data"].get("text/plain", ""), r)
         r = hover("no_such_name_anywhere")
         check("a name with no page has no help popup", not r.get("found"), r)
+
+        # A notebook gives what a C++ script gives: include a header of your own, and its implementation is built.
+        def write(relative, text):
+            with open(os.path.join(project, relative), "w") as handle:
+                handle.write(text)
+
+        write("include/mylib/shape.h", "#pragma once\nint answer();\nstruct Box { int width; int height; };\ninline int area(const Box& b) { return b.width * b.height; }\n")
+        write("src/shape.cpp", '#include "mylib/shape.h"\nint answer() { return 41; }\n')
+        r = run('#include "mylib/shape.h"')
+        check("a header in include/ is found, and its implementation in src/ is built", r["error"] is None, r)
+        r = run("std::cout << answer() << ' ' << area(Box{3, 4}) << std::endl;")
+        check("its functions can be used at once", r["text"].strip() == "41 12", r)
+        r = run('#include "mylib/shape.h"\nstd::cout << "again" << std::endl;')
+        check("including it again is harmless (#pragma once)", r["text"].strip() == "again" and r["error"] is None, r)
+        r = run('#if 0\n#include "mylib/does_not_exist.h"\n#endif\nstd::cout << "skipped" << std::endl;')
+        check("an include the preprocessor skips is not looked for (#if 0)", r["text"].strip() == "skipped" and r["error"] is None, r)
+        write("src/shape.cpp", '#include "mylib/shape.h"\nint answer() { return 42; }\n')
+        r = run("std::cout << answer() << std::endl;")
+        check("an edited implementation is built and used by the next cell, without an include and without a restart", r["text"].strip() == "42", r)
+        write("include/mylib/shape.h", "#pragma once\nint answer();\nint twice(int);\nstruct Box { int width; int height; int depth = 2; };\ninline int area(const Box& b) { return b.width * b.height * b.depth; }\n")
+        write("src/shape.cpp", '#include "mylib/shape.h"\nint answer() { return 42; }\nint twice(int x) { return 2 * x; }\n')
+        r = run("std::cout << twice(21) << ' ' << area(Box{3, 4}) << std::endl;")
+        check("an edited header (a new function, a changed struct and inline function) is read again", r["text"].strip() == "42 24", r)
+        write("include/mylib/guarded.h", "#ifndef MYLIB_GUARDED_H\n#define MYLIB_GUARDED_H\ninline int seven() { return 7; }\n#endif\n")
+        r = run('#include "mylib/guarded.h"\nstd::cout << seven() << std::endl;')
+        check("a header with an #ifndef guard works", r["text"].strip() == "7", r)
+        write("include/mylib/guarded.h", "#ifndef MYLIB_GUARDED_H\n#define MYLIB_GUARDED_H\ninline int seven() { return 70; }\n#endif\n")
+        r = run("std::cout << seven() << std::endl;")
+        check("and an edited one is read again through its guard", r["text"].strip() == "70", r)
     finally:
         km.shutdown_kernel(now=True)
     print("%d check(s) failed" % len(failures))

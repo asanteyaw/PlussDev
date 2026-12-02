@@ -85,12 +85,12 @@ class Checker {
     }
   }
 
-  check(earlier, cell) {
+  check(earlier, cell, cwd) {
     if (this.dead) return Promise.resolve([]);
     const id = this.nextId++;
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
-      this.process.stdin.write(JSON.stringify({ id, earlier, cell }) + "\n");
+      this.process.stdin.write(JSON.stringify({ id, earlier, cell, cwd }) + "\n");
     });
   }
 
@@ -131,7 +131,9 @@ async function checkCell(notebook, cell) {
   const others = cells.slice(0, cell.index).concat(cells.slice(cell.index + 1));
   const earlier = others.filter(isCppCell).map((c) => c.document.getText());
   const version = cell.document.version;
-  const found = await checker.check(earlier, cell.document.getText());
+  // The notebook's own folder: where its own headers (and their include/ folder) are looked for.
+  const cwd = notebook.uri.scheme === "file" ? path.dirname(notebook.uri.fsPath) : undefined;
+  const found = await checker.check(earlier, cell.document.getText(), cwd);
   if (cell.document.version !== version) return;  // typed on since: a newer check is coming
   if (found.length === 0) {
     problems.delete(cell.document.uri);  // fixed: nothing stays underlined

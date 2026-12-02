@@ -14,7 +14,7 @@ The command finds everything from where it sits, so it works wherever the downlo
 
 | Command | What it does |
 |---|---|
-| `pluss run program.cpp [more.cpp ...] [-- arguments]` | builds each program (a file with `int main()`) against this PlussII and runs them one after another; the `.cpp` beside each local header a program includes is built with it |
+| `pluss run program.cpp [more.cpp ...] [-- arguments]` | builds each program (a file with `int main()`) against this PlussII and runs them one after another; the implementation of each local header a program includes (beside it, or in the `src/` folder that mirrors `include/`) is built with it |
 | `pluss run --parallel a.cpp b.cpp` | builds the programs, then runs them at the same time; each one's output is printed whole, in the order named, under its name and exit code |
 | `pluss run --report file.cpp` | runs the program and also writes `file-report.html`: everything it printed, and every table and plot it showed, in order, with its source (`--report=page.html` names the page) |
 | `pluss check file.cpp [--json]` | builds without running and lists the compiler's and linker's errors (`--json` as data; `-` reads the code from standard input) |
@@ -111,7 +111,7 @@ The program printed the first rows of an example table and the arguments it rece
 
 ## Example 3: Two programs sharing an implementation
 
-A program's own file is the only one to name. Its local headers bring their implementation files with them, however deep: here `app2.cpp` includes `stats.h`, whose `stats.cpp` includes `util/geo.h`, so `util/geo.cpp` is built into `app2` as well.
+A program's own file is the only one to name. Its local headers bring their implementation files with them, however deep. A header is looked for beside the file that includes it, in the program's folder and in its `include/` folder, and its implementation is the file with the same name beside it or in the mirrored `src/` folder (`include/stochastic_vol/bs.h` and `src/bs.cpp`, the layout used in the [notebook guide](tils-notebook.md)). Here here `app2.cpp` includes `stats.h`, whose `stats.cpp` includes `util/geo.h`, so `util/geo.cpp` is built into `app2` as well.
 
 ```text
 myproject/
@@ -204,5 +204,5 @@ The preset names the download that made the project, so `cmake --preset default`
 ## Pitfalls
 
 - **`pluss` must stay in `bin`.** It looks for `include/pluss/pluss.h` beside its own folder. Copying only the executable elsewhere stops it from finding PlussII.
-- **Name programs, not implementation files.** Each file named is a program and must have `int main()`; `pluss run a.cpp b.cpp` runs `a`, then `b`. A file that implements a header (`helpers.cpp` beside `helpers.h`) is never named: it is built with every program that includes `"helpers.h"`. Naming it says it has no `main()`. The first word that is not a `.cpp` file (or everything after `--`) is passed to each program as its arguments.
-- **Local headers.** A header beside your source is tracked for changes. A header elsewhere is tracked by the build tool; use `--clean` if you ever suspect a stale build.
+- **Name programs, not implementation files.** Each file named is a program and must have `int main()`; `pluss run a.cpp b.cpp` runs `a`, then `b`. A file that implements a header (`helpers.cpp` beside `helpers.h`, or `src/bs.cpp` for `include/.../bs.h`) is never named: it is built with every program that includes `"helpers.h"`. Naming it says it has no `main()`. The first word that is not a `.cpp` file (or everything after `--`) is passed to each program as its arguments.
+- **Local headers.** A header beside your source, or under its `include/` folder, is tracked for changes, and so is every implementation file found with it. A header elsewhere is tracked by the build tool; use `--clean` if you ever suspect a stale build.

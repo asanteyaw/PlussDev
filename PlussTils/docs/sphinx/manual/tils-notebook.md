@@ -90,6 +90,121 @@ answer
 42
 ```
 
+## Your own code: headers and their implementations
+
+A notebook gives what a C++ program gives: include a header of your own and use what it declares. Nothing else is needed, no build step and no include path to set. This is the layout of a small project, with the declarations in `include/` and their implementations in `src/`, and the notebook open in the project's folder:
+
+```text
+stochastic_vol_project/
+  notebook.ipynb
+  include/stochastic_vol/bs.h
+  src/bs.cpp
+```
+
+```cpp
+#pragma once
+#include <cstdint>
+
+namespace stochastic_vol {
+
+// The Black-Scholes price of a European call, from the closed formula.
+double analytic(double spot, double strike, double rate, double vol, double maturity);
+
+// The same price by simulation: `paths` price paths of `steps` log-Euler steps, the mean discounted payoff.
+double simulation(double spot, double strike, double rate, double vol, double maturity, std::int64_t paths,
+                  std::int64_t steps, std::uint64_t seed);
+
+}  // namespace stochastic_vol
+// touched
+```
+
+```cpp
+#include "stochastic_vol/bs.h"
+
+#include <pluss/pluss.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace stochastic_vol {
+
+namespace {
+double normal_cdf(double x) { return 0.5 * std::erfc(-x / std::sqrt(2.0)); }
+}  // namespace
+
+double analytic(double spot, double strike, double rate, double vol, double maturity) {
+  const double d1 = (std::log(spot / strike) + (rate + 0.5 * vol * vol) * maturity) / (vol * std::sqrt(maturity));
+  const double d2 = d1 - vol * std::sqrt(maturity);
+  return spot * normal_cdf(d1) - strike * std::exp(-rate * maturity) * normal_cdf(d2);
+}
+
+double simulation(double spot, double strike, double rate, double vol, double maturity, std::int64_t paths,
+                  std::int64_t steps, std::uint64_t seed) {
+  const double dt = maturity / static_cast<double>(steps);
+  // log S(t + dt) = log S(t) + (r - vol^2 / 2) dt + vol sqrt(dt) Z, so the log price is a running sum of steps.
+  const auto z = pluss::series::randn({paths, steps}, pluss::ScalarType::Float64, seed);
+  const auto increments = z * (vol * std::sqrt(dt)) + (rate - 0.5 * vol * vol) * dt;
+  const auto final_log = increments.sum(1) + std::log(spot);
+  const auto payoff = (final_log.exp() - strike).relu();
+  return std::exp(-rate * maturity) * payoff.mean().item<double>();
+}
+
+}  // namespace stochastic_vol
+```
+
+In the notebook:
+
+```cpp
+#include "stochastic_vol/bs.h"
+```
+
+```cpp
+std::cout << stochastic_vol::analytic(100, 100, 0.05, 0.2, 1.0) << std::endl;
+std::cout << stochastic_vol::simulation(100, 100, 0.05, 0.2, 1.0, 200000, 100, 7) << std::endl;
+```
+
+```text
+10.4506
+10.4367
+```
+
+The same `main.cpp` with `#include "stochastic_vol/bs.h"`, run with `pluss run main.cpp`, finds the same files in the same places and prints the same numbers.
+
+**What the kernel does for you.** It looks for your headers in the notebook's folder and in its `include/` folder (and in any folders named in `PLUSS_INCLUDE_PATH`, separated as `PATH` is). For each header of your own that a cell includes, it finds the file that implements it, beside the header with the same name (`bs.h`, `bs.cpp`) or in the `src/` folder that mirrors `include/` (`include/stochastic_vol/bs.h` becomes `src/stochastic_vol/bs.cpp` or `src/bs.cpp`), builds it into a library and loads it. The first include takes a few seconds; the library is kept, so the same code is built once.
+
+**The include rules are the compiler's.** The cell is handed to the compiler as it stands, so `#pragma once` and `#ifndef` guards, quoted and angle-bracket search order and `#if` conditionals work exactly as in a program: including a header twice does nothing the second time, and an include inside `#if 0` is never looked for. The kernel only asks the compiler which files a cell includes, to find their implementations.
+
+**Edit, then run.** A program is built again from its files each time it runs; a notebook session lives on, so the kernel looks at your files before every cell. Change the formula in `src/bs.cpp` and the next cell that calls `analytic` builds the new version first and uses it, with no include and no restart. Change a header (a new function, a field added to a struct, a different inline function) and it is read again before the next cell, the way a cell that is run again redefines what it defines. Work done with the earlier definitions keeps them: a variable made before the edit keeps the type it had, as in any notebook.
+
+For example, add a function to the header, before the closing brace of the namespace, and write it at the end of `src/bs.cpp`:
+
+```cpp
+// include/stochastic_vol/bs.h
+double delta(double spot, double strike, double rate, double vol, double maturity);
+```
+
+```cpp
+// src/bs.cpp
+namespace stochastic_vol {
+double delta(double spot, double strike, double rate, double vol, double maturity) {
+  const double d1 = (std::log(spot / strike) + (rate + 0.5 * vol * vol) * maturity) / (vol * std::sqrt(maturity));
+  return 0.5 * std::erfc(-d1 / std::sqrt(2.0));
+}
+}  // namespace stochastic_vol
+```
+
+The next cell can call it:
+
+```cpp
+std::cout << stochastic_vol::delta(100, 100, 0.05, 0.2, 1.0) << std::endl;
+```
+
+```text
+0.636831
+```
+
+**Limits.** Reloading an edited implementation needs the PlussII engine that `pluss kernel install` builds; where only `clang-repl` is available the kernel says `bs.cpp changed after it was loaded. Restart the kernel to use the new version.` An error in your implementation is reported in the cell that needed it, with the compiler's message and the file and line.
+
 ## Getting it
 
 The steps differ a little by system. In each, `<download>` is the folder you extracted from the PlussII download (for the Transient build it is called `plussii-cpp-transient-<system>`), and `pluss` is the program inside its `bin` folder, not a folder of its own. You run it from there:

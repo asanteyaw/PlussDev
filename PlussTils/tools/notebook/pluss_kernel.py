@@ -276,6 +276,57 @@ IDENTIFIER = re.compile(r"^[A-Za-z_]\w*$")
 # A library header a cell includes (`#include <...>`): the kind the completer compiles once instead of on every request.
 # A header in quotes is the user's own and may need what earlier cells defined, so it stays where it is.
 LIBRARY_INCLUDE = re.compile(r"^\s*#\s*include\s*<[^>]+>\s*$")
+# A header of the user's own: `#include "stochastic_vol/bs.h"`.
+QUOTED_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
+IMPLEMENTATION_SUFFIXES = (".cpp", ".cc", ".cxx")
+
+
+def user_include_dirs(cwd=None):
+    """The folders a notebook's own headers are looked for in, as a Python notebook finds the modules beside it: the
+    notebook's folder, its include/ folder, and the folders named in PLUSS_INCLUDE_PATH (separated as PATH is)."""
+    cwd = os.path.abspath(cwd or os.getcwd())
+    wanted = [cwd, os.path.join(cwd, "include")]
+    wanted += [os.path.abspath(d) for d in os.environ.get("PLUSS_INCLUDE_PATH", "").split(os.pathsep) if d]
+    found, seen = [], set()
+    for folder in wanted:
+        real = os.path.realpath(folder)
+        if os.path.isdir(folder) and real not in seen:
+            seen.add(real)
+            found.append(folder)
+    return found
+
+
+def include_flags(folders):
+    return [flag for folder in folders for flag in ("-I", folder)]
+
+
+DIRECTIVE = re.compile(r'\s*#\s*(?:define|undef|if|ifdef|ifndef|elif|else|endif|include\s*")')
+
+
+def directives_of(text):
+    """The lines of a cell that decide which files it includes: conditionals, macros and includes of the user's own
+    headers. Asking the compiler about these alone is quick and applies its include rules to what the cell says."""
+    kept = []
+    for line in text.split("\n"):
+        if DIRECTIVE.match(line):
+            kept.append(line.rstrip("\\").rstrip())  # a continued line is cut: its body does not matter here
+    return "\n".join(kept)
+
+
+GUARD_IF = re.compile(r"^\s*#\s*ifndef\s+(\w+)\s*$")
+GUARD_DEFINE = re.compile(r"^\s*#\s*define\s+(\w+)\b")
+
+
+def guard_macro(text):
+    """The macro of a header's include guard (`#ifndef X` then `#define X`), or None."""
+    lines = [l for l in text.split("\n") if l.strip() and not l.strip().startswith("//")]
+    for i, line in enumerate(lines[:12]):
+        match = GUARD_IF.match(line)
+        if match and i + 1 < len(lines):
+            follow = GUARD_DEFINE.match(lines[i + 1])
+            if follow and follow.group(1) == match.group(1):
+                return match.group(1)
+    return None
 # How many completions one request returns. The editor filters the first reply as the user keeps typing and does not ask
 # again, so a reply has to carry every member of a type (a Series has several hundred); only a name space such as std::
 # is cut.
@@ -461,7 +512,7 @@ class ClangCompleter:
         with self._lock:
             return self.header, set(self.hoisted)
 
-    def check(self, earlier, text, timeout=120):
+    def check(self, earlier, text, timeout=120, extra=()):
         """The compile errors of a cell's text after the text of the cells that ran, as the engine would report them
         (the cell's file is named "cell"), or "" when it compiles. Nothing runs. A cell that does not compile is never
         sent to the engine, which a failed cell can leave unable to link anything more."""
@@ -477,7 +528,7 @@ class ClangCompleter:
         with open(unit, "w") as handle:
             handle.write('#include "%s"\n#include "%s"\n' % (ran, cell))
         # No error limit: a cell run again defines all its names again, and every one must be seen to be renamed.
-        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=0", "-include", header, unit]
+        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=0", *extra, "-include", header, unit]
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
@@ -486,7 +537,7 @@ class ClangCompleter:
             return ""
         return done.stderr.replace(cell, "cell").replace(unit, "cell")
 
-    def complete(self, history, code, cursor_pos, timeout=60):
+    def complete(self, history, code, cursor_pos, timeout=60, extra=()):
         """(start, matches, details) for the cursor in `code`, or None when the compiler could not be asked."""
         start = cursor_pos
         while start > 0 and (code[start - 1].isalnum() or code[start - 1] == "_"):
@@ -503,7 +554,7 @@ class ClangCompleter:
         source = os.path.join(self.folder, "cell.cpp")
         with open(source, "w") as handle:
             handle.write(text)
-        command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-include", header, "-Xclang",
+        command = [self.clang, *self.flags, "-w", "-fsyntax-only", *extra, "-include", header, "-Xclang",
                    "-code-completion-at=%s:%d:%d" % (source, before, column), source]
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
@@ -583,6 +634,8 @@ class PlussKernel(Kernel):
         include = os.environ.get("PLUSS_INCLUDE")
         if include:
             cmd += ["-Xcc", "-I" + include]
+        for folder in user_include_dirs():  # the notebook's own headers
+            cmd += ["-Xcc", "-I" + folder]
         if sys.platform.startswith("linux") and platform.machine() in ("aarch64", "arm64"):
             # Atomics become calls to libgcc helpers (__aarch64_ldadd4_*) that the engine's JIT cannot link.
             cmd += ["-Xcc", "-mno-outline-atomics"]
@@ -613,7 +666,192 @@ class PlussKernel(Kernel):
         flags += SURFACE_DEFINES + shlex.split(os.environ.get("PLUSS_EXTRA_FLAGS", ""))
         return ClangCompleter(clang, flags, PRELUDE)
 
+    # ---- the user's own headers and their implementations ---------------------------------------
+
+    def _user_flags(self):
+        return include_flags(user_include_dirs())
+
+    @staticmethod
+    def _read(path):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                return handle.read()
+        except OSError:
+            return ""
+
+    def _own_header(self, path):
+        """Whether a header is the user's own, not one of PlussII's."""
+        include = os.environ.get("PLUSS_INCLUDE", "")
+        return not include or not os.path.realpath(path).startswith(os.path.realpath(include) + os.sep)
+
+    def _implementation_of(self, header, dirs):
+        """The file that implements a header: beside it with the same name (bs.h, bs.cpp), or in the src/ folder that
+        mirrors the include/ folder (include/stochastic_vol/bs.h, src/stochastic_vol/bs.cpp or src/bs.cpp)."""
+        stem = os.path.splitext(header)[0]
+        candidates = [stem + suffix for suffix in IMPLEMENTATION_SUFFIXES]
+        for folder in dirs:
+            if os.path.commonpath([os.path.realpath(folder), os.path.realpath(header)]) != os.path.realpath(folder):
+                continue
+            relative = os.path.splitext(os.path.relpath(header, folder))[0]
+            root = os.path.dirname(folder) if os.path.basename(folder) == "include" else folder
+            for suffix in IMPLEMENTATION_SUFFIXES:
+                candidates.append(os.path.join(root, "src", relative + suffix))
+                candidates.append(os.path.join(root, "src", os.path.basename(relative) + suffix))
+        return next((c for c in candidates if os.path.isfile(c)), None)
+
+    def _plain_flags(self):
+        """The completer's compiler flags without its top-level-statements mode (-fincremental-extensions): the flags for
+        compiling a file as a program, or asking which files it includes. In that mode a preprocess-only run never ends."""
+        flags = list(self._completer.flags)
+        return [f for i, f in enumerate(flags) if f != "-fincremental-extensions" and not (f == "-Xclang" and flags[i + 1:i + 2] == ["-fincremental-extensions"])]
+
+    def _dependencies(self, source, dirs, as_text=False):
+        """The files `source` includes, as the compiler lists them (clang -MM): its own include rules decide, not a
+        search of the text, so conditionals, search order, guards and macros apply. `source` is a file, or text."""
+        folder = self._completer.folder
+        path = source
+        if as_text:
+            path = os.path.join(folder, "probe.cpp")
+            with open(path, "w") as handle:
+                handle.write(source + "\n")
+        command = [self._completer.clang, *self._plain_flags(), *include_flags(dirs), "-w", "-MM", "-MT", "x", "-x", "c++", path]
+        try:
+            done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if done.returncode != 0:
+            return []  # a missing header is the cell's own error to report when it compiles
+        text = done.stdout.replace("\\\n", " ")
+        names = [t.replace("\\ ", " ") for t in re.findall(r"(?:\\ |[^\s])+", text.split(":", 1)[-1])]
+        return [os.path.abspath(n) for n in names if os.path.abspath(n) != os.path.abspath(path)]
+
+    def _own_code_of(self, code, dirs):
+        """(headers, implementation files) of the user's own code that `code` includes: what the compiler says the cell
+        includes (after the macros and conditionals of the cells before it), then, for each header, the file that
+        implements it, and what that file includes in turn."""
+        probe = "\n".join(directives_of(text) for text in getattr(self, "_ran", [])) + "\n" + directives_of(code)
+        pending = self._dependencies(probe, dirs, as_text=True)
+        headers, implementations, seen = [], [], set()
+        while pending:
+            path = pending.pop()
+            if path in seen or not os.path.isfile(path) or not self._own_header(path):
+                continue
+            seen.add(path)
+            if path.endswith(IMPLEMENTATION_SUFFIXES):
+                implementations.append(path)
+                pending += self._dependencies(path, dirs)
+                continue
+            headers.append(path)
+            implementation = self._implementation_of(path, dirs)
+            if implementation:
+                pending.append(implementation)
+        return headers, implementations
+
+    def _flattened_header(self, header, dirs):
+        """A header as text to run as a cell again after it changed: its include guard undefined (a guard remembers the
+        old one) and `#pragma once` dropped (a file is included once), its own includes made absolute. The cell logic
+        then renames what it defines again, as for any cell that runs again."""
+        text = self._read(header)
+        guard = guard_macro(text)
+        lines = []
+        for line in text.split("\n"):
+            if re.match(r"\s*#\s*pragma\s+once\b", line):
+                continue
+            match = re.match(r'(\s*#\s*include\s*)"([^"]+)"', line)
+            if match:
+                found = next((os.path.join(d, match.group(2)) for d in [os.path.dirname(header)] + dirs if os.path.isfile(os.path.join(d, match.group(2)))), None)
+                if found:
+                    line = '%s"%s"' % (match.group(1), os.path.abspath(found))
+            lines.append(line)
+        return ("#undef %s\n" % guard if guard else "") + "\n".join(lines)
+
+    def _reinclude_changed_headers(self, dirs):
+        """A script is compiled again from its files each time; a session remembers the first include of a header. So a
+        header of the user's own that changed since it was included is run again, as text, before the cell. Returns an
+        error report or ""."""
+        for header in [h for h, digest in self._user_headers.items() if self._digest(h) != digest]:
+            saved, waiting = self._cell_info, self._pending_headers
+            self._reincluding, self._pending_headers = True, []
+            try:
+                out, err = self._run_cell(self._flattened_header(header, dirs))
+            finally:
+                self._reincluding = False
+                self._cell_info, self._pending_headers = saved, waiting
+            if "error:" in err:
+                return "error: %s changed and could not be loaded again:\n%s" % (os.path.basename(header), err)
+            self._user_headers[header] = self._digest(header)
+        return ""
+
+    def _digest(self, path):
+        return hashlib.sha1(self._read(path).encode("utf-8")).hexdigest()
+
+    def _build_user_library(self, implementation, headers, dirs):
+        """Compiles one implementation file into a shared library kept beside the kernel's own, named by its content, so
+        the same code is built once. (path, "") when it built, ("", the compiler's report) when it did not."""
+        flags = self._plain_flags() + include_flags(dirs) + ["-fPIC", "-shared", "-O1", "-w"]
+        if sys.platform == "darwin":
+            flags += ["-Wl,-undefined,dynamic_lookup"]  # PlussII's own symbols come from the engine's loaded library
+        digest = hashlib.sha1("|".join([self._read(implementation)] + [self._read(h) for h in sorted(headers)] + flags).encode("utf-8")).hexdigest()[:16]
+        library = os.environ.get("PLUSS_LIBRARY", "")
+        folder = os.path.join(os.path.dirname(library), "user") if library else scratch_folder("pluss_user_")
+        os.makedirs(folder, exist_ok=True)
+        output = os.path.join(folder, "%s_%s%s" % (os.path.splitext(os.path.basename(implementation))[0], digest, ".dylib" if sys.platform == "darwin" else ".so"))
+        if not os.path.exists(output):
+            staged = "%s.%d.tmp" % (output, os.getpid())
+            done = subprocess.run([self._completer.clang, *flags, implementation, "-o", staged], capture_output=True, text=True, timeout=600)
+            if done.returncode != 0:
+                if os.path.exists(staged):
+                    os.remove(staged)
+                return "", done.stderr.strip()
+            os.replace(staged, output)
+            old = sorted((os.path.join(folder, n) for n in os.listdir(folder) if n.endswith((".dylib", ".so"))), key=os.path.getmtime, reverse=True)
+            for stale in old[24:]:
+                os.remove(stale)
+        return output, digest
+
+    def _load_user_code(self, code):
+        """Keeps the user's own code in the engine as a script's build would have it: for `#include "stochastic_vol/bs.h"`
+        the implementation (src/bs.cpp) is compiled into a library and loaded, so the functions the header declares exist;
+        and before every later cell the implementation files are looked at again, so an edit to bs.cpp is built and loaded
+        before the cell runs, the way running a script again builds it. Returns (an error report or "", a note or "")."""
+        if self._completer is None or getattr(self, "_reincluding", False):
+            return "", ""
+        dirs = user_include_dirs()
+        self._pending_headers = []
+        if QUOTED_INCLUDE.search(code):
+            headers, implementations = self._own_code_of(code, dirs)
+            self._pending_headers = headers  # included into the engine once the cell has run
+            for implementation in implementations:
+                self._user_units[implementation] = headers
+        failure = self._reinclude_changed_headers(dirs) if self._user_headers else ""
+        if failure:
+            return failure, ""
+        if not self._user_units:
+            return "", ""
+        # An engine of ours takes a library in place of the one loaded before; clang-repl cannot, so a changed
+        # implementation waits for a restart.
+        replaceable = bool(os.environ.get("PLUSS_ENGINE"))
+        notes = []
+        for implementation, headers in list(self._user_units.items()):
+            library, detail = self._build_user_library(implementation, headers, dirs)
+            name = os.path.basename(implementation)
+            if not library:
+                return "error: %s, the implementation of your header, could not be built:\n%s\n" % (name, detail), ""
+            previous = self._user_libs.get(implementation)
+            if previous == library:
+                continue
+            if previous is not None and not replaceable:
+                notes.append("%s changed after it was loaded. Restart the kernel to use the new version." % name)
+                continue
+            self._user_libs[implementation] = library
+            key = hashlib.sha1(implementation.encode("utf-8")).hexdigest()[:12]
+            self._send(("%%userlib %s %s\n" % (key, library)) if replaceable else ("%lib " + library + "\n"))
+        return "", "\n".join(notes) + ("\n" if notes else "")
+
     def _start_engine(self):
+        self._user_libs = {}  # implementation file -> the library built from it and loaded into this engine
+        self._user_units = {}  # implementation file -> the headers its build depends on, for every one this session found
+        self._user_headers = {}  # header file -> its digest when it was included into this engine
         # A new engine has new queues, so output of one that stopped can never reach the next.
         self._out = queue.Queue()
         self._err = queue.Queue()
@@ -815,6 +1053,9 @@ class PlussKernel(Kernel):
         rebinds a name in a notebook: the old definition keeps its place for the code compiled against it."""
         text = self._show_last_expression(code)
         self._cell_info = (code, text, 0)  # what an error report is about, until the run below says more
+        failure, note = self._load_user_code(code)
+        if failure:
+            return "", failure
         macros = dict(self._macros)
         # The engine cannot recover from a type defined twice, so a type that already exists is renamed up front.
         for base in TYPE_DEFINITION.findall(text):
@@ -832,7 +1073,8 @@ class PlussKernel(Kernel):
             # The cell is compiled against the cells that ran before the engine sees it: a cell with an error is reported
             # without touching the engine (whose state a failed cell can break). A name defined again (a cell run
             # again) is renamed and checked again; only code that compiles goes to the engine.
-            problems = self._completer.check(self._ran, guarded) if self._completer is not None else ""
+            problems = (self._completer.check(self._ran, guarded, extra=self._user_flags())
+                        if self._completer is not None else "")
             names = {VERSION.sub(r"\1", name) for name in REDEFINED.findall(problems)}
             others = [line for line in problems.split("\n") if "error:" in line and not REDEFINED.search(line)]
             if others:
@@ -862,6 +1104,12 @@ class PlussKernel(Kernel):
         if "error:" not in err:
             self._macros = macros
             self._types.update(VERSION.sub(r"\1", name) for name in TYPE_DEFINITION.findall(text))
+        if "error:" not in err:
+            for header in getattr(self, "_pending_headers", []):
+                self._user_headers[header] = self._digest(header)
+            self._pending_headers = []
+        if note and "error:" not in err:
+            err = note + err  # said under the cell, as a message
         return out, err
 
     def do_execute(self, code, silent, store_history=True, user_expressions=None, allow_stdin=False):
@@ -1012,7 +1260,7 @@ class PlussKernel(Kernel):
             try:
                 # What the engine ran, as it ran it: a cell run again was renamed, and the macros that follow it point
                 # each name at its latest definition, so the compiler sees one `x` however often the cell ran.
-                answer = self._completer.complete(getattr(self, "_ran", []), code, cursor_pos)
+                answer = self._completer.complete(getattr(self, "_ran", []), code, cursor_pos, extra=self._user_flags())
             except Exception:
                 answer = None
             if answer is not None:

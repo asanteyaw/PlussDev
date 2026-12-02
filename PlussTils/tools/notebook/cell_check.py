@@ -5,7 +5,8 @@
 It is started by the PlussII extension for VS Code with the environment of a PlussII kernel (from its kernel.json) and
 answers requests one JSON line at a time on its standard input:
 
-    {"id": 7, "earlier": ["cell text", ...], "cell": "cell text"}       (earlier: the notebook's other cells)
+    {"id": 7, "earlier": ["cell text", ...], "cell": "cell text", "cwd": "/folder/of/the/notebook"}
+                                                                          (earlier: the notebook's other cells)
     -> {"id": 7, "diagnostics": [{"line": 3, "column": 12, "severity": "error", "message": "use of undeclared identifier 'x'"}]}
 
 Lines and columns count from 1. The cell is read the way the kernel runs it: after the other cells (each without a final
@@ -52,12 +53,13 @@ def shown_line_shift(cell, text):
     return line, argument, argument - start
 
 
-def diagnostics(compiler, earlier, cell):
+def diagnostics(compiler, earlier, cell, cwd=None):
     ran = [kernel.PlussKernel._declarations_of(text) for text in earlier if text.strip()]
     compiler.hoist("\n".join(ran))  # the library headers they include are compiled once, in the background
     text = kernel.PlussKernel._show_last_expression(cell)
     shift = shown_line_shift(cell, text)
-    report = compiler.check(ran, text)
+    # The notebook's own headers are found where the kernel finds them: in the notebook's folder and its include/ folder.
+    report = compiler.check(ran, text, extra=kernel.include_flags(kernel.user_include_dirs(cwd)))
     found = []
     for line in report.split("\n"):
         match = DIAGNOSTIC.match(line.strip())
@@ -88,7 +90,7 @@ def main():
             continue
         try:
             request = json.loads(line)
-            answer = {"id": request.get("id"), "diagnostics": diagnostics(compiler, request.get("earlier", []), request.get("cell", ""))}
+            answer = {"id": request.get("id"), "diagnostics": diagnostics(compiler, request.get("earlier", []), request.get("cell", ""), request.get("cwd"))}
         except Exception as error:  # a request that cannot be answered must not end the service
             answer = {"id": None, "error": str(error)}
         print(json.dumps(answer), flush=True)

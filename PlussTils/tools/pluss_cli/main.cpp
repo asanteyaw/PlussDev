@@ -345,9 +345,37 @@ struct Program {
   std::vector<fs::path> sources;
 };
 
+// Where a program's own headers are looked for, besides the folder of the file that includes them: the program's
+// folder and its include/ folder, the usual layout of a project (include/, src/).
+std::vector<fs::path> program_include_dirs(const fs::path& main_file) {
+  std::vector<fs::path> dirs{main_file.parent_path()};
+  const fs::path include = main_file.parent_path() / "include";
+  if (fs::is_directory(include)) dirs.push_back(include);
+  return dirs;
+}
+
 [[nodiscard]] bool is_header(const fs::path& path) {
   const std::string ext = path.extension().string();
   return ext == ".h" || ext == ".hpp" || ext == ".hh" || ext == ".hxx" || ext == ".inc";
+}
+
+// The headers a program is made from besides its sources: those beside each source file, and everything under the
+// program's include/ folder.
+[[nodiscard]] std::vector<fs::path> program_headers(const Program& program) {
+  std::vector<fs::path> headers;
+  std::error_code ec;
+  for (const auto& source : program.sources) {
+    for (const auto& entry : fs::directory_iterator(source.parent_path(), ec)) {
+      if (is_header(entry.path()) && headers.size() < 512) headers.push_back(entry.path());
+    }
+  }
+  const fs::path include = program.sources.front().parent_path() / "include";
+  if (fs::is_directory(include, ec)) {
+    for (const auto& entry : fs::recursive_directory_iterator(include, ec)) {
+      if (entry.is_regular_file(ec) && is_header(entry.path()) && headers.size() < 512) headers.push_back(entry.path());
+    }
+  }
+  return headers;
 }
 
 // True when the built program is newer than its sources and the headers beside them, so nothing
@@ -359,9 +387,9 @@ struct Program {
   for (const auto& source : program.sources) {
     const auto when = fs::last_write_time(source, ec);
     if (ec || when > built) return false;
-    for (const auto& entry : fs::directory_iterator(source.parent_path(), ec)) {
-      if (is_header(entry.path()) && fs::last_write_time(entry.path(), ec) > built) return false;
-    }
+  }
+  for (const auto& header : program_headers(program)) {
+    if (fs::last_write_time(header, ec) > built) return false;
   }
   return true;
 }
@@ -378,12 +406,7 @@ struct Program {
     }
   };
   std::vector<fs::path> files(program.sources);
-  std::error_code ec;
-  for (const auto& source : program.sources) {
-    for (const auto& entry : fs::directory_iterator(source.parent_path(), ec)) {
-      if (is_header(entry.path()) && files.size() < 256) files.push_back(entry.path());
-    }
-  }
+  for (auto& header : program_headers(program)) files.push_back(std::move(header));
   std::sort(files.begin(), files.end());
   files.erase(std::unique(files.begin(), files.end()), files.end());
   for (const auto& file : files) {
@@ -423,11 +446,41 @@ void forget_objects(const fs::path& build, const std::string& id) {
   }
 }
 
+// The file that implements a header: beside it with the same name (bs.h, bs.cpp), or in the src/ folder that mirrors an
+// include/ folder (include/stochastic_vol/bs.h -> src/stochastic_vol/bs.cpp or src/bs.cpp).
+std::optional<fs::path> implementation_of(const fs::path& header, const std::vector<fs::path>& include_dirs) {
+  std::vector<fs::path> candidates;
+  for (const char* ext : {".cpp", ".cc", ".cxx"}) {
+    fs::path beside = header;
+    beside.replace_extension(ext);
+    candidates.push_back(beside);
+  }
+  for (const auto& dir : include_dirs) {
+    std::error_code ec;
+    const fs::path relative = fs::relative(header, dir, ec);
+    if (ec || relative.empty() || *relative.begin() == "..") continue;
+    const fs::path root = dir.filename() == "include" ? dir.parent_path() : dir;
+    for (const char* ext : {".cpp", ".cc", ".cxx"}) {
+      fs::path mirrored = root / "src" / relative;
+      mirrored.replace_extension(ext);
+      candidates.push_back(mirrored);
+      fs::path flat = root / "src" / header.filename();
+      flat.replace_extension(ext);
+      candidates.push_back(flat);
+    }
+  }
+  for (const auto& candidate : candidates) {
+    if (fs::is_regular_file(candidate)) return fs::absolute(candidate);
+  }
+  return std::nullopt;
+}
+
 // The files of one program: the file named (the one with main()), then, for every local header it includes ("..."
 // includes, followed through the files they bring in), the implementation file beside that header with the same name
 // (helpers.h -> helpers.cpp). A file that implements a header is never named: it comes with the header.
 std::vector<fs::path> program_files(const fs::path& main_file) {
   static const std::regex local_include(R"re(^\s*#\s*include\s*"([^"]+)")re");
+  const std::vector<fs::path> include_dirs = program_include_dirs(main_file);
   std::vector<fs::path> files{main_file};
   std::vector<fs::path> pending{main_file};
   std::vector<fs::path> seen{fs::weakly_canonical(main_file)};
@@ -446,15 +499,14 @@ std::vector<fs::path> program_files(const fs::path& main_file) {
     std::smatch m;
     while (std::getline(lines, line)) {
       if (!std::regex_search(line, m, local_include)) continue;
-      const fs::path header = file.parent_path() / m[1].str();
+      fs::path header = file.parent_path() / m[1].str();
+      for (const auto& dir : include_dirs) {
+        if (fs::is_regular_file(header)) break;
+        header = dir / m[1].str();
+      }
       if (!fs::is_regular_file(header) || !visit(header)) continue;
-      for (const char* ext : {".cpp", ".cc", ".cxx"}) {
-        fs::path implementation = header;
-        implementation.replace_extension(ext);
-        if (fs::is_regular_file(implementation) && visit(implementation)) {
-          files.push_back(fs::absolute(implementation));
-          break;
-        }
+      if (const auto implementation = implementation_of(header, include_dirs); implementation && visit(*implementation)) {
+        files.push_back(*implementation);
       }
     }
   }
@@ -606,7 +658,11 @@ Built build_program(const fs::path& prefix, const BuildRequest& request, bool ca
     registry_text += item.id + "\t" + item.stem + "\t" + files + "\n";
     project += "add_executable(p_" + item.id;
     for (const auto& source : item.sources) project += "\n    \"" + slashes(source) + "\"";
-    project += ")\ntarget_link_libraries(p_" + item.id + " PRIVATE pluss_pch Pluss::PlussII)\n"
+    project += ")\ntarget_link_libraries(p_" + item.id + " PRIVATE pluss_pch Pluss::PlussII)\n";
+    for (const auto& dir : program_include_dirs(item.sources.front())) {
+      project += "target_include_directories(p_" + item.id + " PRIVATE \"" + slashes(dir) + "\")\n";
+    }
+    project +=
                "target_precompile_headers(p_" + item.id + " REUSE_FROM pluss_pch)\n"
                "set_target_properties(p_" + item.id + " PROPERTIES OUTPUT_NAME \"" + item.stem + "\" RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin/" + item.id + "\"";
     for (const char* config : {"DEBUG", "RELEASE", "RELWITHDEBINFO", "MINSIZEREL"}) {
