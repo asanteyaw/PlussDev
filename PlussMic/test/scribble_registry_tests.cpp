@@ -637,6 +637,113 @@ void test_binary_operations() {
   expect(lm.equals(lm) && !lm.equals(rm), "equals: mixed fields compare cell by cell, kind included");
 }
 
+// R5: row-coherent selection and order. A typed registry agrees with Catalog; a registry with a mixed field keeps
+// each state's cells together (rows run on the fields' positions).
+void test_row_operations() {
+  namespace K = pluss::scribble::Policy;
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const auto flags = [](std::vector<bool> v) { return Slot(pluss::make_series(std::move(v))); };
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({3.0, 1.0, 2.0, 1.0, 5.0})},
+      {"b", series({30.0, 10.0, 20.0, 10.0})},
+      {"c", series({1.0, 1.0, 2.0})},
+  });
+  const auto rg = ct.scribbelize();
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  const auto cond = pluss::make_series(std::vector<bool>{true, false, true, true, false});
+  same(rg.filter(cond), ct.filter(cond), "filter");
+  same(rg.where(cond), ct.where(cond), "where");
+  same(rg.arrange({"a"}), ct.arrange({"a"}), "arrange");
+  same(rg.arrange({"a", "b"}, false, true), ct.arrange({"a", "b"}, false, true), "arrange descending");
+  same(rg.top("a", 2), ct.top("a", 2), "top");
+  same(rg.bottom("b", 2), ct.bottom("b", 2), "bottom");
+  same(rg.drop_duplicates(), ct.drop_duplicates(), "drop_duplicates");
+  same(rg.drop_duplicates({"b"}, false, true), ct.drop_duplicates({"b"}, false, true), "drop_duplicates by field");
+  expect(numbers(rg.duplicated()) == ct.duplicated().to_shelf().as_series().items<double>(), "duplicated flags");
+  expect(rg.repeated().size() == ct.repeated().size(), "repeated flags");
+  same(rg.shuffle(7), ct.shuffle(7), "shuffle");
+  same(rg.reshuffle(pluss::scribble::Axis::State, 7), ct.reshuffle(pluss::kindle::Axis::Entry, 7), "reshuffle");
+  same(rg.view(1, 3), ct.view(1, 3), "view");
+  same(rg.zoom(1, 3, 0, 2), ct.zoom(1, 3, 0, 2), "zoom");
+  same(rg.observe(1), ct.observe(1), "observe");
+  expect(text_at(rg.observe(3).fields("value"), 2) == "<absent>" && text_at(rg.observe(3).fields("value"), 1) == "10",
+         "observe shows a state a field does not reach as absent");
+  const auto [train, test] = rg.split(0.6);
+  const auto [ctrain, ctest] = ct.split(0.6);
+  same(train, ctrain, "split first half");
+  same(test, ctest, "split second half");
+  const auto [seed_train, seed_test] = rg.split(0.6, std::uint64_t{11});
+  const auto [cseed_train, cseed_test] = ct.split(0.6, std::uint64_t{11});
+  same(seed_train, cseed_train, "seeded split first half");
+  same(seed_test, cseed_test, "seeded split second half");
+  const auto mask_flags = flags({false, true, false, false, false});
+  const Stream mask_stream(pluss::make_series(std::vector<bool>{false, true, false, false, false}));
+  same(rg.mask(mask_flags), ct.mask(mask_stream), "mask");
+  same(rg.put(mask_flags, 0.0), ct.put(mask_stream, 0.0), "put");
+  auto written = rg;
+  written.put_("a", mask_flags, 9.0);
+  expect(numbers(written.fields("a")) == std::vector<double>({3.0, 9.0, 2.0, 1.0, 5.0}) && numbers(written.fields("b")) == numbers(rg.fields("b")),
+         "put_ writes into one field");
+  const auto q = rg.query([&](const Registry&) { return flags({true, false, false, true, false}); });
+  same(q, ct.query([&](const Catalog&) { return pluss::make_series(std::vector<bool>{true, false, false, true, false}); }), "query");
+
+  // Fields with nulls: shownull.
+  Registry holes = rg.fields({"a", "c"});
+  holes.set_("c", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0})).fillnull(0.0));
+  expect(holes.shownull(pluss::scribble::Axis::Field).nfields() == 0, "no field has a null");
+
+  // A registry with a mixed field: the rows stay whole.
+  auto mixed = rg.fields({"a"});
+  mixed.set_("m", Slot::mix({1.5, "two", 3.0, "two", 7.0}));
+  expect(mixed.fields("m").ptype() == "Mixed", "the test field is mixed");
+  const auto pairs = [&](const Registry& r) {
+    std::vector<std::string> out;
+    for (std::int64_t i = 0; i < r.fields("a").size(); ++i) {
+      out.push_back(std::to_string(number_at(r.fields("a"), i)) + "/" + cell(r.fields("m"), i).to_str());
+    }
+    return out;
+  };
+  const auto whole = pairs(mixed);
+  const auto pairs_in = [&](const Registry& r, std::vector<std::string> want, std::string_view what) {
+    auto got = pairs(r), expected = std::move(want);
+    expect(got == expected, std::string(what) + ": rows stay whole");
+  };
+  pairs_in(mixed.filter(pluss::make_series(std::vector<bool>{true, false, true, false, true})), {whole[0], whole[2], whole[4]}, "filter");
+  pairs_in(mixed.arrange({"a"}), {whole[1], whole[3], whole[2], whole[0], whole[4]}, "arrange by a number");
+  pairs_in(mixed.top("a", 2), {whole[4], whole[0]}, "top");
+  pairs_in(mixed.view(1, 3), {whole[1], whole[2]}, "view");
+  expect_pluss_error([&] { (void)mixed.observe(2); }, "observe describes a state across fields of one kind each");
+  pairs_in(mixed.drop_duplicates({"a"}, true, false), {whole[0], whole[1], whole[2], whole[4]}, "drop_duplicates by a number");
+  const auto shuffled = pairs(mixed.shuffle(5));
+  auto sorted_shuffled = shuffled, sorted_whole = whole;
+  std::sort(sorted_shuffled.begin(), sorted_shuffled.end());
+  std::sort(sorted_whole.begin(), sorted_whole.end());
+  expect(sorted_shuffled == sorted_whole, "shuffle moves the rows whole");
+  expect(pairs(mixed.shuffle(5)) == shuffled, "and the same seed gives the same order");
+  const auto [m_train, m_test] = mixed.split(0.6, std::uint64_t{3});
+  expect(m_train.fields("a").size() + m_test.fields("a").size() == 5 && m_train.fields("m").size() == m_train.fields("a").size(),
+         "split cuts both fields at the same rows");
+  // Reading a mixed field's values needs a kinds policy; the numbers alone do not.
+  expect_pluss_error([&] { (void)mixed.arrange({"m"}); }, "arrange by a mixed field raises under Strict");
+  pairs_in(mixed.arrange({"m"}, true, true, K::series_only), {whole[0], whole[2], whole[4], whole[1], whole[3]},
+           "arrange by a mixed field's numbers under series_only");
+  expect(mixed.duplicated(true, false, K::series_only).size() == 5, "duplicated reads the mixed field's numbers");
+  expect_pluss_error([&] { (void)mixed.duplicated(); }, "duplicated reads every field: a mixed one raises under Strict");
+  // A masked state is a null, not a fill.
+  const auto masked = mixed.mask(flags({false, true, false, false, false}));
+  expect(is_null(masked.fields("m"), 1) && is_null(masked.fields("a"), 1) && text_at(masked.fields("m"), 3) == "two",
+         "mask nulls the state in every field, mixed ones too");
+  expect_pluss_error([&] { (void)mixed.put(flags({false, true, false, false, false}), 0.0); },
+                     "put into a registry with a mixed field raises");
+  expect_pluss_error([&] { (void)mixed.shownull(); }, "shownull across states needs fields of one kind");
+  expect(mixed.shownull(pluss::scribble::Axis::Field).nfields() == 0, "no field of the mixed registry has a null");
+}
+
 }  // namespace
 
 int main() {
@@ -649,6 +756,7 @@ int main() {
     test_reductions();
     test_payloads();
     test_binary_operations();
+    test_row_operations();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

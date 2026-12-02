@@ -253,6 +253,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 
 | R3 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R3 notes |
 | R4 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R4 notes |
+| R5 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R5 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -330,3 +331,33 @@ by hand) over `RegistryAccess::binary`.
 - **Tests.** `test_binary_operations` (Catalog parity by fingerprint, field order, no default padding, label matching,
   the four policies, carried vs passed, mixed pairs under each Kinds setting, `equals`) and
   `test_catalog_binary_wide` (64 keys side by side against one at a time, and the error naming the first key).
+
+### R5 notes (2026-12-02)
+
+Row-coherent selection and order, in `ops/registry/RegistryRows.inc`; `head tail slice sloc take sample` were already
+on the router (R0) and are covered by the same tests now.
+
+- **Surface.** `filter where query arrange top bottom drop_duplicates duplicated repeated mask put put_ shuffle
+  reshuffle view zoom observe split shownull`. A condition or flags are a Slot of booleans (or a `pluss::Series` for
+  `filter`/`where`); `query` takes a function from the Registry to such a Slot. `duplicated`/`repeated` give a Slot over
+  states. `reshuffle`/`split`/`shownull` take `scribble::Axis` (State = Catalog's Entry, Field = Key). Operations that
+  read field values (`arrange top bottom drop_duplicates duplicated repeated`) have a form taking a kinds policy.
+- **Contract (C5).** Every operation is Catalog's own row engine through `RegistryAccess::rows`: a typed registry
+  runs on its Catalog view (fingerprint-identical to Catalog in the tests), a registry with mixed fields runs on each
+  field's positions plus the values of the fields it reads (kinds resolved by `read_kind`), so the cells of a state
+  stay together and absence stays absence. A mixed field read without a kinds policy raises naming it (Strict).
+  `mask` writes a null cell, never a fill (`RowsOptions::keep_nulls`). `split` runs Catalog's split once and brings both
+  halves back with the new `RegistryAccess::back`.
+- **Needs fields of one kind each (raises, naming what to do).** `put`/`put_` (they write values), `shownull` across
+  states, `observe`. `shownull(Axis::Field)` works on any kind.
+- **Catalog fix found on the way.** `Catalog::observe` raised on ragged, unlabelled catalogs (it ran a description of a
+  row through the row mapping). It now returns DataFrame's dtype/value table directly, a key with no entry at the row
+  showing `<absent>`; Registry::observe delegates.
+- **Not in this pass.** `sort` and its builder (R9; `Registry::sort(bool, bool)` stays the per-field sort until then),
+  `loc`, `copy` and the `SplitOptions` form of `split` (R11).
+- **Open decision (DR7, proposed).** `Registry::dropnull/dropnan/dropinf...` drop each field's own bad states (R2); Catalog
+  and DataFrame drop whole rows. Left as it is; if the Registry should drop rows, it is a router call like the rest.
+- **Tests.** `test_row_operations`: 19 operations against Catalog by fingerprint on a ragged registry (including a
+  seeded shuffle and split), `put_` into one field, `query`, then a registry with a mixed field: filter, arrange, top,
+  view, drop_duplicates, shuffle (same seed, same order, rows whole), split, a mixed sort key under Strict and
+  `series_only`, `mask` writing nulls across mixed fields, and the refusals above.

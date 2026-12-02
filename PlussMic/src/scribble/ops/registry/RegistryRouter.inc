@@ -424,7 +424,11 @@ RowView RegistryAccess::view(const Registry& registry, std::string_view where, c
 Registry RegistryAccess::rows(const Registry& registry, const RowOp& op, std::string_view where,
                               const RowsOptions& options) {
   const auto v = view(registry, where, options);
-  const auto result = op(v);
+  return back(registry, v, op(v), where, options);
+}
+
+Registry RegistryAccess::back(const Registry& registry, const RowView& v, const pluss::kindle::Catalog& result,
+                              std::string_view where, const RowsOptions& options) {
   if (!v.positions) return RegistryAccess::registry(result, registry);
 
   const auto& impl = registry.impl_ref_();
@@ -439,7 +443,7 @@ Registry RegistryAccess::rows(const Registry& registry, const RowOp& op, std::st
       continue;
     }
     auto fill = options.fill;
-    if (v.fills) {
+    if (v.fills && !options.keep_nulls) {
       if (auto f = fill_for(*v.policy, key)) fill = f;
     }
     out.push_back({key, gather(impl.slots_[static_cast<std::size_t>(it->second)], stream.clear_label().to_shelf(),

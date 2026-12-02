@@ -434,8 +434,34 @@ Catalog Catalog::zoom(std::int64_t entry_start, std::int64_t entry_stop, std::in
   });
 }
 
+// One row seen as text: a "dtype" and a "value" per key, labelled by the key names (DataFrame's table). It is a
+// description of the row, not a selection of it, so it does not go through the row mapping; a key with no entry at
+// the row shows "<absent>" (an existing null shows "<null>").
 Catalog Catalog::observe(std::int64_t row) const {
-  return catalog_row_op(*this, [&](const pluss::table::DataFrame& f) { return pluss::table::DataFrame(f.observe(row)); });
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  if (empty()) return *this;
+  const auto rf = catalog_row_frame(*this);
+  const auto seen = pluss::table::DataFrame(rf.frame.observe(row));
+  auto result = seen.kindelize();
+  if (rf.rectangular) return carry_policy(result, *this);
+  const auto rows = rf.frame.ncases();
+  const auto at = row < 0 ? row + rows : row;
+  const auto names = seen.labels().values().cast().note().as_note();
+  const auto shown = seen.features("value").cast().note().as_note();
+  std::vector<std::string> values;
+  values.reserve(static_cast<std::size_t>(shown.numel()));
+  for (std::int64_t i = 0; i < shown.numel(); ++i) {
+    const std::string name(names.at(i));
+    const auto it = std::find(keys().begin(), keys().end(), name);
+    const auto& gone = it == keys().end() ? std::vector<bool>{} : rf.absent[static_cast<std::size_t>(it - keys().begin())];
+    values.emplace_back(!gone.empty() && at >= 0 && at < static_cast<std::int64_t>(gone.size()) && gone[static_cast<std::size_t>(at)]
+                            ? std::string("<absent>")
+                            : std::string(shown.at(i)));
+  }
+  std::vector<std::pair<std::string, Stream>> out;
+  out.emplace_back("dtype", result.keys("dtype"));
+  out.emplace_back("value", Stream::from_shelf(pluss::table::Shelf(pluss::make_note(values))).with_label(seen.labels().values()));
+  return carry_policy(Catalog(std::move(out)), *this);
 }
 
 std::pair<Catalog, Catalog> Catalog::split(double frac) const {

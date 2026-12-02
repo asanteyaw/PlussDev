@@ -3193,6 +3193,15 @@ void test_catalog_rows() {
   same(ct.view(1, 4), pluss::table::DataFrame(df.view(1, 4)), "view");
   same(ct.zoom(1, 3, 0, 1), df.zoom(1, 3, 0, 1), "zoom");
   same(ct.observe(2), pluss::table::DataFrame(df.observe(2)), "observe");
+  {
+    // observe describes a row, so a key with no entry there shows as absent (it used to raise on ragged keys).
+    const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+        {"long", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+        {"short", Stream(pluss::make_series(std::vector<double>{4}))}});
+    const auto seen = ragged.observe(2);
+    expect(seen.nkeys() == 2 && seen.keys("value").size() == 2, "ragged observe: a dtype and a value per key");
+    expect(seen.keys("value").to_shelf().cast().note().as_note().at(1) == "<absent>", "ragged observe: the short key has no row 2");
+  }
   same(ct.split(0.6).first, df.split(0.6).first, "split, first part");
   same(ct.split(0.6).second, df.split(0.6).second, "split, second part");
   const auto rowmask = Stream(pluss::make_series(std::vector<bool>{true, false, false, true, false}));

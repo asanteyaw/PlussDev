@@ -232,6 +232,56 @@ public:
   Registry take(std::span<const std::int64_t> indices) const;
   Registry take(const std::vector<std::int64_t>& indices) const;
   Registry sample(std::int64_t n, std::optional<std::uint64_t> random_state = std::nullopt) const;
+  // Row-coherent selection and order (R5): a state position across all fields is a row; states match by label when
+  // every field is labelled, by position from the head otherwise (Catalog's rule). A field keeps only the states it
+  // has, so a ragged registry stays ragged. Fields the operation reads (arrange, top, bottom, drop_duplicates,
+  // duplicated, shownull) may be of mixed kinds under a kinds policy (passed, else carried, else Strict).
+  using QueryFn = std::function<Slot(const Registry&)>;
+  Registry filter(const Slot& condition) const;
+  Registry filter(const pluss::Series& condition) const;
+  Registry where(const Slot& condition) const { return filter(condition); }
+  Registry where(const pluss::Series& condition) const { return filter(condition); }
+  Registry query(const QueryFn& fn) const;
+  Registry arrange(pluss::msharp::RangeView::Of<std::string_view> fields, bool ascending = true,
+                   bool nulls_last = true) const;
+  Registry arrange(pluss::msharp::RangeView::Of<std::string_view> fields, bool ascending, bool nulls_last,
+                   const Policy::Kinds& kinds) const;
+  Registry top(std::string_view field, std::int64_t n) const;
+  Registry top(std::string_view field, std::int64_t n, const Policy::Kinds& kinds) const;
+  Registry bottom(std::string_view field, std::int64_t n) const;
+  Registry bottom(std::string_view field, std::int64_t n, const Policy::Kinds& kinds) const;
+  Registry drop_duplicates(bool keep_first = true, bool keep_last = false) const;
+  Registry drop_duplicates(bool keep_first, bool keep_last, const Policy::Kinds& kinds) const;
+  Registry drop_duplicates(pluss::msharp::RangeView::Of<std::string_view> fields, bool keep_first = true,
+                           bool keep_last = false) const;
+  Registry drop_duplicates(pluss::msharp::RangeView::Of<std::string_view> fields, bool keep_first, bool keep_last,
+                           const Policy::Kinds& kinds) const;
+  // One flag per row (a Slot of booleans): true where the row repeats an earlier (or later) row; an absent state
+  // and a null state are different.
+  Slot duplicated(bool keep_first = true, bool keep_last = false) const;
+  Slot duplicated(bool keep_first, bool keep_last, const Policy::Kinds& kinds) const;
+  Slot repeated() const;
+  Slot repeated(const Policy::Kinds& kinds) const;
+  // Null the chosen fields' states (every field when none are named) in the rows where `flags` is true.
+  Registry mask(const Slot& flags, pluss::msharp::RangeView::Of<std::string_view> fields = {}) const;
+  // Write a value into the rows where `flags` is true (never into an absent state). Needs fields of one kind each.
+  Registry put(const Slot& flags, const Slot& value) const;
+  Registry put(const Slot& flags, double value) const;
+  Registry& put_(std::string_view field, const Slot& flags, const Slot& value);
+  Registry& put_(std::string_view field, const Slot& flags, double value);
+  Registry shuffle(std::optional<std::uint64_t> random_state = std::nullopt) const;
+  Registry reshuffle(Axis axis = Axis::State, std::optional<std::uint64_t> random_state = std::nullopt) const;
+  Registry view(std::int64_t start, std::int64_t stop) const;
+  Registry zoom(std::int64_t state_start, std::int64_t state_stop, std::int64_t field_start,
+                std::int64_t field_stop) const;
+  Registry observe(std::int64_t row) const;
+  std::pair<Registry, Registry> split(double frac) const;
+  std::pair<Registry, Registry> split(double frac, Axis axis, bool shuffle = false) const;
+  std::pair<Registry, Registry> split(double frac, std::uint64_t random_state, Axis axis = Axis::State,
+                                      bool shuffle = true) const;
+  // The states with a null in any field (`all`: in every field); with Axis::Field the fields that have one. The state
+  // axis needs fields of one kind each.
+  Registry shownull(Axis axis = Axis::State, bool all = false) const;
 
   Registry drop(std::span<const std::string_view> keys) const;
   Registry drop(std::initializer_list<std::string_view> keys) const;

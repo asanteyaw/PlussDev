@@ -42,6 +42,7 @@ struct RowsOptions {
   std::optional<Policy::Kinds> kinds{};                 // passed to the call, for reading mixed fields
   std::optional<pluss::mic::FillValue> fill{};          // a call's own fill for new rows (labels().align)
   bool positions{false};                                // run on positions even when every field is typed
+  bool keep_nulls{false};                               // a position the operation nulled stays a null cell (mask), not a fill
 };
 
 // One per-field operation (arithmetic with a scalar, cumulative, rank, shift, fills...): no alignment, each field keeps
@@ -176,6 +177,10 @@ struct RegistryAccess {
   static RowView view(const Registry& registry, std::string_view where, const RowsOptions& options = {});
   static Registry rows(const Registry& registry, const RowOp& op, std::string_view where,
                        const RowsOptions& options = {});
+  // The second step alone: `result` (what the operation made from `view`) as a Registry. An operation with two
+  // results (split) runs once and brings each back here.
+  static Registry back(const Registry& registry, const RowView& view, const pluss::kindle::Catalog& result,
+                       std::string_view where, const RowsOptions& options = {});
 
   // -- conversions ----------------------------------------------------------------------------------------------
   // A Catalog result's stream as a Slot (labels left with the caller).
