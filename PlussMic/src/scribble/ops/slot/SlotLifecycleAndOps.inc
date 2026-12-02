@@ -90,6 +90,7 @@ Slot make_slot(std::vector<SlotCell> cells) { return Slot(std::move(cells)); }
 Slot make_slot(std::initializer_list<SlotCell> cells) { return Slot(std::vector<SlotCell>(cells)); }
 Slot make_slot(SlotCell cell) { return Slot::of(std::move(cell)); }
 CellKind slot_state(const Slot& slot) { return slot.state(); }
+std::string payload_name(SlotKind kind) { return slot_payload_name(kind); }
 }  // namespace detail
 Slot Slot::from_shelf(const pluss::table::Shelf& shelf) {
   PLUSS_CHECK(shelf.defined(), "Slot: cannot convert an undefined Shelf");

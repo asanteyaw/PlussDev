@@ -32,6 +32,7 @@ struct RegistryAccess;
 using SlotCell = std::variant<std::monostate, pluss::Series, pluss::Note, pluss::Timeline, pluss::Duration>;
 enum class CellKind : std::uint8_t;  // defined below, with SlotKind
 }
+enum class SlotKind : std::uint8_t;
 
 class Slot;
 
@@ -43,6 +44,7 @@ Slot make_slot(std::vector<SlotCell> cells);
 Slot make_slot(std::initializer_list<SlotCell> cells);
 Slot make_slot(SlotCell cell);
 CellKind slot_state(const Slot& slot);  // what a slot's cells show (internal; Slot::kind() is the payload)
+std::string payload_name(SlotKind kind);  // "Series", "Note", "Timeline", "Duration", "Mixed"
 // The cells Slot::mix makes from plain C++ values (see Slot::MixValue).
 SlotCell mix_cell(bool value);
 SlotCell mix_cell(std::int8_t value);

@@ -12,11 +12,14 @@
 #include <unordered_map>
 #include <vector>
 
+#include "CodeM/core/Errors.h"
 #include "common/FillValue.h"
 #include "common/Policy.h"
 #include "kindle/catalog.h"
 #include "scribble/registry.h"
 #include "table/Shelf.h"
+
+#include <pluss/tils/kit/parallel.h>
 
 namespace pluss::scribble::detail {
 
@@ -48,6 +51,19 @@ struct FieldwiseOp {
   std::function<Slot(const Slot&, const Policy::Kinds&)> mixed;                // the Slot call, for mixed fields
   bool reads_kinds{true};      // false: the operation moves or compares whole cells and needs no policy
   std::vector<std::string> only{};  // the fields it applies to (every field when empty); the others pass through
+};
+
+// One reduction: Axis::State gives each field's own value (a Slot method, run side by side when that pays),
+// Axis::Field the Catalog's cross-key reduction over the fields' numbers.
+struct ReduceOp {
+  std::string where;  // "Registry::sum"
+  Axis axis{Axis::State};
+  bool skipnull{true};  // false: a field with a missing value gives null
+  std::function<SlotValue(const Slot&, const Policy::Kinds&)> state;  // one field, reduced down its states
+  std::function<pluss::kindle::Stream(const pluss::kindle::Catalog&)> across;  // the fields at each state
+  bool numeric_across{true};  // across fields the cells must be numbers (count may be of any kind)
+  std::optional<pluss::mic::Policy::Ragged> ragged{};
+  std::optional<Policy::Kinds> kinds{};
 };
 
 // What a row operation sees: the Catalog to run on and the key holding each read field's values. `positions` is
@@ -96,6 +112,26 @@ struct RegistryAccess {
   // One field replaced by `grown` (push, concat): new states have no labels, so a labelled field refuses.
   static Registry grow(const Registry& registry, std::string_view key, const Slot& grown, std::string_view where);
 
+  // A reduction, see ReduceOp.
+  static Slot reduce(const Registry& registry, const ReduceOp& op);
+  // The numbers of every field as a Catalog (a mixed field through the kinds policy; its other cells are missing),
+  // for reductions across fields. `skip_text`: leave non-numeric fields out instead of refusing them.
+  static pluss::kindle::Catalog numeric_catalog(const Registry& registry, std::string_view where,
+                                                const std::optional<Policy::Kinds>& kinds,
+                                                const std::optional<Ragged>& ragged, bool numeric_only, bool skip_text);
+  // `fn(field)` for every field, in field order: side by side when that pays (see fan_out), else one after another.
+  // A field's error is raised here naming the field, the same either way.
+  template <typename Result, typename Fn>
+  static std::vector<Result> fan(const Registry& registry, std::string_view where, Fn&& fn);
+  // Whether to run per-field work side by side: enough fields and cells to pay for it, the fields too small for a
+  // Series operation to spread over the cores by itself (or enough fields to keep every core busy), and no two fields
+  // sharing one Slot (its caches are not shared between threads).
+  static bool fan_out(const std::vector<RegistryField>& fields);
+  // A per-field Registry result (percentiles, mode): `fn` gives each field's Slot.
+  static Registry per_slot(const Registry& registry, std::string_view where,
+                           const std::function<Slot(const Slot&, const Policy::Kinds&)>& fn,
+                           const std::optional<Policy::Kinds>& kinds, bool reads_kinds);
+
   // A per-field operation, see FieldwiseOp.
   static Registry fieldwise(const Registry& registry, const FieldwiseOp& op, const std::optional<Policy::Kinds>& kinds);
 
@@ -137,5 +173,34 @@ struct RegistryAccess {
   static Slot gather(const Slot& slot, const pluss::table::Shelf& positions,
                      const std::optional<pluss::mic::FillValue>& fill, std::string_view where);
 };
+
+// Side-by-side field work. Each field's outcome is a value or an error text, so the loop itself never throws.
+template <typename Result, typename Fn>
+std::vector<Result> RegistryAccess::fan(const Registry& registry, std::string_view where, Fn&& fn) {
+  const auto all = fields(registry);
+  struct Outcome {
+    std::optional<Result> value;
+    std::string error;
+  };
+  std::vector<Outcome> outcomes(all.size());
+  const auto run = [&](std::int64_t i) {
+    const auto& f = all[static_cast<std::size_t>(i)];
+    try {
+      outcomes[static_cast<std::size_t>(i)].value.emplace(fn(f));
+    } catch (const pluss::Error& e) {
+      outcomes[static_cast<std::size_t>(i)].error = std::string(where) + ": field '" + f.name + "': " + e.message();
+    }
+  };
+  const auto n = static_cast<std::int64_t>(all.size());
+  if (fan_out(all)) pluss::tils::parfor(n, run);
+  else for (std::int64_t i = 0; i < n; ++i) run(i);
+  std::vector<Result> out;
+  out.reserve(all.size());
+  for (auto& o : outcomes) {
+    if (!o.error.empty()) PLUSS_FAIL(o.error);  // the first field's, in field order
+    out.push_back(std::move(*o.value));
+  }
+  return out;
+}
 
 }  // namespace pluss::scribble::detail

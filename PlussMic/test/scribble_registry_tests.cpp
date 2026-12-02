@@ -358,6 +358,148 @@ void test_fieldwise_operations() {
   expect(number_at(edit.fields("x"), 3) == 0.0 && rg.fields("x").nnull() == 1, "fillnull_ edits this registry only");
 }
 
+std::vector<double> doubles_of(const Slot& slot) {
+  std::vector<double> out;
+  for (std::int64_t i = 0; i < slot.size(); ++i) {
+    const auto c = cell(slot, i);
+    out.push_back(c.is_null() ? std::numeric_limits<double>::quiet_NaN() : c.to_dbl());  // missing compares as NaN
+  }
+  return out;
+}
+std::vector<double> doubles_of(const Stream& stream) {
+  return stream.fillnull(std::numeric_limits<double>::quiet_NaN()).to_shelf().as_series()
+      .to(pluss::codem::ScalarType::Float64).items<double>();
+}
+bool close_to(const std::vector<double>& a, const std::vector<double>& b) {
+  if (a.size() != b.size()) return false;
+  for (std::size_t i = 0; i < a.size(); ++i)
+    if (!(std::isnan(a[i]) && std::isnan(b[i])) && !(std::abs(a[i] - b[i]) <= 1e-12 * (1 + std::abs(a[i])))) return false;
+  return true;
+}
+
+// R3: reductions. Axis::State gives each field's value as a Slot in field order; Axis::Field is Catalog's cross-key
+// reduction over the fields' numbers; text fields keep their own kind where the reduction has one; mixed fields need a
+// kinds policy; fields reduce side by side when that pays, with the same answers and errors as one at a time.
+void test_reductions() {
+  namespace K = pluss::scribble::Policy;
+  using pluss::scribble::Axis;
+  using pluss::scribble::RegistryReduceOptions;
+  const auto nullable = [&](std::vector<double> v, std::vector<bool> valid) {
+    return Stream(pluss::make_series(std::move(v)), pluss::make_series(std::move(valid)));
+  };
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"x", nullable({4.0, -7.5, 3.5, 2.0, 9.0}, {true, true, true, false, true})},
+      {"y", labelled({1.0, 3.0, 2.0}, {"a", "b", "c"})},
+  });
+  const auto rg = ct.scribbelize();
+  const auto state = [&](const Slot& got, const Stream& want, std::string_view what) {
+    expect(close_to(doubles_of(got), doubles_of(want)), std::string("Axis::State matches Catalog's Entry axis: ") + std::string(what));
+  };
+  state(rg.sum(), ct.sum(), "sum");
+  state(rg.mean(), ct.mean(), "mean");
+  state(rg.min(), ct.min(), "min");
+  state(rg.max(), ct.max(), "max");
+  state(rg.var(), ct.var(), "var");
+  state(rg.std(), ct.std(), "std");
+  state(rg.count(), ct.count(), "count");
+  state(rg.median(), ct.median(), "median");
+  state(rg.prod(), ct.prod(), "prod");
+  state(rg.skew(Axis::State, 3), ct.skew(pluss::kindle::Axis::Entry, 3), "skew");
+  RegistryReduceOptions population;
+  population.unbiased = false;
+  state(rg.var(population), [&] { pluss::kindle::CatalogReduceOptions o; o.unbiased = false; return ct.var(o); }(), "var, population");
+  expect(rg.sum().size() == 2 && rg.sum().ptype() == "Series", "one value per field, in field order");
+
+  // Axis::Field: across the fields at each state, positions from the head, only existing valid values count.
+  const auto field = [&](const Slot& got, const Stream& want, std::string_view what) {
+    expect(close_to(doubles_of(got), doubles_of(want)), std::string("Axis::Field matches Catalog's Key axis: ") + std::string(what));
+  };
+  field(rg.sum(Axis::Field), ct.sum(pluss::kindle::Axis::Key), "sum");
+  field(rg.mean(Axis::Field), ct.mean(pluss::kindle::Axis::Key), "mean");
+  field(rg.count(Axis::Field), ct.count(pluss::kindle::Axis::Key), "count");
+  expect(rg.sum(Axis::Field).size() == 5, "across fields the result has the longest field's states");
+  auto shortest = Ragged::defaults(mp::Operation::Reduce);
+  shortest.domain = mp::Domain::Shortest;
+  RegistryReduceOptions inner;
+  inner.axis = Axis::Field;
+  inner.ragged = shortest;
+  expect(rg.sum(inner).size() == 3, "a ragged policy chooses the states (Shortest: the shortest field's)");
+  expect(rg.ragged(shortest).sum(Axis::Field).size() == 3, "a carried ragged policy does too");
+
+  // A text field keeps its own kind where the reduction has one; numeric reductions refuse it, naming it.
+  const Registry mixed_kinds({{"n", pluss::make_series({3.0, 1.0, 2.0})}, {"t", pluss::make_note({"b", "a", "c"})}});
+  const auto lows = mixed_kinds.min();
+  expect(cell(lows, 0).to_dbl() == 1.0 && cell(lows, 1).to_str() == "a", "min of a text field is text");
+  expect(cell(mixed_kinds.max(), 1).to_str() == "c" && cell(mixed_kinds.count(), 1).to_int() == 3, "max and count work on text");
+  try {
+    (void)mixed_kinds.sum();
+    fail("sum of a text field must raise");
+  } catch (const pluss::Error& e) {
+    expect(std::string(e.what()).find("field 't'") != std::string::npos, "the error names the field");
+  }
+  expect_pluss_error([&] { (void)mixed_kinds.sum(Axis::Field); }, "across fields, a text field is refused");
+
+  // A field of mixed kinds needs a kinds policy; then it contributes its numbers.
+  const auto with_mixed = Registry({{"n", pluss::make_series({1.0, 2.0, 3.0, 4.0})}, {"m", Slot::mix({1.5, "two", 3.0, pluss::series::null})}});
+  expect_pluss_error([&] { (void)with_mixed.sum(); }, "a mixed field under Strict raises");
+  RegistryReduceOptions numbers_only;
+  numbers_only.kinds = K::series_only;
+  const auto sums = with_mixed.sum(numbers_only);
+  expect(cell(sums, 0).to_dbl() == 10.0 && cell(sums, 1).to_dbl() == 4.5, "series_only sums the numbers of a mixed field");
+  expect(cell(with_mixed.kinds(K::series_only).mean(), 1).to_dbl() == 2.25, "a carried kinds policy applies");
+  numbers_only.axis = Axis::Field;
+  const auto across = with_mixed.sum(numbers_only);
+  expect(doubles_of(across) == std::vector<double>({2.5, 2.0, 6.0, 4.0}), "across fields a mixed field's other cells count as missing");
+  expect(cell(with_mixed.count(Axis::State, K::series_only), 1).to_int() == 2, "count takes a kinds policy too");
+
+  // skipnull = false: a field with a missing value gives null.
+  RegistryReduceOptions strict_null;
+  strict_null.skipnull = false;
+  const auto gappy = rg.sum(strict_null);
+  expect(cell(gappy, 0).is_null() && cell(gappy, 1).to_dbl() == 6.0, "skipnull = false: the field with a null gives null");
+
+  // Per-field shapes.
+  const auto pct = rg.percentiles({0.5}, 1);
+  expect(pct.fields("x").size() == 1 && pct.fields("y").size() == 1, "percentiles: a state per point");
+  expect(rg.describe().fields("x").size() == rg.describe().fields("y").size(), "describe: a state per statistic");
+  const auto modes = mixed_kinds.mode();
+  expect(modes.fields("t").size() >= 1 && modes.fields("n").size() >= 1, "mode keeps every kind of field");
+  const auto correlation = rg.corr();
+  expect(correlation.nfields() == 2 && correlation.fields("x").size() == 2, "corr: a square table over the numeric fields");
+  expect(correlation.labels().has(), "its states are labelled by field name");
+  expect(rg.covar().nfields() == 2, "covar: the same shape");
+  expect(mixed_kinds.corr().nfields() == 1, "corr leaves out a field that is not numeric");
+
+  // Many fields run side by side with the answers (and the errors) of one at a time.
+  constexpr std::int64_t kFields = 64, kStates = 40000;
+  std::vector<std::pair<std::string, Slot>> many;
+  for (std::int64_t f = 0; f < kFields; ++f) {
+    std::vector<double> v(kStates);
+    for (std::int64_t i = 0; i < kStates; ++i) v[static_cast<std::size_t>(i)] = static_cast<double>((i * (f + 3)) % 97) - 40.0;
+    many.emplace_back("f" + std::to_string(f), Slot(pluss::make_series(v)));
+  }
+  const Registry wide(many);
+  const auto wide_sum = wide.sum();
+  bool agrees = wide_sum.size() == kFields;
+  for (std::int64_t f = 0; f < kFields && agrees; ++f) agrees = cell(wide_sum, f).to_dbl() == wide.fields("f" + std::to_string(f)).sum().to_dbl();
+  expect(agrees, "side by side or not, each field's value is its own Slot's");
+  expect(doubles_of(wide.sum()) == doubles_of(wide_sum), "and the same on every run");
+  // Two fields sharing one Slot run one after another, with the same answers.
+  const auto shared = Slot(pluss::make_series(std::vector<double>(kStates, 1.0)));
+  const Registry twins({{"a", shared}, {"b", shared}, {"c", Slot(pluss::make_series(std::vector<double>(kStates, 2.0)))}});
+  expect(doubles_of(twins.sum()) == std::vector<double>({double(kStates), double(kStates), 2.0 * kStates}), "fields sharing a Slot");
+  // An error in one field names that field, the same however the work was run.
+  auto broken = wide;
+  broken.set_("f7", Slot(pluss::make_note(std::vector<std::string>(kStates, "x"))));
+  try {
+    (void)broken.sum();
+    fail("a text field among many must raise");
+  } catch (const pluss::Error& e) {
+    expect(std::string(e.what()).find("field 'f7'") != std::string::npos, "an error among many fields names the field");
+  }
+  expect(Registry(std::vector<std::pair<std::string, Slot>>{}).sum().size() == 0, "no fields: no values");
+}
+
 }  // namespace
 
 int main() {
@@ -367,6 +509,7 @@ int main() {
     test_router_rows();
     test_metadata_and_labels();
     test_fieldwise_operations();
+    test_reductions();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

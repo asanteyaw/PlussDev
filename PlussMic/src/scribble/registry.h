@@ -46,6 +46,25 @@ class RegistryCastAccessor;
 class RegistryNoteAccessor;
 class RegistryTimelineAccessor;
 
+// Which axis a reduction consumes. State (the default) reduces down each field and gives one value per field; Field
+// reduces across the fields at each state and gives one value per state. (Catalog's Entry and Key, in Registry's words.)
+enum class Axis : std::uint8_t {
+  State = 0,
+  Field = 1,
+};
+
+// How a reduction runs: the axis, whether a missing value takes part (skipnull = false makes the result null wherever
+// one does), the variance denominator, how states line up across fields (the ragged policy: else the registry's
+// carried one, else the agreed baseline: positions from the head, only existing valid values contribute), and which
+// cells a field of mixed kinds contributes (the kinds policy: else the registry's carried one, else Strict).
+struct RegistryReduceOptions {
+  Axis axis{Axis::State};
+  bool skipnull{true};
+  bool unbiased{true};
+  std::optional<pluss::mic::Policy::Ragged> ragged{};
+  std::optional<Policy::Kinds> kinds{};
+};
+
 class Registry {
 public:
   using const_iterator = std::vector<std::string>::const_iterator;
@@ -143,6 +162,65 @@ public:
   Registry kinds(const Policy::Kinds& policy) const;
   Registry kinds(std::nullopt_t) const;
   std::optional<Policy::Kinds> kinds() const;
+
+  // Reductions. Axis::State (the default) reduces down each field: a Slot with one value per field, in fields() order
+  // (a Slot has no labels, so the order is the identity), each field reduced by its own kind (min of a text field is
+  // text; a numeric reduction of text raises, naming the field). Axis::Field reduces across the fields at each state:
+  // a Slot with one value per state, the agreed baseline unless a ragged policy says otherwise.
+  // BEGIN generated: reduce (tools/gen_registry_reduce.py)
+  Slot sum() const;
+  Slot sum(Axis axis) const;
+  Slot sum(const RegistryReduceOptions& options) const;
+  Slot mean() const;
+  Slot mean(Axis axis) const;
+  Slot mean(const RegistryReduceOptions& options) const;
+  Slot min() const;
+  Slot min(Axis axis) const;
+  Slot min(const RegistryReduceOptions& options) const;
+  Slot max() const;
+  Slot max(Axis axis) const;
+  Slot max(const RegistryReduceOptions& options) const;
+  Slot var() const;
+  Slot var(Axis axis) const;
+  Slot var(const RegistryReduceOptions& options) const;
+  Slot std() const;
+  Slot std(Axis axis) const;
+  Slot std(const RegistryReduceOptions& options) const;
+  Slot count(Axis axis = Axis::State) const;
+  Slot count(Axis axis, const Policy::Kinds& kinds) const;
+  Slot median(Axis axis = Axis::State, bool skipnull = true) const;
+  Slot median(Axis axis, bool skipnull, const Policy::Kinds& kinds) const;
+  Slot prod(Axis axis = Axis::State, bool skipnull = true) const;
+  Slot prod(Axis axis, bool skipnull, const Policy::Kinds& kinds) const;
+  Slot csmin(Axis axis = Axis::State, bool skipnull = true) const;
+  Slot csmin(Axis axis, bool skipnull, const Policy::Kinds& kinds) const;
+  Slot csmax(Axis axis = Axis::State, bool skipnull = true) const;
+  Slot csmax(Axis axis, bool skipnull, const Policy::Kinds& kinds) const;
+  Slot skew(Axis axis = Axis::State, std::int64_t min_count = 3) const;
+  Slot skew(Axis axis, std::int64_t min_count, const Policy::Kinds& kinds) const;
+  Slot kurtosis(Axis axis = Axis::State, std::int64_t min_count = 4) const;
+  Slot kurtosis(Axis axis, std::int64_t min_count, const Policy::Kinds& kinds) const;
+  Slot se(Axis axis = Axis::State, pluss::table::ErrorTarget target = pluss::table::ErrorTarget::Mean, const pluss::table::StatisticOptions& options = {}) const;
+  Slot se(Axis axis, pluss::table::ErrorTarget target, const pluss::table::StatisticOptions& options, const Policy::Kinds& kinds) const;
+  Slot any(bool skipnull = true) const;
+  Slot any(Axis axis, bool skipnull = true) const;
+  Slot all(bool skipnull = true) const;
+  Slot all(Axis axis, bool skipnull = true) const;
+  // END generated: reduce
+  // Per-field shapes: a Registry with a field per input field.
+  //   percentiles  one state per point            describe  one state per statistic (numeric fields)
+  //   mode         each field keeps its modes     corr, covar  a square table over the numeric fields,
+  //                                               its states labelled by field name
+  Registry percentiles(pluss::msharp::RangeView::Double points = {0.25, 0.5, 0.75}, std::int64_t min_count = 1) const;
+  Registry percentiles(pluss::msharp::RangeView::Double points, std::int64_t min_count, const Policy::Kinds& kinds) const;
+  Registry mode(bool drop_nulls = true) const;
+  Registry mode(bool drop_nulls, const Policy::Kinds& kinds) const;
+  Registry describe() const;
+  Registry describe(const Policy::Kinds& kinds) const;
+  Registry corr(pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson) const;
+  Registry corr(pluss::table::ShelfCorrMethod method, const Policy::Kinds& kinds) const;
+  Registry covar(const pluss::table::StatisticOptions& options = {}) const;
+  Registry covar(const pluss::table::StatisticOptions& options, const Policy::Kinds& kinds) const;
 
   // Registry-level delegation over slots.
   Registry head(std::int64_t n = 5) const;

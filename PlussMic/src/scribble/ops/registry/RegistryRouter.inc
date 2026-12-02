@@ -4,7 +4,6 @@
 namespace detail {
 
 namespace {
-
 using pluss::codem::ScalarType;
 
 std::vector<std::int64_t> host_positions(const pluss::table::Shelf& positions) {
@@ -139,6 +138,102 @@ Registry RegistryAccess::grow(const Registry& registry, std::string_view key, co
     f.slot = grown;
     return f;
   });
+}
+
+// -- reductions and side-by-side field work ----------------------------------------------------------------------
+
+namespace {
+// A Series reduction spreads its own work over the cores from about this many elements (the threshold CodeM's kernels
+// use, 2^20); below it, fields are worth running side by side.
+constexpr std::int64_t kSeriesParallelCells = std::int64_t{1} << 20;
+// Handing a field to another thread costs about what reducing this many cells costs (measured: 400 fields of 1,000 to
+// 4,000 cells ran slower side by side, of 16,000 or more faster), so a field must average more than this to pay.
+constexpr std::int64_t kFanOutMinFieldCells = std::int64_t{1} << 13;
+// Waking the pool has a fixed cost that about this many cells in all repay (2 to 4 fields of 100,000 ran slower side by
+// side, 8 or more faster).
+constexpr std::int64_t kFanOutMinCells = std::int64_t{1} << 19;
+}  // namespace
+
+bool RegistryAccess::fan_out(const std::vector<RegistryField>& all) {
+  if (all.size() < 2) return false;
+  std::unordered_set<const void*> storage;  // two fields sharing a Slot would share its caches across threads
+  std::int64_t total = 0, biggest = 0;
+  for (const auto& f : all) {
+    if (!storage.insert(&f.slot.impl_ref_()).second) return false;
+    total += f.slot.size();
+    biggest = std::max(biggest, f.slot.size());
+  }
+  const auto count = static_cast<std::int64_t>(all.size());
+  if (total < kFanOutMinCells || total / count < kFanOutMinFieldCells) return false;
+  // Fields too small for a Series operation to spread by itself gain from running side by side; so do any fields
+  // when there are enough to keep every core busy (each then runs on its own thread).
+  return biggest < kSeriesParallelCells || count >= pluss::tils::threads();
+}
+
+pluss::kindle::Catalog RegistryAccess::numeric_catalog(const Registry& registry, std::string_view where,
+                                                       const std::optional<Policy::Kinds>& passed,
+                                                       const std::optional<Ragged>& ragged, bool numeric_only,
+                                                       bool skip_text) {
+  const auto resolved = kinds(registry, passed);
+  std::vector<std::pair<std::string, pluss::kindle::Stream>> streams;
+  for (auto& f : fields(registry)) {
+    const auto payload = f.slot.kind();
+    const std::string at = std::string(where) + ": field '" + f.name + "'";
+    if (typed(f.slot)) {
+      if (numeric_only && payload != SlotKind::Series) {
+        if (skip_text) continue;
+        PLUSS_FAIL(at + " holds " + payload_name(payload) + " cells, not numbers; select the numeric fields first");
+      }
+      streams.emplace_back(f.name, pluss::kindle::Stream::from_shelf(f.slot.tabelize(), f.label));
+      continue;
+    }
+    PLUSS_CHECK(payload != SlotKind::Mixed || resolved.mixed != Policy::Mixed::Strict,
+                at + " holds cells of more than one kind; choose a kinds policy (Registry::kinds(...) or the overload "
+                     "that takes one, e.g. Policy::series_only)");
+    PLUSS_CHECK(!numeric_only || payload != SlotKind::Mixed || resolved.kind == SlotKind::Series,
+                at + ": this reduction needs numbers, so the kinds policy must choose the Series cells");
+    auto values = stream(f.slot, resolved, at);
+    if (f.label) values = values.with_label(*f.label);
+    streams.emplace_back(f.name, std::move(values));
+  }
+  pluss::kindle::Catalog out(std::move(streams));
+  if (const auto policy = RegistryAccess::ragged(registry, ragged)) out = out.ragged(*policy);
+  return out;
+}
+
+Slot RegistryAccess::reduce(const Registry& registry, const ReduceOp& op) {
+  PLUSS_CHECK(registry.defined(), op.where + ": registry undefined");
+  if (op.axis == Axis::Field) {
+    const auto catalog = numeric_catalog(registry, op.where, op.kinds, op.ragged, op.numeric_across, false);
+    return slot(op.across(catalog));
+  }
+  const auto resolved = kinds(registry, op.kinds);
+  auto cells = fan<SlotValue>(registry, op.where, [&](const RegistryField& f) -> SlotValue {
+    PLUSS_CHECK(f.slot.kind() != SlotKind::Mixed || resolved.mixed != Policy::Mixed::Strict,
+                "holds cells of more than one kind; choose a kinds policy (Registry::kinds(...) or the overload "
+                "that takes one, e.g. Policy::series_only)");
+    // Slot reductions skip missing cells; skipnull = false makes the result missing where one took part.
+    if (!op.skipnull && f.slot.nnull() > 0) return SlotValue(pluss::series::null);
+    return op.state(f.slot, resolved);
+  });
+  return Slot(std::move(cells));
+}
+
+Registry RegistryAccess::per_slot(const Registry& registry, std::string_view where,
+                                  const std::function<Slot(const Slot&, const Policy::Kinds&)>& fn,
+                                  const std::optional<Policy::Kinds>& passed, bool reads_kinds) {
+  const auto resolved = kinds(registry, passed);
+  const auto all = fields(registry);
+  auto slots = fan<Slot>(registry, where, [&](const RegistryField& f) -> Slot {
+    PLUSS_CHECK(!reads_kinds || f.slot.kind() != SlotKind::Mixed || resolved.mixed != Policy::Mixed::Strict,
+                "holds cells of more than one kind; choose a kinds policy (Registry::kinds(...) or the overload "
+                "that takes one, e.g. Policy::series_only)");
+    return fn(f.slot, resolved);
+  });
+  std::vector<RegistryField> out;
+  out.reserve(all.size());
+  for (std::size_t i = 0; i < all.size(); ++i) out.push_back({all[i].name, std::move(slots[i]), std::nullopt});
+  return make(std::move(out), registry);
 }
 
 Registry RegistryAccess::fieldwise(const Registry& registry, const FieldwiseOp& op,

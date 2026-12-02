@@ -251,3 +251,57 @@ each operation), a field of mixed kinds through its Slot method under the resolv
   `series_only`, carried and per-call policies agree, whole-cell operations need none), field selection for
   `interp`/`replace`, `fillnull` on mixed and Note fields, and in-place `fillnull_`.
 
+| R3 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R3 notes |
+
+### R3 notes (2026-12-01)
+
+Reductions, in `ops/registry/RegistryReduce.inc` (declarations and code generated from one table by
+`tools/gen_registry_reduce.py`; `percentiles describe corr covar mode` by hand beside it).
+
+- **Surface.** `Axis { State, Field }` (new, `scribble::Axis`), `RegistryReduceOptions { axis, skipnull, unbiased,
+  ragged, kinds }`. `sum mean min max var std` take nothing, an axis or the options (as Catalog's); `count median
+  prod csmin csmax skew kurtosis se any all` take the axis and their own arguments, plus a form taking a kinds policy.
+  `percentiles describe corr covar` give a Registry of the numeric fields (states labelled by field name for
+  `corr`/`covar`); `mode` gives each field its own modes, any kind.
+- **Return shape (DR6, settled in use).** `Axis::State` (the default) is a Slot with one value per field in
+  `fields()` order (a Slot has no labels, so the order is the identity; the values may differ in kind). `Axis::Field`
+  is a Slot with one value per state.
+- **Contracts (C5).** *State axis*: each field is reduced by its own Slot method, so `min`/`max`/`count` of a text field
+  are text/number, a numeric reduction of text raises naming the field; a mixed field raises under Strict, or the kinds
+  policy picks its cells (nulls never contribute). `skipnull = false` gives null for a field with a missing value
+  (Slot reductions always skip them; the rule is applied once, in the helper). *Field axis*: the agreed baseline
+  (positions from the head, outer domain, only existing valid values contribute, an absent state contributes nothing)
+  through Catalog's own cross-key reduction on a numeric view of the fields; a ragged policy (passed, or carried)
+  chooses the states; a text field is refused, naming it; a mixed field contributes its chosen cells, its other cells
+  counting as missing. NaN and infinity are values. Errors: `pluss::Error`, naming the field.
+- **Family rules (C9).** Reductions: the empty identity, `min_count` (skew, kurtosis) and the valid count follow Shelf;
+  the variance denominator is `unbiased` for now (a named `ddof` waits for the Table-wide change). Registry's
+  `corr_with` is not offered: its result is per common field, which a Slot cannot name.
+- **Side by side (`tils::parfor`).** Per-field work is independent, so it runs side by side when that pays
+  (`RegistryAccess::fan`, used by every per-field reduction and `mode`). The rule is a formula over named constants,
+  from measurements (10 threads, `sum`, best of seven): fan out when there are at least two fields that share no Slot
+  (a Slot's caches are not shared between threads), they hold at least 2^19 cells in all, average at least 2^13 cells
+  each (handing out a field costs about what reducing 8,000 cells does), and either each is smaller than 2^20 cells
+  (above that a Series reduction spreads over the cores by itself) or there are at least as many fields as threads.
+  An error in one field is collected, not thrown inside the loop, so the message (the first field's, in field order,
+  naming it) is the same either way.
+
+  | shape | plain loop | Registry::sum |
+  |---|---|---|
+  | 64 fields x 100 cells | 0.152 ms | 0.089 ms (one thread: too small) |
+  | 1000 x 1,000 | 2.21 ms | 1.46 ms (one thread) |
+  | 400 x 16,000 | 1.90 ms | 1.37 ms |
+  | 1000 x 20,000 | 5.38 ms | 3.82 ms |
+  | 8 x 100,000 | 0.095 ms | 0.070 ms |
+  | 100 x 100,000 | 1.58 ms | 0.81 ms |
+  | 16 x 1,000,000 | 2.17 ms | 1.15 ms |
+  | 4 x 5,000,000 | 1.52 ms | 1.54 ms (each already spreads itself) |
+
+  An earlier rule using only the total cell count was slower than the loop for 1000 x 1,000, which is how the
+  per-field term was found.
+- **Tests.** `test_reductions`: State and Field axes against Catalog (including `skew` and the population variance),
+  a ragged policy passed and carried, text fields (min/max/count work, sum raises naming the field), mixed fields
+  (Strict raises, `series_only` and a carried policy compute, across fields their other cells count as missing),
+  `skipnull = false`, the Registry-shaped results, 64 fields x 40,000 cells side by side against one at a time, fields
+  sharing one Slot, an error among many fields, and an empty registry.
+
