@@ -345,12 +345,25 @@ struct Program {
   std::vector<fs::path> sources;
 };
 
-// Where a program's own headers are looked for, besides the folder of the file that includes them: the program's
-// folder and its include/ folder, the usual layout of a project (include/, src/).
+// The project's include/ folder for a program: the one in the program's own folder, or in the nearest folder above it
+// that has one (the usual project layout keeps include/ at the top and programs in src/ folders below it).
+std::optional<fs::path> project_include(const fs::path& main_file) {
+  static const std::vector<fs::path> system_dirs{"/usr/include", "/usr/local/include", "/opt/homebrew/include", "/opt/include"};
+  fs::path dir = main_file.parent_path();
+  for (int up = 0; up < 8; ++up) {
+    const fs::path include = dir / "include";
+    if (fs::is_directory(include) && std::find(system_dirs.begin(), system_dirs.end(), include) == system_dirs.end()) return include;
+    if (!dir.has_parent_path() || dir == dir.parent_path()) break;
+    dir = dir.parent_path();
+  }
+  return std::nullopt;
+}
+
+// Where a program's own headers are looked for, besides the folder of the file that includes them: the program's folder
+// and the project's include/ folder.
 std::vector<fs::path> program_include_dirs(const fs::path& main_file) {
   std::vector<fs::path> dirs{main_file.parent_path()};
-  const fs::path include = main_file.parent_path() / "include";
-  if (fs::is_directory(include)) dirs.push_back(include);
+  if (const auto include = project_include(main_file); include && *include != dirs.front()) dirs.push_back(*include);
   return dirs;
 }
 
@@ -369,9 +382,8 @@ std::vector<fs::path> program_include_dirs(const fs::path& main_file) {
       if (is_header(entry.path()) && headers.size() < 512) headers.push_back(entry.path());
     }
   }
-  const fs::path include = program.sources.front().parent_path() / "include";
-  if (fs::is_directory(include, ec)) {
-    for (const auto& entry : fs::recursive_directory_iterator(include, ec)) {
+  if (const auto include = project_include(program.sources.front())) {
+    for (const auto& entry : fs::recursive_directory_iterator(*include, ec)) {
       if (entry.is_regular_file(ec) && is_header(entry.path()) && headers.size() < 512) headers.push_back(entry.path());
     }
   }
@@ -446,31 +458,52 @@ void forget_objects(const fs::path& build, const std::string& id) {
   }
 }
 
-// The file that implements a header: beside it with the same name (bs.h, bs.cpp), or in the src/ folder that mirrors an
-// include/ folder (include/stochastic_vol/bs.h -> src/stochastic_vol/bs.cpp or src/bs.cpp).
+// The file that implements a header: beside it with the same name (bs.h, bs.cpp), or in the project's src/ folder at the
+// path the header has under include/ (include/stochastic_vol/bs.h -> src/stochastic_vol/bs.cpp), with the leading folders
+// dropped as projects do (include/banking/io/data_loader.h -> src/io/data_loader.cpp, src/data_loader.cpp), or, failing
+// those, the only file of that name anywhere under src/.
 std::optional<fs::path> implementation_of(const fs::path& header, const std::vector<fs::path>& include_dirs) {
+  const char* const suffixes[] = {".cpp", ".cc", ".cxx"};
   std::vector<fs::path> candidates;
-  for (const char* ext : {".cpp", ".cc", ".cxx"}) {
+  for (const char* ext : suffixes) {
     fs::path beside = header;
     beside.replace_extension(ext);
     candidates.push_back(beside);
   }
+  std::vector<fs::path> src_dirs;
   for (const auto& dir : include_dirs) {
     std::error_code ec;
     const fs::path relative = fs::relative(header, dir, ec);
     if (ec || relative.empty() || *relative.begin() == "..") continue;
     const fs::path root = dir.filename() == "include" ? dir.parent_path() : dir;
-    for (const char* ext : {".cpp", ".cc", ".cxx"}) {
-      fs::path mirrored = root / "src" / relative;
-      mirrored.replace_extension(ext);
-      candidates.push_back(mirrored);
-      fs::path flat = root / "src" / header.filename();
-      flat.replace_extension(ext);
-      candidates.push_back(flat);
+    const fs::path src = root / "src";
+    src_dirs.push_back(src);
+    std::vector<fs::path> parts(relative.begin(), relative.end());
+    for (std::size_t drop = 0; drop < parts.size(); ++drop) {
+      fs::path rest;
+      for (std::size_t i = drop; i < parts.size(); ++i) rest /= parts[i];
+      for (const char* ext : suffixes) {
+        fs::path candidate = src / rest;
+        candidate.replace_extension(ext);
+        candidates.push_back(candidate);
+      }
     }
   }
   for (const auto& candidate : candidates) {
     if (fs::is_regular_file(candidate)) return fs::absolute(candidate);
+  }
+  // The only file with the header's name under src/.
+  const std::string stem = header.stem().string();
+  for (const auto& src : src_dirs) {
+    if (!fs::is_directory(src)) continue;
+    std::vector<fs::path> found;
+    std::error_code ec;
+    for (const auto& entry : fs::recursive_directory_iterator(src, ec)) {
+      if (!entry.is_regular_file(ec) || entry.path().stem() != stem) continue;
+      const std::string ext = entry.path().extension().string();
+      if (ext == ".cpp" || ext == ".cc" || ext == ".cxx") found.push_back(entry.path());
+    }
+    if (found.size() == 1) return fs::absolute(found.front());
   }
   return std::nullopt;
 }

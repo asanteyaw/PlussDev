@@ -49,11 +49,13 @@ def main():
 
     from jupyter_client.manager import start_new_kernel
 
-    # The notebook's own folder, laid out as a project: headers in include/, their implementations in src/.
+    # A project: headers in include/mylib/, their implementations in src/ (without the namespace folder, as projects do),
+    # and the notebook in a folder below the top, so include/ is found by looking upward.
     project = tempfile.mkdtemp(prefix="pluss_notebook_project_")
     os.makedirs(os.path.join(project, "include", "mylib"))
     os.makedirs(os.path.join(project, "src"))
-    km, kc = start_new_kernel(kernel_name="pluss", startup_timeout=600, cwd=project)
+    os.makedirs(os.path.join(project, "notebooks"))
+    km, kc = start_new_kernel(kernel_name="pluss", startup_timeout=600, cwd=os.path.join(project, "notebooks"))
     kc.kernel_info()
     info = kc.get_shell_msg(timeout=60)["content"].get("language_info", {})
     check("the kernel reports the language its registration declares", info.get("name") == "cpp", info)
@@ -220,7 +222,7 @@ def main():
         write("include/mylib/shape.h", "#pragma once\nint answer();\nstruct Box { int width; int height; };\ninline int area(const Box& b) { return b.width * b.height; }\n")
         write("src/shape.cpp", '#include "mylib/shape.h"\nint answer() { return 41; }\n')
         r = run('#include "mylib/shape.h"')
-        check("a header in include/ is found, and its implementation in src/ is built", r["error"] is None, r)
+        check("a header in the project's include/ (above the notebook) is found, and its implementation in src/ is built", r["error"] is None, r)
         r = run("std::cout << answer() << ' ' << area(Box{3, 4}) << std::endl;")
         check("its functions can be used at once", r["text"].strip() == "41 12", r)
         r = run('#include "mylib/shape.h"\nstd::cout << "again" << std::endl;')

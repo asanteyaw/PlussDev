@@ -281,12 +281,32 @@ QUOTED_INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
 IMPLEMENTATION_SUFFIXES = (".cpp", ".cc", ".cxx")
 
 
+SYSTEM_INCLUDE_DIRS = ("/usr/include", "/usr/local/include", "/opt/homebrew/include", "/opt/include")
+
+
+def project_include(folder):
+    """The project's include/ folder for a notebook or a program: the one in its own folder, or in the nearest folder
+    above it that has one (the usual layout keeps include/ at the top and the notebooks and programs in folders below)."""
+    folder = os.path.abspath(folder)
+    for _ in range(8):
+        include = os.path.join(folder, "include")
+        if os.path.isdir(include) and include not in SYSTEM_INCLUDE_DIRS:
+            return include
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return None
+
+
 def user_include_dirs(cwd=None):
     """The folders a notebook's own headers are looked for in, as a Python notebook finds the modules beside it: the
-    notebook's folder, its include/ folder, and the folders named in PLUSS_INCLUDE_PATH (separated as PATH is)."""
+    notebook's folder, the project's include/ folder (in the notebook's folder or the nearest one above), and the folders
+    named in PLUSS_INCLUDE_PATH (separated as PATH is)."""
     cwd = os.path.abspath(cwd or os.getcwd())
-    wanted = [cwd, os.path.join(cwd, "include")]
+    wanted = [cwd, project_include(cwd)]
     wanted += [os.path.abspath(d) for d in os.environ.get("PLUSS_INCLUDE_PATH", "").split(os.pathsep) if d]
+    wanted = [w for w in wanted if w]
     found, seen = [], set()
     for folder in wanted:
         real = os.path.realpath(folder)
@@ -685,19 +705,33 @@ class PlussKernel(Kernel):
         return not include or not os.path.realpath(path).startswith(os.path.realpath(include) + os.sep)
 
     def _implementation_of(self, header, dirs):
-        """The file that implements a header: beside it with the same name (bs.h, bs.cpp), or in the src/ folder that
-        mirrors the include/ folder (include/stochastic_vol/bs.h, src/stochastic_vol/bs.cpp or src/bs.cpp)."""
+        """The file that implements a header: beside it with the same name (bs.h, bs.cpp), or in the project's src/ folder
+        at the path the header has under include/ (include/stochastic_vol/bs.h, src/stochastic_vol/bs.cpp), with the leading
+        folders dropped as projects do (include/banking/io/data_loader.h, src/io/data_loader.cpp or src/data_loader.cpp),
+        or, failing those, the only file of that name anywhere under src/."""
         stem = os.path.splitext(header)[0]
         candidates = [stem + suffix for suffix in IMPLEMENTATION_SUFFIXES]
+        sources = []
         for folder in dirs:
-            if os.path.commonpath([os.path.realpath(folder), os.path.realpath(header)]) != os.path.realpath(folder):
+            real = os.path.realpath(folder)
+            if os.path.commonpath([real, os.path.realpath(header)]) != real:
                 continue
-            relative = os.path.splitext(os.path.relpath(header, folder))[0]
+            parts = os.path.splitext(os.path.relpath(header, folder))[0].split(os.sep)
             root = os.path.dirname(folder) if os.path.basename(folder) == "include" else folder
-            for suffix in IMPLEMENTATION_SUFFIXES:
-                candidates.append(os.path.join(root, "src", relative + suffix))
-                candidates.append(os.path.join(root, "src", os.path.basename(relative) + suffix))
-        return next((c for c in candidates if os.path.isfile(c)), None)
+            sources.append(os.path.join(root, "src"))
+            for drop in range(len(parts)):
+                for suffix in IMPLEMENTATION_SUFFIXES:
+                    candidates.append(os.path.join(root, "src", *parts[drop:]) + suffix)
+        found = next((c for c in candidates if os.path.isfile(c)), None)
+        if found:
+            return found
+        name = os.path.splitext(os.path.basename(header))[0]
+        for source in sources:
+            matches = [os.path.join(where, f) for where, _, files in os.walk(source) for f in files
+                       if os.path.splitext(f)[0] == name and f.endswith(IMPLEMENTATION_SUFFIXES)]
+            if len(matches) == 1:
+                return matches[0]
+        return None
 
     def _plain_flags(self):
         """The completer's compiler flags without its top-level-statements mode (-fincremental-extensions): the flags for

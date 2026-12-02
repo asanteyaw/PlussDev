@@ -111,7 +111,7 @@ The program printed the first rows of an example table and the arguments it rece
 
 ## Example 3: Two programs sharing an implementation
 
-A program's own file is the only one to name. Its local headers bring their implementation files with them, however deep. A header is looked for beside the file that includes it, in the program's folder and in its `include/` folder, and its implementation is the file with the same name beside it or in the mirrored `src/` folder (`include/stochastic_vol/bs.h` and `src/bs.cpp`, the layout used in the [notebook guide](tils-notebook.md)). Here here `app2.cpp` includes `stats.h`, whose `stats.cpp` includes `util/geo.h`, so `util/geo.cpp` is built into `app2` as well.
+A program's own file is the only one to name. Its local headers bring their implementation files with them, however deep. A header is looked for beside the file that includes it, in the program's folder and in the project's `include/` folder: the one beside the program, or in the nearest folder above it, so `src/audit/audits.cpp` finds the `include/` at the top of the project. Its implementation is the file with the same name beside it or in the project's `src/` folder, at the header's path under `include/` or with its leading folders left off (`include/banking/io/data_loader.h` and `src/io/data_loader.cpp`, the layout used in the [notebook guide](tils-notebook.md)), or the only file of that name under `src/`. Here here `app2.cpp` includes `stats.h`, whose `stats.cpp` includes `util/geo.h`, so `util/geo.cpp` is built into `app2` as well.
 
 ```text
 myproject/
