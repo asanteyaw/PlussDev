@@ -43,6 +43,18 @@ int main() {
             "Atlas depth sum changed a cell");
     require(dense.mean_depth().features("value").as_series().host<double>()[1] == 3,
             "Atlas depth mean changed a cell");
+    require(dense.kindelize().sum_depth().keys("value").to_shelf().as_series().host<double>()[0] == 4,
+            "Archive strict-cube depth sum diverged from Atlas");
+    const auto archive = dense.kindelize();
+    require(archive.slice_depth(0, 1).squeeze().keys("value").size() == 2,
+            "Archive::squeeze did not return its only Catalog");
+    require_pluss_error([&] { (void)archive.squeeze(); },
+                        "Archive::squeeze accepted more than one Catalog");
+    require(archive.flow([](const pluss::kindle::Archive& value) { return value.head(1); }).depth() == 1,
+            "Archive::flow did not return the callback's Archive");
+    require(archive.map([](const pluss::kindle::StreamValue& value) { return value; })
+                .catalog(1).keys("value").to_shelf().as_series().host<double>()[0] == 3,
+            "Archive::map did not preserve mapped Catalog values");
     auto valid = pluss::series::zeros({2}, pluss::codem::ScalarType::Bool);
     auto* valid_bits = reinterpret_cast<bool*>(valid.raw_data());
     valid_bits[0] = true;
@@ -94,8 +106,110 @@ int main() {
             "Archive did not preserve changing cross-section sizes");
     require(panel.minkeys() == 1 && panel.maxkeys() == 2,
             "Archive did not preserve changing fields");
+    const auto panel_sum = panel.sum_depth();
+    const auto panel_values = panel_sum.keys("value").to_shelf().as_series().host<double>();
+    require(panel_values.size() == 3 && panel_values[0] == 6 && panel_values[1] == 8 && panel_values[2] == 7,
+            "Archive depth sum did not combine available entries");
+    require(panel_sum.keys("volume").size() == 3,
+            "Archive depth sum lost a key present at only one date");
+    const auto stable_labels = dense.kindelize().sum_depth().keys("value");
+    require(stable_labels.has_label() && stable_labels.label()->size() == 2,
+            "Archive depth sum lost identical entry labels on the fast path");
+    pluss::kindle::ArchiveDepthReduceOptions inner;
+    inner.keys = pluss::kindle::Align::Inner;
+    require(panel.sum_depth(inner).nkeys() == 1,
+            "Archive inner depth sum retained a key absent from a date");
+    pluss::kindle::ArchiveDepthReduceOptions strict;
+    strict.keys = pluss::kindle::Align::Strict;
+    require_pluss_error([&] { (void)panel.sum_depth(strict); },
+                        "Archive strict depth sum accepted different key sets");
     require_pluss_error([&] { (void)panel.tabelize(); },
                         "Atlas accepted a panel with changing cross-sections");
+
+    // Raggedness within a date and changes between dates are independent.
+    // The first Catalog has unequal key lengths; the second has a different
+    // shape and an additional key. Archive must preserve both dimensions.
+    const pluss::kindle::Archive doubly_ragged({
+        pluss::kindle::Catalog({
+            {"price", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2}))},
+            {"volume", pluss::kindle::Stream(pluss::make_series(std::vector<double>{10}))},
+        }),
+        pluss::kindle::Catalog({
+            {"price", pluss::kindle::Stream(pluss::make_series(std::vector<double>{3, 4, 5}))},
+            {"volume", pluss::kindle::Stream(pluss::make_series(std::vector<double>{20, 30}))},
+            {"open_interest", pluss::kindle::Stream(pluss::make_series(std::vector<double>{7}))},
+        }),
+    });
+    require(doubly_ragged.catalog(0).minentries() == 1 &&
+                doubly_ragged.catalog(0).maxentries() == 2 &&
+                doubly_ragged.catalog(1).minentries() == 1 &&
+                doubly_ragged.catalog(1).maxentries() == 3,
+            "Archive flattened raggedness within a date");
+    require(doubly_ragged.minkeys() == 2 && doubly_ragged.maxkeys() == 3 &&
+                doubly_ragged.minrecords() == 1 && doubly_ragged.maxrecords() == 3,
+            "Archive flattened shape changes between dates");
+    const auto ragged_sum = doubly_ragged.sum_depth();
+    const auto prices = ragged_sum.keys("price").to_shelf().as_series().host<double>();
+    const auto volumes = ragged_sum.keys("volume").to_shelf().as_series().host<double>();
+    require(prices.size() == 3 && prices[0] == 4 && prices[1] == 6 && prices[2] == 5 &&
+                volumes.size() == 2 && volumes[0] == 30 && volumes[1] == 30 &&
+                ragged_sum.keys("open_interest").size() == 1,
+            "Archive depth sum did not align both kinds of raggedness");
+    const auto ragged_mean = doubly_ragged.mean_depth().keys("price").to_shelf().as_series().host<double>();
+    const auto ragged_min = doubly_ragged.min_depth().keys("price").to_shelf().as_series().host<double>();
+    const auto ragged_max = doubly_ragged.max_depth().keys("price").to_shelf().as_series().host<double>();
+    require(ragged_mean[0] == 2 && ragged_mean[1] == 3 && ragged_mean[2] == 5 &&
+                ragged_min[0] == 1 && ragged_min[1] == 2 && ragged_min[2] == 5 &&
+                ragged_max[0] == 3 && ragged_max[1] == 4 && ragged_max[2] == 5,
+            "Archive depth statistics did not coordinate ragged catalogs");
+    const auto ragged_var = doubly_ragged.var_depth().keys("price").to_shelf().as_series().host<double>();
+    const auto ragged_std = doubly_ragged.std_depth().keys("price").to_shelf().as_series().host<double>();
+    require(ragged_var[0] == 2 && ragged_var[1] == 2 &&
+                ragged_std[0] > 1.414 && ragged_std[0] < 1.415,
+            "Archive depth variance or standard deviation changed the sample statistic");
+    require_pluss_error([&] { (void)doubly_ragged.tabelize(); },
+                        "Atlas accepted raggedness within and between dates");
+
+    // Equal dimensions after per-slice padding are not evidence of an
+    // already strict cube. The user must opt into that preprocessing.
+    const pluss::kindle::Archive equally_ragged({
+        pluss::kindle::Catalog({
+            {"price", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2}))},
+            {"volume", pluss::kindle::Stream(pluss::make_series(std::vector<double>{10}))},
+        }),
+        pluss::kindle::Catalog({
+            {"price", pluss::kindle::Stream(pluss::make_series(std::vector<double>{3, 4}))},
+            {"volume", pluss::kindle::Stream(pluss::make_series(std::vector<double>{20}))},
+        }),
+    });
+    require_pluss_error([&] { (void)equally_ragged.tabelize(); },
+                        "Archive silently padded ragged slices into Atlas");
+    pluss::kindle::TabelizePolicy explicit_padding;
+    explicit_padding.align = pluss::kindle::Align::Outer;
+    explicit_padding.align_by = pluss::kindle::AlignBy::Pos;
+    require(equally_ragged.tabelize(explicit_padding).depth() == 2,
+            "Explicit preprocessing did not produce a strict Atlas cube");
+
+    const auto ids_a = Shelf(pluss::make_note({"A", "B"}));
+    const auto ids_b = Shelf(pluss::make_note({"B", "A"}));
+    const pluss::kindle::Archive identified({
+        pluss::kindle::Catalog({{"price", pluss::kindle::Stream(
+            pluss::make_series(std::vector<double>{10, 20}), std::nullopt, ids_a)}}),
+        pluss::kindle::Catalog({{"price", pluss::kindle::Stream(
+            pluss::make_series(std::vector<double>{3, 4}), std::nullopt, ids_b)}}),
+    });
+    const auto matched_stream = identified.sum_depth().keys("price");
+    const auto matched = matched_stream.to_shelf().as_series().host<double>();
+    require(matched.size() == 2 && matched[0] == 14 && matched[1] == 23,
+            "Archive depth sum did not match changing contract order by label");
+    require(matched_stream.has_label() &&
+                matched_stream.label()->eq(ids_a).all().to_int() != 0,
+            "Archive depth sum lost contract identity");
+    pluss::kindle::ArchiveDepthReduceOptions positional;
+    positional.matching = pluss::kindle::ArchiveDepthMatching::Position;
+    const auto position_sum = identified.sum_depth(positional).keys("price").to_shelf().as_series().host<double>();
+    require(position_sum[0] == 13 && position_sum[1] == 24,
+            "Archive explicit positional matching did not use entry position");
 
     const auto mixed = panel.scribbelize();
     require(mixed.registry(0).nfields() == 1 && mixed.registry(1).nfields() == 2,

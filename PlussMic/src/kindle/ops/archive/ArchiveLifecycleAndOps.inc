@@ -228,10 +228,129 @@ Archive Archive::map_catalogs(const std::function<Catalog(const Catalog&)>& fn) 
   return Archive(std::move(out), impl_ref_().depth_labels_);
 }
 
+Catalog Archive::squeeze() const {
+  PLUSS_CHECK(depth() == 1, "Archive::squeeze requires depth == 1");
+  return catalog(0);
+}
+
+Archive Archive::map(const std::function<StreamValue(const StreamValue&)>& fn) const {
+  PLUSS_CHECK(static_cast<bool>(fn), "Archive::map: callback is empty");
+  return map_catalogs([&](const Catalog& catalog) {
+    return catalog.map([&](const Stream& stream) { return stream.map(fn); });
+  });
+}
+
+Archive Archive::flow(const std::function<Archive(const Archive&)>& fn) const {
+  PLUSS_CHECK(static_cast<bool>(fn), "Archive::flow: callback is empty");
+  auto result = fn(*this);
+  PLUSS_CHECK(result.defined(), "Archive::flow: callback returned an undefined Archive");
+  return result;
+}
+
 Catalog Archive::aggregate_depth(const std::function<Catalog(const std::vector<Catalog>&)>& fn) const {
   PLUSS_CHECK(defined(), "Archive: undefined handle");
   PLUSS_CHECK(static_cast<bool>(fn), "Archive::aggregate_depth: reducer function is empty");
   return fn(impl_ref_().catalogs_);
+}
+
+namespace {
+enum class ArchiveDepthOp { Sum, Mean, Min, Max, Var, Std };
+Catalog reduce_archive_depth_(const Archive& archive, const ArchiveDepthReduceOptions& options,
+                              ArchiveDepthOp op) {
+  PLUSS_CHECK(archive.defined(), "Archive depth reduction: undefined handle");
+  PLUSS_CHECK(archive.depth() > 0, "Archive depth reduction requires at least one catalog");
+  PLUSS_CHECK(options.entries.axis == Axis::Key,
+              "Archive depth reduction: entries.axis must be Axis::Key");
+  const auto& slices = archive.catalogs();
+  // Every depth reduction coordinates Catalogs, whether each slice is
+  // rectangular or ragged. Atlas is an explicit choice for strict cubes.
+  std::vector<std::string> keys;
+  if (options.keys == Align::Right) keys = slices.back().keys();
+  else keys = slices.front().keys();
+
+  if (options.keys == Align::Outer) {
+    std::unordered_set<std::string> seen(keys.begin(), keys.end());
+    for (std::size_t i = 1; i < slices.size(); ++i) {
+      for (const auto& key : slices[i].keys()) {
+        if (seen.insert(key).second) keys.push_back(key);
+      }
+    }
+  } else if (options.keys == Align::Inner) {
+    keys.erase(std::remove_if(keys.begin(), keys.end(), [&](const std::string& key) {
+      return std::any_of(slices.begin() + 1, slices.end(), [&](const Catalog& slice) {
+        return !slice.contains(key);
+      });
+    }), keys.end());
+  } else if (options.keys == Align::Strict) {
+    for (std::size_t i = 1; i < slices.size(); ++i) {
+      PLUSS_CHECK(slices[i].keys() == keys,
+                  "Archive depth reduction: strict key alignment requires identical key names and order");
+    }
+  }
+
+  std::vector<std::pair<std::string, Stream>> result;
+  result.reserve(keys.size());
+  for (const auto& key : keys) {
+    std::vector<std::pair<std::string, Stream>> observations;
+    observations.reserve(slices.size());
+    std::size_t labeled = 0;
+    for (std::size_t i = 0; i < slices.size(); ++i) {
+      if (!slices[i].contains(key)) continue;
+      auto stream = slices[i].keys(key);
+      if (stream.has_label()) ++labeled;
+      observations.emplace_back("depth_" + std::to_string(i), std::move(stream));
+    }
+    PLUSS_CHECK(!observations.empty(), "Archive depth reduction: selected key has no observations");
+    auto reduce = options.entries;
+    if (options.matching == ArchiveDepthMatching::Auto) {
+      PLUSS_CHECK(labeled == 0 || labeled == observations.size(),
+                  "Archive depth reduction: some slices label key '" + key +
+                      "' and others do not; choose Position or Label explicitly");
+      reduce.align_by = labeled ? AlignBy::Label : AlignBy::Pos;
+    } else {
+      reduce.align_by = options.matching == ArchiveDepthMatching::Label
+                            ? AlignBy::Label : AlignBy::Pos;
+      PLUSS_CHECK(reduce.align_by != AlignBy::Label || labeled == observations.size(),
+                  "Archive depth reduction: label matching requires labels on every participating slice");
+    }
+    const Catalog across_dates(std::move(observations));
+    Stream reduced;
+    switch (op) {
+      case ArchiveDepthOp::Sum: reduced = across_dates.sum(reduce); break;
+      case ArchiveDepthOp::Mean: reduced = across_dates.mean(reduce); break;
+      case ArchiveDepthOp::Min: reduced = across_dates.min(reduce); break;
+      case ArchiveDepthOp::Max: reduced = across_dates.max(reduce); break;
+      case ArchiveDepthOp::Var: reduced = across_dates.var(reduce); break;
+      case ArchiveDepthOp::Std: reduced = across_dates.std(reduce); break;
+    }
+    result.emplace_back(key, std::move(reduced));
+  }
+  return Catalog(std::move(result));
+}
+} // namespace
+
+Catalog Archive::sum_depth(const ArchiveDepthReduceOptions& options) const {
+  return reduce_archive_depth_(*this, options, ArchiveDepthOp::Sum);
+}
+
+Catalog Archive::mean_depth(const ArchiveDepthReduceOptions& options) const {
+  return reduce_archive_depth_(*this, options, ArchiveDepthOp::Mean);
+}
+
+Catalog Archive::min_depth(const ArchiveDepthReduceOptions& options) const {
+  return reduce_archive_depth_(*this, options, ArchiveDepthOp::Min);
+}
+
+Catalog Archive::max_depth(const ArchiveDepthReduceOptions& options) const {
+  return reduce_archive_depth_(*this, options, ArchiveDepthOp::Max);
+}
+
+Catalog Archive::var_depth(const ArchiveDepthReduceOptions& options) const {
+  return reduce_archive_depth_(*this, options, ArchiveDepthOp::Var);
+}
+
+Catalog Archive::std_depth(const ArchiveDepthReduceOptions& options) const {
+  return reduce_archive_depth_(*this, options, ArchiveDepthOp::Std);
 }
 
 bool Archive::has(std::string_view key) const {
@@ -416,8 +535,29 @@ pluss::table::Atlas Archive::tabelize(const TabelizePolicy& policy) const {
   PLUSS_CHECK(defined(), "Archive: undefined handle");
   std::vector<pluss::table::DataFrame> frames;
   frames.reserve(impl_ref_().catalogs_.size());
+  // Strict positional conversion of rectangular catalogs needs no alignment
+  // planner or value gather. Stream::to_shelf shares the typed payload; Atlas
+  // still validates the schema and dimensions across all frames below.
+  const bool direct_rectangular = policy.align == Align::Strict &&
+      policy.align_by == AlignBy::Pos && policy.fill == FillPolicy::Null &&
+      !policy.fill_scalar && policy.fills.empty() && !policy.anchor &&
+      !policy.include_label_feature &&
+      std::all_of(impl_ref_().catalogs_.begin(), impl_ref_().catalogs_.end(),
+                  [](const Catalog& catalog) {
+                    if (catalog.empty() || catalog.minentries() != catalog.maxentries()) return false;
+                    const auto keys = catalog.keys();
+                    return std::all_of(keys.begin(), keys.end(),
+                                       [&](const std::string& key) { return !catalog.keys(key).has_label(); });
+                  });
   for (const auto& c : impl_ref_().catalogs_) {
-    frames.push_back(c.tabelize(policy));
+    if (direct_rectangular) {
+      std::vector<std::pair<std::string, pluss::table::Shelf>> columns;
+      columns.reserve(static_cast<std::size_t>(c.nkeys()));
+      for (const auto& key : c.keys()) columns.emplace_back(key, c.keys(key).to_shelf());
+      frames.emplace_back(std::move(columns));
+    } else {
+      frames.push_back(c.tabelize(policy));
+    }
   }
 
   std::optional<pluss::table::Shelf> labels = std::nullopt;

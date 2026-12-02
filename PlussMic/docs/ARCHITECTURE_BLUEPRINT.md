@@ -101,10 +101,11 @@ dense domain. A mixed Slot additionally has per-cell kind information.
   operations. Slot is its mixed 1D execution engine. Registry reassembles the
   fields and observation domains without copying Catalog or Slot kernels.
   An axis reduction returns Slot.
-- At 3D, Archive should delegate strict, aligned, same-schema work to Atlas
-  and coordinate Catalog operations when cross-sections vary in shape or schema.
+- At 3D, Archive coordinates Catalog operations for every Archive, including
+  ones whose slices happen to form a strict cube. Users who know their data
+  are a strict aligned cube choose Atlas directly for its specialized speed.
   Axel should perform mixed-kind bookkeeping first, then delegate representable
-  work to Archive (and therefore Atlas where appropriate); otherwise it
+  work to Archive; otherwise it
   coordinates Registry operations. Share depth alignment and observation
   policies instead of making a separate ragged-panel engine for each family.
 
@@ -353,16 +354,29 @@ Policies must never force an implicit text-to-number conversion in mixed Slot.
 
 ### Three-dimensional panel contract
 
-An options panel can have a rectangular cross-section at each date while the
-number of contracts or available fields changes *between* dates. Archive must
-preserve those per-slice shapes and identities; it must not require ragged
-columns inside a Catalog to represent a ragged panel. Axel adds mixed cell
-kinds where needed. Atlas remains the strict, same-shape, same-schema cube for
+Archive has two independent forms of raggedness. A Catalog slice may have keys
+with different entry counts *within that date*. Separately, Catalog slices may
+have different shapes, key sets, or entry identities *between dates*, even when
+each slice is rectangular. An options panel commonly has the second form: the
+number of contracts or available fields changes between dates. Archive must
+preserve both forms, including when they occur together; it must not require
+ragged keys inside a Catalog to represent a changing panel. Depth alignment
+first chooses the key domain across dates, then aligns entries for each key
+without padding unrelated keys. Axel adds mixed cell kinds where needed.
+Atlas remains the strict, same-shape, same-schema cube for
 already aligned slices, such as simulation paths, fixed grids, image stacks,
 and repeated measurements on a stable cohort.
 
+A changing options panel starts as an Archive. If preprocessing makes every
+date share the same key schema, entry count, and observation identities, the
+user can explicitly convert it with `Archive::tabelize` and a strict alignment
+policy. A strict conversion must fail rather than silently pad or discard data.
+The resulting Atlas is the specialized representation for repeated dense cube
+operations; Archive continues to coordinate Catalog operations when the panel
+remains ragged.
+
 Atlas's narrower contract should buy a measurable advantage on equivalent
-dense, aligned workloads, including work delegated from Archive or Axel. Its
+dense, aligned workloads. Its
 current vector of DataFrames and per-slice validation establish semantics but
 do not yet guarantee a faster physical layout. Before 3D parity is accepted,
 benchmark construction, retained memory, axis reduction, slicing, and repeated

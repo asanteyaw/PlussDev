@@ -310,6 +310,33 @@ Stream reduce_jagged(const Catalog& catalog, std::string_view out_key, JaggedOp 
   return jagged_reduce(catalog, op, options);
 }
 
+// Identically labelled keys have the same row identity at every position.
+// Route them through the typed positional reduction, then retain that shared
+// identity. This avoids rebuilding a labelled DataFrame for every statistic.
+std::optional<Stream> reduce_shared_labels(const Catalog& catalog, JaggedOp op,
+                                           const CatalogReduceOptions& options) {
+  if (options.axis != Axis::Key || options.align_by != AlignBy::Label ||
+      (options.align != Align::Outer && options.align != Align::Inner && options.align != Align::Strict) ||
+      options.fill_scalar || options.ragged || options.ended != RaggedEnd::Skip ||
+      options.anchor != RaggedAnchor::Head || options.min_streams != 1 || catalog.empty()) return std::nullopt;
+  const auto names = catalog.keys();
+  const auto first = catalog.keys(names.front());
+  if (!first.has_label()) return std::nullopt;
+  const auto& labels = *first.label();
+  if (pluss::table::detail::has_mask(labels)) return std::nullopt;
+  for (std::size_t i = 1; i < names.size(); ++i) {
+    const auto stream = catalog.keys(names[i]);
+    if (!stream.has_label() || stream.size() != first.size()) return std::nullopt;
+    const auto& other = *stream.label();
+    if (other.kind() != labels.kind() || pluss::table::detail::has_mask(other)) return std::nullopt;
+    if (!pluss::table::detail::same_payload(other, labels) &&
+        !other.eq(labels).all().to_int()) return std::nullopt;
+  }
+  auto positional = options;
+  positional.align_by = AlignBy::Pos;
+  return jagged_reduce(catalog, op, positional).with_label(labels);
+}
+
 Stream reduce_keywise(const Catalog& catalog,
                        std::string_view out_key,
                        const CatalogReduceOptions& options,
@@ -323,6 +350,12 @@ Stream reduce_keywise(const Catalog& catalog,
   require_series_streams(catalog, where);
   const auto frame = catalog.tabelize(reduce_tabelize_policy(options));
   const auto reduced = reducer(frame, options);
+  if (options.align_by == AlignBy::Label && reduced.size() == frame.ncases()) {
+    const auto names = catalog.keys();
+    const bool labeled = std::all_of(names.begin(), names.end(),
+        [&](const std::string& key) { return catalog.keys(key).has_label(); });
+    if (labeled) return Stream::from_shelf(reduced, frame.labels().values());
+  }
   return Stream::from_shelf(reduced);
 }
 
@@ -409,6 +442,7 @@ Catalog Catalog::combine(std::string_view lhs, std::string_view rhs, std::string
 PLUSS_CATALOG_REDUCE_OVERLOADS(sum)
 Stream Catalog::sum(const CatalogReduceOptions& options_in) const {
   const auto options = effective_reduce_options(*this, options_in);
+  if (auto shared = reduce_shared_labels(*this, JaggedOp::Sum, options)) return *shared;
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "sum", JaggedOp::Sum, options, "Catalog::sum");
   }
@@ -426,6 +460,7 @@ Stream Catalog::sum(const CatalogReduceOptions& options_in) const {
 PLUSS_CATALOG_REDUCE_OVERLOADS(mean)
 Stream Catalog::mean(const CatalogReduceOptions& options_in) const {
   const auto options = effective_reduce_options(*this, options_in);
+  if (auto shared = reduce_shared_labels(*this, JaggedOp::Mean, options)) return *shared;
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "mean", JaggedOp::Mean, options, "Catalog::mean");
   }
@@ -443,6 +478,7 @@ Stream Catalog::mean(const CatalogReduceOptions& options_in) const {
 PLUSS_CATALOG_REDUCE_OVERLOADS(min)
 Stream Catalog::min(const CatalogReduceOptions& options_in) const {
   const auto options = effective_reduce_options(*this, options_in);
+  if (auto shared = reduce_shared_labels(*this, JaggedOp::Min, options)) return *shared;
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "min", JaggedOp::Min, options, "Catalog::min");
   }
@@ -460,6 +496,7 @@ Stream Catalog::min(const CatalogReduceOptions& options_in) const {
 PLUSS_CATALOG_REDUCE_OVERLOADS(max)
 Stream Catalog::max(const CatalogReduceOptions& options_in) const {
   const auto options = effective_reduce_options(*this, options_in);
+  if (auto shared = reduce_shared_labels(*this, JaggedOp::Max, options)) return *shared;
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "max", JaggedOp::Max, options, "Catalog::max");
   }
@@ -477,6 +514,7 @@ Stream Catalog::max(const CatalogReduceOptions& options_in) const {
 PLUSS_CATALOG_REDUCE_OVERLOADS(var)
 Stream Catalog::var(const CatalogReduceOptions& options_in) const {
   const auto options = effective_reduce_options(*this, options_in);
+  if (auto shared = reduce_shared_labels(*this, JaggedOp::Var, options)) return *shared;
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "var", JaggedOp::Var, options, "Catalog::var");
   }
@@ -499,6 +537,7 @@ Stream Catalog::var(const CatalogReduceOptions& options_in) const {
 PLUSS_CATALOG_REDUCE_OVERLOADS(std)
 Stream Catalog::std(const CatalogReduceOptions& options_in) const {
   const auto options = effective_reduce_options(*this, options_in);
+  if (auto shared = reduce_shared_labels(*this, JaggedOp::Std, options)) return *shared;
   if (jagged_applicable(options)) {
     return reduce_jagged(*this, "std", JaggedOp::Std, options, "Catalog::std");
   }

@@ -39,6 +39,18 @@ class ArchivePlotAccessor;
 class ArchiveTimelineAccessor;
 class ArchiveTimeSeriesAccessor;
 
+// How entries in different dates identify the same observation.
+enum class ArchiveDepthMatching : std::uint8_t { Auto, Position, Label };
+
+struct ArchiveDepthReduceOptions {
+  // Outer keeps every key seen at any depth. Inner keeps keys present at every
+  // depth. Left/Right use the first/last slice's keys. Strict requires the
+  // same keys in the same order in every slice.
+  Align keys{Align::Outer};
+  ArchiveDepthMatching matching{ArchiveDepthMatching::Auto};
+  CatalogReduceOptions entries{.axis = Axis::Key};
+};
+
 // Archive plot options speak of keys, as every Archive does: an Archive is a stack of catalogs, so what a
 // depth plot draws are keys, never features. Each struct mirrors the plot it configures, with the selection
 // as `keys` (all_keys, include_keys, exclude_keys) and the cap as `max_keys`.
@@ -136,6 +148,7 @@ public:
   ArchiveKeyAxisAccessor keyaxis() const;
   Catalog catalog(std::int64_t i) const;
   Catalog dloc(std::int64_t i) const;
+  Catalog squeeze() const;
   Catalog loc(std::string_view label) const;
   Catalog loc(std::int64_t label) const;
   Catalog loc(const pluss::Timeline& label) const;
@@ -145,7 +158,15 @@ public:
   Archive tail(std::int64_t n = 5) const;
   Archive slice_depth(std::int64_t start, std::int64_t stop) const;
   Archive map_catalogs(const std::function<Catalog(const Catalog&)>& fn) const;
+  Archive map(const std::function<StreamValue(const StreamValue&)>& fn) const;
+  Archive flow(const std::function<Archive(const Archive&)>& fn) const;
   Catalog aggregate_depth(const std::function<Catalog(const std::vector<Catalog>&)>& fn) const;
+  Catalog sum_depth(const ArchiveDepthReduceOptions& options = {}) const;
+  Catalog mean_depth(const ArchiveDepthReduceOptions& options = {}) const;
+  Catalog min_depth(const ArchiveDepthReduceOptions& options = {}) const;
+  Catalog max_depth(const ArchiveDepthReduceOptions& options = {}) const;
+  Catalog var_depth(const ArchiveDepthReduceOptions& options = {}) const;
+  Catalog std_depth(const ArchiveDepthReduceOptions& options = {}) const;
 
   bool has(std::string_view key) const;
   Archive drop(std::span<const std::string_view> keys) const;
@@ -200,7 +221,9 @@ public:
   Archive freq(FreqOptions options = {}) const;
   Archive ndistinct(DistinctOptions options = {}) const;
 
-  pluss::table::Atlas tabelize(const TabelizePolicy& policy = {}) const;
+  // A no-argument conversion requires a strict cube. Alignment and filling
+  // are explicit preprocessing choices, never an implicit Archive side effect.
+  pluss::table::Atlas tabelize(const TabelizePolicy& policy = TabelizePolicy{.align = Align::Strict}) const;
   pluss::scribble::Axel scribbelize() const;
 
   ArchivePlotAccessor plot() const;

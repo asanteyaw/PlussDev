@@ -49,6 +49,9 @@ int main(int argc, char** argv) {
   }
   const pluss::table::Atlas atlas(frames);
   const auto archive = atlas.kindelize();
+  pluss::kindle::TabelizePolicy strict;
+  strict.align = pluss::kindle::Align::Strict;
+  strict.align_by = pluss::kindle::AlignBy::Pos;
 
   const auto atlas_construct = median_ms([&] {
     const pluss::table::Atlas value(frames);
@@ -91,6 +94,48 @@ int main(int argc, char** argv) {
     for (std::size_t i = 1; i < frames.size(); ++i) result = result.add(frames[i]);
     sink = sink + result.features("f0").sum().to_dbl();
   }, reps);
+  const auto archive_depth_sum = median_ms([&] {
+    const auto result = archive.sum_depth();
+    sink = sink + result.keys("f0").sum().to_dbl();
+  }, reps);
+  pluss::kindle::ArchiveDepthReduceOptions positional_depth;
+  positional_depth.matching = pluss::kindle::ArchiveDepthMatching::Position;
+  const auto archive_positional_sum = median_ms([&] {
+    const auto result = archive.sum_depth(positional_depth);
+    sink = sink + result.keys("f0").sum().to_dbl();
+  }, reps);
+  std::vector<std::pair<std::string, pluss::kindle::Stream>> one_key_depth;
+  one_key_depth.reserve(static_cast<std::size_t>(depth));
+  for (int d = 0; d < depth; ++d)
+    one_key_depth.emplace_back("d" + std::to_string(d), archive.catalog(d).keys("f0"));
+  const pluss::kindle::Catalog one_key_catalog(std::move(one_key_depth));
+  pluss::kindle::CatalogReduceOptions key_reduce;
+  key_reduce.axis = pluss::kindle::Axis::Key;
+  const auto catalog_depth_sum = median_ms([&] {
+    const auto result = one_key_catalog.sum(key_reduce);
+    sink = sink + result.sum().to_dbl();
+  }, reps);
+  const auto archive_coord_construct = median_ms([&] {
+    for (const auto& key : archive.catalog(0).keys()) {
+      std::vector<std::pair<std::string, pluss::kindle::Stream>> dated;
+      dated.reserve(static_cast<std::size_t>(depth));
+      for (int d = 0; d < depth; ++d)
+        dated.emplace_back("d" + std::to_string(d), archive.catalog(d).keys(key));
+      const pluss::kindle::Catalog gathered(std::move(dated));
+      sink = sink + gathered.nkeys();
+    }
+  }, reps);
+  const auto archive_to_atlas = median_ms([&] {
+    const auto value = archive.tabelize(strict);
+    sink = sink + value.depth();
+  }, reps);
+  const auto planned_archive_to_atlas = median_ms([&] {
+    std::vector<pluss::table::DataFrame> converted;
+    converted.reserve(static_cast<std::size_t>(depth));
+    for (const auto& catalog : archive.catalogs()) converted.push_back(catalog.tabelize(strict));
+    const pluss::table::Atlas value(std::move(converted));
+    sink = sink + value.depth();
+  }, reps);
   const auto small_atlas = atlas.slice_frames(0, std::min(depth, 2));
   const auto small_axel = small_atlas.scribbelize();
   const auto atlas_to_axel = median_ms([&] {
@@ -119,6 +164,12 @@ int main(int argc, char** argv) {
             << ",\"atlas_scan_ms\":" << atlas_scan
             << ",\"archive_scan_ms\":" << archive_scan
             << ",\"atlas_depth_sum_ms\":" << atlas_depth_sum
+            << ",\"archive_depth_sum_ms\":" << archive_depth_sum
+            << ",\"archive_positional_sum_ms\":" << archive_positional_sum
+            << ",\"catalog_depth_sum_ms\":" << catalog_depth_sum
+            << ",\"archive_coord_construct_ms\":" << archive_coord_construct
+            << ",\"archive_to_atlas_ms\":" << archive_to_atlas
+            << ",\"planned_archive_to_atlas_ms\":" << planned_archive_to_atlas
             << ",\"dataframe_depth_sum_ms\":" << dataframe_depth_sum
             << ",\"atlas_to_axel_ms\":" << atlas_to_axel
             << ",\"atlas_to_axel_via_archive_ms\":" << atlas_to_axel_via_archive

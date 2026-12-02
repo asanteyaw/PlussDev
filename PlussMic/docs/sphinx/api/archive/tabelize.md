@@ -7,25 +7,25 @@
 
 ## Signature
 
-```cpp
-pluss::table::Atlas Archive::tabelize(const TabelizePolicy& policy = {}) const
+```pluss-reference
+pluss::table::Atlas Archive::tabelize(const TabelizePolicy& policy = TabelizePolicy{.align = Align::Strict}) const;
 ```
 
 ## What It Does
 
-Converts the whole archive into a `pluss::table::Atlas` — the depth-stacked table-stack
-analog of `Archive`, the same way a single [`Catalog::tabelize()`](../catalog/tabelize.md)
-produces one `DataFrame`. Each catalog becomes one `DataFrame` in the resulting `Atlas`, in
-the same depth order, using the same `TabelizePolicy` (`align`/`align_by`/`fill`/`dtype`/
-`collision`) documented on [`Catalog::tabelize`](../catalog/tabelize.md), applied
-independently per catalog.
+Converts an archive into a strict `pluss::table::Atlas` cube. Each catalog becomes
+one `DataFrame` in depth order. With no policy argument, conversion requires
+strict alignment within each catalog; Atlas also requires the resulting frames
+to have the same shape, feature names, types, and entry identities. A ragged
+options panel remains an Archive until preprocessing establishes that cube.
 
 ## Parameters
 
 **policy** (`const TabelizePolicy&`, optional)
 
-The same alignment policy [`Catalog::tabelize()`](../catalog/tabelize.md) accepts —
-see that page for the full breakdown of each field.
+The same alignment policy [`Catalog::tabelize()`](../catalog/tabelize.md) accepts.
+The default uses `Align::Strict`. Pass a different policy explicitly if you
+intend to align or fill entries before Atlas checks the resulting frames.
 
 ## Returns
 
@@ -72,8 +72,8 @@ atlas depth: 2
 - One `DataFrame` per catalog, same depth order as the receiver; `Atlas` exposes its own
   `depth()`/`dloc()`-style access, matching [`Archive::depth`](depth.md)/
   [`Archive::dloc`](dloc.md)'s own API shape.
-- Each catalog is tabelized independently with the same `policy` — a ragged archive
-  produces `DataFrame`s with different shapes, one per catalog.
+- Each catalog is converted with the same policy. Atlas rejects differing shapes,
+  schemas, or entry identities across the resulting frames.
 - Requires a defined archive; throws `"Archive: undefined handle"` otherwise.
 
 ## See Also

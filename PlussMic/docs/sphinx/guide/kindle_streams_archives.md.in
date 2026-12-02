@@ -6,7 +6,18 @@ The two other Kindle types: the `Stream` (one column with a mask, labels and met
 
 ## How it works
 
-A stream is one vector with three optional extras: a validity mask, case labels and a metadata map. Every transformation returns a new stream, and the mask, the labels and the metadata travel with the values wherever the operation keeps their meaning (clip, fill, slice, filter, cast, arithmetic). A flag derived from the stream, such as a comparison or `isnull`, is a different quantity and does not inherit the metadata, and neither does a reduction. An archive is a stack of catalogs addressed by a depth stream, and unlike an Atlas it allows catalogs of different record counts.
+A stream is one vector with three optional extras: a validity mask, case labels and a metadata map. Every transformation returns a new stream, and the mask, the labels and the metadata travel with the values wherever the operation keeps their meaning (clip, fill, slice, filter, cast, arithmetic). A flag derived from the stream, such as a comparison or `isnull`, is a different quantity and does not inherit the metadata, and neither does a reduction. An archive is a stack of catalogs addressed by a depth stream. It allows two independent forms of raggedness: keys within one catalog can have different entry counts, and catalogs at different depths can have different shapes or key sets even when each catalog is rectangular. Both can occur together. An Atlas requires a strict aligned cube.
+
+Depth reductions such as `sum_depth()` and `mean_depth()` return one Catalog. They first choose which keys appear across dates, then align entries for each key. With the default outer domain, a date without a key or entry does not contribute at that position; a null within a present Stream is handled separately. If every participating Stream has labels, entries match by label; otherwise they match by position. The same options apply to `min_depth()`, `max_depth()`, `var_depth()`, and `std_depth()`.
+
+If preprocessing makes every catalog share the same keys, entry count, and observation identities, convert the Archive explicitly to an Atlas. Strict alignment checks the claim instead of padding a remaining gap:
+
+```cpp
+pluss::kindle::TabelizePolicy strict;
+strict.align = pluss::kindle::Align::Strict;
+strict.align_by = pluss::kindle::AlignBy::Label; // use Pos for unlabeled entries
+auto cube = cleaned_archive.tabelize(strict);
+```
 
 ## Repairing a sensor stream
 
@@ -49,4 +60,4 @@ The archive holds `2` to `4` products per month. `aggregate_depth` sees all mont
 
 ## Where next
 
-Reference pages: [`clip`](../api/stream/clip.md), [`ffill`](../api/stream/ffill.md), [`with_meta`](../api/stream/with_meta.md), [`meta`](../api/stream/meta.md), [`filter`](../api/stream/filter.md), [`with_label`](../api/stream/with_label.md), [`clear_label`](../api/stream/clear_label.md), [`map_catalogs`](../api/archive/map_catalogs.md), [`aggregate_depth`](../api/archive/aggregate_depth.md), [`loc`](../api/archive/loc.md), [`minrecords`](../api/archive/minrecords.md), [`maxrecords`](../api/archive/maxrecords.md). Next: [Scribble](scribble.md).
+Reference pages: [`clip`](../api/stream/clip.md), [`ffill`](../api/stream/ffill.md), [`with_meta`](../api/stream/with_meta.md), [`meta`](../api/stream/meta.md), [`filter`](../api/stream/filter.md), [`with_label`](../api/stream/with_label.md), [`clear_label`](../api/stream/clear_label.md), [`map_catalogs`](../api/archive/map_catalogs.md), [`aggregate_depth`](../api/archive/aggregate_depth.md), [`sum_depth`](../api/archive/sum_depth.md), [`mean_depth`](../api/archive/mean_depth.md), [`loc`](../api/archive/loc.md), [`minrecords`](../api/archive/minrecords.md), [`maxrecords`](../api/archive/maxrecords.md). Next: [Scribble](scribble.md).

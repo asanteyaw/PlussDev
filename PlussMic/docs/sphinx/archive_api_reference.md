@@ -72,10 +72,13 @@ api/archive/keys
 api/archive/label
 api/archive/loc
 api/archive/map_catalogs
+api/archive/max_depth
 api/archive/maxkeys
 api/archive/maxrecords
+api/archive/mean_depth
 api/archive/minkeys
 api/archive/minrecords
+api/archive/min_depth
 api/archive/ndistinct
 api/archive/nkeys
 api/archive/notinf
@@ -88,6 +91,8 @@ api/archive/scribbelize
 api/archive/shape
 api/archive/show
 api/archive/size
+api/archive/std_depth
+api/archive/sum_depth
 api/archive/slice_depth
 api/archive/tabelize
 api/archive/tail
@@ -95,4 +100,5 @@ api/archive/tl
 api/archive/to_string
 api/archive/ts
 api/archive/unique
+api/archive/var_depth
 ```
