@@ -565,6 +565,33 @@ Catalog Catalog::count_kinds() const {
   return pluss::table::detail::kind_counts_frame(keys(), columns).kindelize();
 }
 
+PayloadValues Catalog::payloads() const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  PayloadValues out;
+  for (const auto& key : keys()) {
+    const auto shelf = this->keys(key).clear_label().to_shelf();
+    switch (shelf.kind()) {
+      case pluss::table::ShelfKind::Series:
+        std::get<0>(out).push_back(shelf.as_series());
+        out.series_keys.push_back(key);
+        break;
+      case pluss::table::ShelfKind::Note:
+        std::get<1>(out).push_back(shelf.as_note());
+        out.note_keys.push_back(key);
+        break;
+      case pluss::table::ShelfKind::Timeline:
+        std::get<2>(out).push_back(shelf.as_timeline());
+        out.timeline_keys.push_back(key);
+        break;
+      case pluss::table::ShelfKind::Duration:
+        std::get<3>(out).push_back(shelf.as_duration());
+        out.duration_keys.push_back(key);
+        break;
+    }
+  }
+  return out;
+}
+
 Catalog Catalog::abs() const {
   return transform([](const Stream& stream) {
     return stream.kind() == StreamKind::Series ? stream.abs() : stream;

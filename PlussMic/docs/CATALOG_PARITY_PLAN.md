@@ -123,8 +123,8 @@ key), `title`/`title_`, `info_string`, `kindelize` (identity), and `height`
 (longest key, as `shape()`), `width` (number of keys), `length` (entries the
 keys hold, no padding). `count_kinds()` now returns a Catalog. Vocabulary
 already mapped by nature: features/keys, nfeatures/nkeys, ncases/nentries,
-feataxis/keyaxis. Not mirrored: `matrix` (a rectangle by definition; use
-`tabelize`), the case-label accessor `labels` (each key carries its own
+feataxis/keyaxis. `matrix` is not mirrored (a matrix is a rectangle: one packed block per kind); `payloads()` (2026-12-01) is its
+ragged counterpart: the payload under each key, by kind, with the keys, nothing packed or padded; for a rectangle, `tabelize().matrix()`, the case-label accessor `labels` (each key carries its own
 labels), and DataFrame's private `shift(features, periods)`.
 
 **F2 per-key elementwise (done).** `truediv rtruediv floordiv rfloordiv mod

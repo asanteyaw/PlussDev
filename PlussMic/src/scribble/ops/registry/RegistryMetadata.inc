@@ -57,6 +57,17 @@ Registry Registry::count_kinds() const {
   return pluss::table::detail::kind_counts_frame(keys(), counts).kindelize().scribbelize();
 }
 
+// The fields as a Catalog of their payloads (any kind; a mixed field through the kinds policy), then Catalog's payloads.
+namespace {
+pluss::kindle::Catalog payload_catalog(const Registry& registry, const std::optional<Policy::Kinds>& kinds) {
+  return detail::RegistryAccess::numeric_catalog(registry, "Registry::payloads", kinds, std::nullopt, false, false);
+}
+}  // namespace
+pluss::kindle::PayloadValues Registry::payloads() const { return payload_catalog(*this, std::nullopt).payloads(); }
+pluss::kindle::PayloadValues Registry::payloads(const Policy::Kinds& kinds) const {
+  return payload_catalog(*this, kinds).payloads();
+}
+
 Registry Registry::scribbelize() const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   return *this;

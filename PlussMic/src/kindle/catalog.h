@@ -382,6 +382,25 @@ struct CatalogHist3DPlotOptions {
   std::optional<RaggedPolicy> ragged{};
 };
 
+// A catalog's (or registry's) payloads by kind, with the key of each: the ragged counterpart of DataFrame::MatrixValues.
+// Each vector holds one payload per key of that kind, in key order; series_keys() names them, and so on.
+struct PayloadValues : std::tuple<std::vector<pluss::Series>, std::vector<pluss::Note>, std::vector<pluss::Timeline>,
+                                  std::vector<pluss::Duration>> {
+  using Base = std::tuple<std::vector<pluss::Series>, std::vector<pluss::Note>, std::vector<pluss::Timeline>,
+                          std::vector<pluss::Duration>>;
+  using Base::Base;
+
+  std::vector<std::string> series_keys{}, note_keys{}, timeline_keys{}, duration_keys{};
+
+  std::span<const pluss::Series> series_span() const noexcept { return std::get<0>(*this); }
+  std::span<const pluss::Note> note_span() const noexcept { return std::get<1>(*this); }
+  std::span<const pluss::Timeline> timeline_span() const noexcept { return std::get<2>(*this); }
+  std::span<const pluss::Duration> duration_span() const noexcept { return std::get<3>(*this); }
+  std::size_t size() const noexcept {
+    return std::get<0>(*this).size() + std::get<1>(*this).size() + std::get<2>(*this).size() + std::get<3>(*this).size();
+  }
+};
+
 class Catalog {
 public:
   using const_iterator = std::vector<std::string>::const_iterator;
@@ -943,6 +962,10 @@ public:
   Catalog& set_(std::initializer_list<NamedStream> items);
   Catalog drop(std::initializer_list<std::string_view> keys) const;
 
+  // The underlying payloads of the keys, grouped by kind as DataFrame::matrix groups its columns, but each key keeps
+  // its own payload: nothing is packed or padded, so keys may differ in length, and nothing is copied. Raw payloads, as
+  // matrix gives them (a missing value is not marked in them). For a rectangle in one block per kind, tabelize().matrix().
+  PayloadValues payloads() const;
   pluss::table::DataFrame tabelize(const TabelizePolicy& policy = {}) const;
   // Padded with a value instead of nulls: one value for every key (any kind;
   // a key of another kind is refused), or a value per key.

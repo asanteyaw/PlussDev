@@ -500,6 +500,34 @@ void test_reductions() {
   expect(Registry(std::vector<std::pair<std::string, Slot>>{}).sum().size() == 0, "no fields: no values");
 }
 
+// payloads(): the payload under each key or field, by kind, as they are: ragged lengths kept, nothing packed or padded.
+void test_payloads() {
+  namespace K = pluss::scribble::Policy;
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"t", Stream(pluss::make_note({"x", "y"}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{4, 5, 6, 7, 8}))},
+  });
+  const auto p = ct.payloads();
+  expect(p.series_span().size() == 2 && p.note_span().size() == 1 && p.timeline_span().empty() && p.size() == 3,
+         "payloads: grouped by kind");
+  expect(p.series_keys == std::vector<std::string>({"a", "b"}) && p.note_keys == std::vector<std::string>({"t"}),
+         "payloads: each payload's key, in key order");
+  expect(p.series_span()[0].numel() == 3 && p.series_span()[1].numel() == 5 && p.note_span()[0].numel() == 2,
+         "payloads: each key keeps its own length, nothing packed or padded");
+
+  const auto rg = ct.scribbelize();
+  const auto q = rg.payloads();
+  expect(q.series_keys == p.series_keys && q.series_span()[1].numel() == 5 && q.note_keys == p.note_keys,
+         "Registry payloads match the catalog's");
+  auto mixed = rg;
+  mixed.set_("m", Slot::mix({1.5, "two", 3.0}));
+  expect_pluss_error([&] { (void)mixed.payloads(); }, "a mixed field needs a kinds policy");
+  const auto r = mixed.payloads(K::series_only);
+  expect(r.series_keys == std::vector<std::string>({"a", "b", "m"}) && r.series_span()[2].numel() == 3,
+         "a mixed field gives its chosen cells as one payload of that kind");
+}
+
 }  // namespace
 
 int main() {
@@ -510,6 +538,7 @@ int main() {
     test_metadata_and_labels();
     test_fieldwise_operations();
     test_reductions();
+    test_payloads();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

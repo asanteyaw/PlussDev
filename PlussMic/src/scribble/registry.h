@@ -26,6 +26,7 @@
 
 namespace pluss::kindle {
 class Catalog;
+struct PayloadValues;
 struct TabelizePolicy;
 }
 
@@ -414,6 +415,11 @@ public:
   // Explicit bridge with kindle model.
   // Conversion may throw when slot heterogeneity is not stream-compatible.
   pluss::kindle::Catalog kindelize() const;
+  // The underlying payloads of the fields, by kind, each field its own (see Catalog::payloads): nothing packed, padded
+  // or copied, so fields may differ in length. A field of mixed kinds needs a kinds policy; it then gives its chosen
+  // cells as one payload of that kind, its other cells missing.
+  pluss::kindle::PayloadValues payloads() const;
+  pluss::kindle::PayloadValues payloads(const Policy::Kinds& kinds) const;
   pluss::table::DataFrame tabelize() const;
   pluss::table::DataFrame tabelize(const pluss::kindle::TabelizePolicy& policy) const;
 
