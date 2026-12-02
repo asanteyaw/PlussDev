@@ -255,6 +255,70 @@ public:
   Registry prune() const;
   Registry& prune_();
 
+  // Operations between two registries (Catalog's rules, for fields): fields match by name, a field on one side only
+  // is kept unchanged (left fields in order, then right-only fields); each pair lines its states up by the ragged
+  // policy (the one passed, else the left registry's carried one, else by label when both fields are labelled and by
+  // position from the head otherwise; a state only one side has stays absent, never padded); a pair with a field
+  // of mixed kinds needs a kinds policy (the overload that takes one, or one carried with kinds(policy)).
+  // BEGIN generated: binary (tools/gen_registry_binary.py)
+  Registry add(const Registry& other) const;
+  Registry add(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry add(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry sub(const Registry& other) const;
+  Registry sub(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry sub(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry mul(const Registry& other) const;
+  Registry mul(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry mul(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry div(const Registry& other) const;
+  Registry div(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry div(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry truediv(const Registry& other) const;
+  Registry truediv(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry truediv(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry floordiv(const Registry& other) const;
+  Registry floordiv(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry floordiv(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry mod(const Registry& other) const;
+  Registry mod(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry mod(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry pow(const Registry& other) const;
+  Registry pow(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry pow(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry le(const Registry& other) const;
+  Registry le(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry le(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry ge(const Registry& other) const;
+  Registry ge(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry ge(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+  Registry lt(const Registry& other, bool strict = true) const;
+  Registry lt(const Registry& other, const pluss::mic::Policy::Ragged& policy, bool strict = true) const;
+  Registry lt(const Registry& other, const pluss::mic::Policy::Ragged& policy, bool strict, const Policy::Kinds& kinds) const;
+  Registry gt(const Registry& other, bool strict = true) const;
+  Registry gt(const Registry& other, const pluss::mic::Policy::Ragged& policy, bool strict = true) const;
+  Registry gt(const Registry& other, const pluss::mic::Policy::Ragged& policy, bool strict, const Policy::Kinds& kinds) const;
+  Registry eq(const Registry& other) const;
+  Registry eq(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry ne(const Registry& other) const;
+  Registry ne(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry land(const Registry& other) const;
+  Registry land(const Registry& other, const Policy::Kinds& kinds) const;
+  Registry rand(const Registry& other) const;
+  Registry rand(const Registry& other, const Policy::Kinds& kinds) const;
+  Registry lor(const Registry& other) const;
+  Registry lor(const Registry& other, const Policy::Kinds& kinds) const;
+  Registry ror(const Registry& other) const;
+  Registry ror(const Registry& other, const Policy::Kinds& kinds) const;
+  Registry lxor(const Registry& other) const;
+  Registry lxor(const Registry& other, const Policy::Kinds& kinds) const;
+  Registry rxor(const Registry& other) const;
+  Registry rxor(const Registry& other, const Policy::Kinds& kinds) const;
+  Registry compare(const Registry& other) const { return ne(other); }
+  Registry compare(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return ne(other, policy); }
+  // END generated: binary
+  // Same fields in the same order, and each field equal state for state (kind, cells, state labels).
+  bool equals(const Registry& other) const;
+
   // Per-field operations: each field keeps its states and labels, and nothing is aligned or padded. A one-kind
   // field runs as its Stream does (numeric operations pass Note, Timeline and Duration fields through unchanged,
   // as Catalog does); a field whose cells differ in kind raises, naming it, unless a kinds policy says which cells

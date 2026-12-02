@@ -112,6 +112,19 @@ AlignedPair align_pair(const Stream& a, const Stream& b, const RaggedPolicy& pol
   return {frame.features("l"), frame.features("r"), std::nullopt};
 }
 
+}  // namespace
+
+namespace detail {
+RaggedPolicy binary_default_policy() { return catalog_binary_default(); }
+AlignedStreams align_streams(const Stream& a, const Stream& b, const RaggedPolicy& policy, bool automatic,
+                             std::string_view where) {
+  auto pair = align_pair(a, b, policy, automatic, where);
+  return {std::move(pair.left), std::move(pair.right), std::move(pair.labels)};
+}
+}  // namespace detail
+
+namespace {
+
 template <typename Op>
 Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolicy& passed, bool automatic,
                        std::string_view where, Op&& op) {
@@ -120,27 +133,56 @@ Catalog catalog_binary(const Catalog& lhs, const Catalog& rhs, const RaggedPolic
   const auto carried = automatic ? lhs.ragged() : std::nullopt;
   const RaggedPolicy& policy = carried ? *carried : passed;
   if (carried) automatic = false;
+  // Each matched pair of keys is independent work: run side by side when that pays (common/FanOut.h). An error is
+  // collected, not thrown inside the loop, so the first key's, in key order, is raised the same either way.
+  const auto& names = lhs.keys();
+  struct Outcome {
+    std::optional<Stream> stream;
+    std::string error;
+  };
+  std::vector<Outcome> outcomes(names.size());
+  std::int64_t total = 0, biggest = 0, shared = 0;
+  for (const auto& key : names) {
+    if (!rhs.has(key)) continue;
+    const auto cells = lhs.keys(key).size();
+    ++shared;
+    total += cells;
+    biggest = std::max(biggest, cells);
+  }
+  const auto run = [&](std::int64_t i) {
+    const auto& key = names[static_cast<std::size_t>(i)];
+    auto& outcome = outcomes[static_cast<std::size_t>(i)];
+    try {
+      const auto left = lhs.keys(key);
+      if (!rhs.has(key)) {
+        outcome.stream = left;
+        return;
+      }
+      // A fill per key: this key's own value, else the one value for every key.
+      RaggedPolicy keyed = policy;
+      if (keyed.absent == RaggedAbsent::Fill) {
+        if (const auto it = keyed.fills.find(key); it != keyed.fills.end()) keyed.fill = it->second;
+        PLUSS_CHECK(keyed.fill.has_value(), std::string(where) + ": key '" + key + "' has no fill value; give it one in fills");
+        keyed.fills.clear();
+      }
+      const auto pair = align_pair(left, rhs.keys(key), keyed, automatic, where);
+      auto result = Stream::from_shelf(pluss::table::detail::has_labels(pair.left)
+                                           ? pluss::table::detail::clear_labels(op(pair.left, pair.right))
+                                           : op(pair.left, pair.right));
+      if (pair.labels.has_value()) result = result.with_label(*pair.labels);
+      outcome.stream = std::move(result);
+    } catch (const pluss::Error& e) {
+      outcome.error = e.message();
+    }
+  };
+  const auto n = static_cast<std::int64_t>(names.size());
+  if (pluss::mic::fan_out_worth(shared, total, biggest)) pluss::tils::parfor(n, run);
+  else for (std::int64_t i = 0; i < n; ++i) run(i);
   std::vector<std::pair<std::string, Stream>> out;
   out.reserve(lhs.keys().size() + rhs.keys().size());
-  for (const auto& key : lhs.keys()) {
-    const auto left = lhs.keys(key);
-    if (!rhs.has(key)) {
-      out.emplace_back(key, left);
-      continue;
-    }
-    // A fill per key: this key's own value, else the one value for every key.
-    RaggedPolicy keyed = policy;
-    if (keyed.absent == RaggedAbsent::Fill) {
-      if (const auto it = keyed.fills.find(key); it != keyed.fills.end()) keyed.fill = it->second;
-      PLUSS_CHECK(keyed.fill.has_value(), std::string(where) + ": key '" + key + "' has no fill value; give it one in fills");
-      keyed.fills.clear();
-    }
-    const auto pair = align_pair(left, rhs.keys(key), keyed, automatic, where);
-    auto result = Stream::from_shelf(pluss::table::detail::has_labels(pair.left)
-                                         ? pluss::table::detail::clear_labels(op(pair.left, pair.right))
-                                         : op(pair.left, pair.right));
-    if (pair.labels.has_value()) result = result.with_label(*pair.labels);
-    out.emplace_back(key, std::move(result));
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (!outcomes[i].error.empty()) PLUSS_FAIL(outcomes[i].error);
+    out.emplace_back(names[i], std::move(*outcomes[i].stream));
   }
   for (const auto& key : rhs.keys())
     if (!lhs.has(key)) out.emplace_back(key, rhs.keys(key));

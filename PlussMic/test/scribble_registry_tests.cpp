@@ -528,6 +528,101 @@ void test_payloads() {
          "a mixed field gives its chosen cells as one payload of that kind");
 }
 
+// R4: operations between two registries, Catalog's decision D1 for fields.
+void test_binary_operations() {
+  namespace K = pluss::scribble::Policy;
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const Catalog left(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({1.0, 2.0, 3.0, 4.0, 5.0})},
+      {"b", labelled({10.0, 20.0, 30.0}, {"x", "y", "z"})},
+      {"only_left", series({7.0, 8.0})},
+  });
+  const Catalog right(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({10.0, 20.0, 30.0})},
+      {"b", labelled({1.0, 2.0}, {"y", "z"})},
+      {"only_right", series({9.0})},
+  });
+  const auto l = left.scribbelize(), r = right.scribbelize();
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  same(l.add(r), left.add(right), "add");
+  same(l.sub(r), left.sub(right), "sub");
+  same(l.mul(r), left.mul(right), "mul");
+  same(l.truediv(r), left.truediv(right), "truediv");
+  same(l.pow(r), left.pow(right), "pow");
+  same(l.eq(r), left.eq(right), "eq");
+  same(l.lt(r), left.lt(right), "lt");
+  same(l.lt(r, false), left.lt(right, false), "lt non-strict");
+  same(l.ge(r), left.ge(right), "ge");
+  same(l.compare(r), left.compare(right), "compare");
+  // The order of the fields: left fields, then fields only the right has; one-sided fields are kept unchanged.
+  const auto sum = l.add(r);
+  expect(sum.fields() == std::vector<std::string>({"a", "b", "only_left", "only_right"}), "left fields, then right-only");
+  expect(numbers(sum.fields("only_left")) == std::vector<double>({7.0, 8.0}), "a field on one side only is unchanged");
+  // By default only the states both sides have exist: nothing is padded, absence stays absence.
+  expect(numbers(sum.fields("a")) == std::vector<double>({11.0, 22.0, 33.0}), "positions from the head, the shorter's states");
+  expect(sum.fields("b").size() == 2 && labels_of(sum, "b") == std::vector<std::string>({"y", "z"}) &&
+             numbers(sum.fields("b")) == std::vector<double>({21.0, 32.0}),
+         "labelled fields match by label");
+
+  // A policy chooses: Null pads (opt-in), Fill pads with a value, Tail lines the ends up, Exact refuses unequal lengths.
+  auto outer = Ragged::defaults(mp::Operation::Elementwise);
+  outer.domain = mp::Domain::Longest;
+  outer.absent = mp::Absent::Null;
+  outer.materialize = mp::Materialize::Pad;
+  const auto padded = l.add(r, outer);
+  expect(padded.fields("a").size() == 5 && is_null(padded.fields("a"), 3), "absent Null pads with nulls, on request");
+  auto filled = outer;
+  filled.absent = mp::Absent::Fill;
+  filled.fill = pluss::mic::FillValue(0.0);
+  expect(numbers(l.add(r, filled).fields("a")) == std::vector<double>({11.0, 22.0, 33.0, 4.0, 5.0}), "absent Fill pads with a value");
+  auto tail = Ragged::defaults(mp::Operation::Elementwise);
+  tail.alignment = mp::Matching::Tail;
+  tail.absent = mp::Absent::Skip;
+  expect(numbers(l.sub(r, tail).fields("a")) == std::vector<double>({-7.0, -16.0, -25.0}), "Tail lines the ends up");
+  auto exact = Ragged::defaults(mp::Operation::Elementwise);
+  exact.domain = mp::Domain::Exact;
+  expect_pluss_error([&] { (void)l.add(r, exact); }, "Exact refuses fields of different lengths");
+  expect(l.ragged(outer).add(r).fields("a").size() == 5, "the left registry's carried policy applies");
+  expect(l.ragged(outer).add(r, tail).fields("a").size() == 3, "a policy passed wins over a carried one");
+
+  // A pair with a field of mixed kinds: aligned the same way, needs a kinds policy, whole-cell eq/ne need none.
+  auto lm = l.fields({"a"}), rm = r.fields({"a"});
+  lm.set_("a", Slot::mix({1.5, "two", 3.0, pluss::series::null}));
+  rm.set_("a", Slot::mix({10.0, "two", 30.0}));
+  try {
+    (void)lm.add(rm);
+    fail("a mixed pair under Strict must raise");
+  } catch (const pluss::Error& e) {
+    expect(std::string(e.what()).find("field 'a'") != std::string::npos, "the error names the field");
+  }
+  const auto added = lm.add(rm, Ragged::defaults(mp::Operation::Elementwise), K::series_only);
+  expect(added.fields("a").size() == 3 && number_at(added.fields("a"), 0) == 11.5 && number_at(added.fields("a"), 2) == 33.0,
+         "series_only adds the numbers of a mixed pair, on the states both have");
+  expect(number_at(lm.kinds(K::series_only).add(rm).fields("a"), 0) == 11.5, "a carried kinds policy applies");
+  const auto equal_cells = lm.eq(rm);
+  expect(number_at(equal_cells.fields("a"), 1) == 1.0 && number_at(equal_cells.fields("a"), 0) == 0.0,
+         "eq compares whole cells of a mixed pair: text with text, another kind is not equal");
+  const auto padded_mixed = lm.add(rm, outer, K::series_only);
+  expect(padded_mixed.fields("a").size() == 4 && is_null(padded_mixed.fields("a"), 3),
+         "a padded mixed pair has every state of the longer field; the one only it has is null");
+  auto fill_text = outer;
+  fill_text.absent = mp::Absent::Fill;
+  fill_text.fills = {{"a", pluss::mic::FillValue("none")}};
+  expect(lm.eq(rm, fill_text).fields("a").size() == 4, "a fill of any kind pads a mixed pair");
+
+  // equals.
+  expect(l.equals(l) && !l.equals(r) && l.equals(left.scribbelize()), "equals: same fields and cells");
+  auto edited = l;
+  edited.set_("a", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0, 4.0, 6.0})));
+  expect(!l.equals(edited), "equals: a different cell");
+  expect(lm.equals(lm) && !lm.equals(rm), "equals: mixed fields compare cell by cell, kind included");
+}
+
 }  // namespace
 
 int main() {
@@ -539,6 +634,7 @@ int main() {
     test_fieldwise_operations();
     test_reductions();
     test_payloads();
+    test_binary_operations();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

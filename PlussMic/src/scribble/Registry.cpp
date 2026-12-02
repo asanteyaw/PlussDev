@@ -262,6 +262,7 @@ public:
 #include "scribble/ops/registry/RegistryMetadata.inc"
 #include "scribble/ops/registry/RegistryElementwise.inc"
 #include "scribble/ops/registry/RegistryReduce.inc"
+#include "scribble/ops/registry/RegistryBinary.inc"
 #include "scribble/ops/registry/RegistryAccessors.inc"
 #include "scribble/ops/registry/RegistryInteropAndRender.inc"
 

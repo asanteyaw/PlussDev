@@ -142,20 +142,7 @@ Registry RegistryAccess::grow(const Registry& registry, std::string_view key, co
 
 // -- reductions and side-by-side field work ----------------------------------------------------------------------
 
-namespace {
-// A Series reduction spreads its own work over the cores from about this many elements (the threshold CodeM's kernels
-// use, 2^20); below it, fields are worth running side by side.
-constexpr std::int64_t kSeriesParallelCells = std::int64_t{1} << 20;
-// Handing a field to another thread costs about what reducing this many cells costs (measured: 400 fields of 1,000 to
-// 4,000 cells ran slower side by side, of 16,000 or more faster), so a field must average more than this to pay.
-constexpr std::int64_t kFanOutMinFieldCells = std::int64_t{1} << 13;
-// Waking the pool has a fixed cost that about this many cells in all repay (2 to 4 fields of 100,000 ran slower side by
-// side, 8 or more faster).
-constexpr std::int64_t kFanOutMinCells = std::int64_t{1} << 19;
-}  // namespace
-
 bool RegistryAccess::fan_out(const std::vector<RegistryField>& all) {
-  if (all.size() < 2) return false;
   std::unordered_set<const void*> storage;  // two fields sharing a Slot would share its caches across threads
   std::int64_t total = 0, biggest = 0;
   for (const auto& f : all) {
@@ -163,11 +150,7 @@ bool RegistryAccess::fan_out(const std::vector<RegistryField>& all) {
     total += f.slot.size();
     biggest = std::max(biggest, f.slot.size());
   }
-  const auto count = static_cast<std::int64_t>(all.size());
-  if (total < kFanOutMinCells || total / count < kFanOutMinFieldCells) return false;
-  // Fields too small for a Series operation to spread by itself gain from running side by side; so do any fields
-  // when there are enough to keep every core busy (each then runs on its own thread).
-  return biggest < kSeriesParallelCells || count >= pluss::tils::threads();
+  return pluss::mic::fan_out_worth(static_cast<std::int64_t>(all.size()), total, biggest);
 }
 
 pluss::kindle::Catalog RegistryAccess::numeric_catalog(const Registry& registry, std::string_view where,
@@ -199,6 +182,72 @@ pluss::kindle::Catalog RegistryAccess::numeric_catalog(const Registry& registry,
   pluss::kindle::Catalog out(std::move(streams));
   if (const auto policy = RegistryAccess::ragged(registry, ragged)) out = out.ragged(*policy);
   return out;
+}
+
+Registry RegistryAccess::binary(const Registry& lhs, const Registry& rhs, const BinaryOp& op,
+                                const std::optional<Ragged>& passed, const std::optional<Policy::Kinds>& passed_kinds) {
+  PLUSS_CHECK(lhs.defined() && rhs.defined(), op.where + ": registry undefined");
+  auto left = fields(lhs);
+  const auto right = fields(rhs);
+  std::unordered_map<std::string, std::size_t> right_at;
+  for (std::size_t j = 0; j < right.size(); ++j) right_at.emplace(right[j].name, j);
+  const auto carried = lhs.impl_ref_().ragged_;  // "no policy passed: the left registry's, applied literally"
+  const auto policy = passed ? passed : carried;
+  const auto resolved = kinds(lhs, passed_kinds);
+
+  // Pairs of one-kind fields: one Catalog call.
+  std::vector<std::pair<std::string, pluss::kindle::Stream>> ls, rs;
+  std::vector<std::size_t> typed_at;
+  for (std::size_t i = 0; i < left.size(); ++i) {
+    const auto it = right_at.find(left[i].name);
+    if (it == right_at.end() || !typed(left[i].slot) || !typed(right[it->second].slot)) continue;
+    const auto& r = right[it->second];
+    ls.emplace_back(left[i].name, pluss::kindle::Stream::from_shelf(left[i].slot.tabelize(), left[i].label));
+    rs.emplace_back(left[i].name, pluss::kindle::Stream::from_shelf(r.slot.tabelize(), r.label));
+    typed_at.push_back(i);
+  }
+  if (!ls.empty()) {
+    pluss::kindle::Catalog lc(std::move(ls)), rc(std::move(rs));
+    if (!passed && carried) lc = lc.ragged(*carried);
+    const auto result = op.typed(lc, rc, passed);
+    for (const auto i : typed_at) {
+      const auto stream = result.keys(left[i].name);
+      left[i].slot = slot(stream);
+      left[i].label = stream.label();
+    }
+  }
+  // The other pairs (a field of mixed kinds): align the fields' positions by the same rule, gather, run Slot's method.
+  for (std::size_t i = 0; i < left.size(); ++i) {
+    const auto it = right_at.find(left[i].name);
+    if (it == right_at.end()) continue;
+    auto& l = left[i];
+    const auto& r = right[it->second];
+    if (typed(l.slot) && typed(r.slot)) continue;
+    const std::string at = op.where + ": field '" + l.name + "'";
+    PLUSS_CHECK(!op.reads_kinds || resolved.mixed != Policy::Mixed::Strict ||
+                    (l.slot.kind() != SlotKind::Mixed && r.slot.kind() != SlotKind::Mixed),
+                at + " holds cells of more than one kind; choose a kinds policy (Registry::kinds(...) or the overload "
+                     "that takes one, e.g. Policy::series_only)");
+    Ragged line_up = policy.value_or(pluss::kindle::detail::binary_default_policy());
+    std::optional<pluss::mic::FillValue> fill;
+    if (line_up.absent == pluss::mic::Policy::Absent::Fill) {
+      fill = fill_for(line_up, l.name);
+      PLUSS_CHECK(fill.has_value(), at + " has no fill value; give it one in fills");
+      line_up.absent = pluss::mic::Policy::Absent::Null;  // positions come back null where absent; the fill goes in at gather
+      line_up.materialize = pluss::mic::Policy::Materialize::Pad;
+      line_up.fill.reset();
+      line_up.fills.clear();
+    }
+    const auto aligned = pluss::kindle::detail::align_streams(
+        pluss::kindle::Stream::from_shelf(position_shelf(l.slot.size()), l.label),
+        pluss::kindle::Stream::from_shelf(position_shelf(r.slot.size()), r.label), line_up, !policy.has_value(), at);
+    auto out = op.mixed(gather(l.slot, aligned.left, fill, at), gather(r.slot, aligned.right, fill, at), resolved);
+    l.slot = std::move(out);
+    l.label = aligned.labels;
+  }
+  for (const auto& r : right)
+    if (std::none_of(left.begin(), left.end(), [&](const RegistryField& f) { return f.name == r.name; })) left.push_back(r);
+  return make(std::move(left), lhs);
 }
 
 Slot RegistryAccess::reduce(const Registry& registry, const ReduceOp& op) {

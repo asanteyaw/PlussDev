@@ -4164,6 +4164,41 @@ void test_catalog_plot_policy() {
   expect(same(parts.plot().pie(), parts.to_shelf().plot().pie()), "Stream pie is Shelf's");
 }
 
+
+// Catalog-with-Catalog on many keys runs the keys side by side (common/FanOut.h); the answers and the errors are those
+// of one key at a time.
+void test_catalog_binary_wide() {
+  namespace P = pluss::mic::Policy;
+  constexpr std::int64_t kKeys = 64, kEntries = 40000;
+  const auto make = [&](double shift, std::int64_t cut) {
+    std::vector<std::pair<std::string, Stream>> keys;
+    for (std::int64_t k = 0; k < kKeys; ++k) {
+      std::vector<double> v(static_cast<std::size_t>(kEntries - (k % 2 ? cut : 0)));
+      for (std::size_t i = 0; i < v.size(); ++i) v[i] = static_cast<double>((static_cast<std::int64_t>(i) * (k + 3)) % 97) + shift;
+      keys.emplace_back("k" + std::to_string(k), Stream(pluss::make_series(std::move(v))));
+    }
+    return Catalog(std::move(keys));
+  };
+  const auto a = make(0.0, 0), b = make(1.0, 0), c = make(1.0, 100);
+  const auto sum = a.add(b);
+  bool agrees = sum.nkeys() == kKeys;
+  for (std::int64_t k = 0; k < kKeys && agrees; ++k) {
+    const auto key = "k" + std::to_string(k);
+    agrees = sum.keys(key).fingerprint() == a.keys(key).add(b.keys(key)).fingerprint();
+  }
+  expect(agrees, "many keys side by side: each key is its own pair's answer");
+  expect(a.add(b).keys("k1").fingerprint() == sum.keys("k1").fingerprint(), "and the same on every run");
+  auto fill = P::Ragged::defaults(P::Operation::Elementwise);
+  fill.domain = P::Domain::Longest;
+  fill.absent = P::Absent::Fill;
+  fill.materialize = P::Materialize::Pad;
+  try {
+    (void)a.add(c, fill);
+    expect(false, "a fill policy with no fill value must raise");
+  } catch (const pluss::Error& e) {
+    expect(std::string(e.what()).find("key 'k0'") != std::string::npos, "the error names the first key, as when run one at a time");
+  }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -4204,6 +4239,7 @@ int main(int argc, char** argv) {
     test_catalog_reduction_parity();
     test_fill_values();
     test_catalog_binary();
+    test_catalog_binary_wide();
     test_catalog_rows();
     test_catalog_labels();
     test_catalog_reshape();

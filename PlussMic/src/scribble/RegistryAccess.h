@@ -13,8 +13,10 @@
 #include <vector>
 
 #include "CodeM/core/Errors.h"
+#include "common/FanOut.h"
 #include "common/FillValue.h"
 #include "common/Policy.h"
+#include "kindle/AlignPair.h"
 #include "kindle/catalog.h"
 #include "scribble/registry.h"
 #include "table/Shelf.h"
@@ -66,6 +68,19 @@ struct ReduceOp {
   std::optional<Policy::Kinds> kinds{};
 };
 
+// One operation between two registries. Fields match by name (a field on one side only is kept unchanged: left fields
+// in order, then right-only fields); each pair of fields lines its states up by the ragged policy (passed, else the
+// left registry's carried one, else Catalog's default: by label when both are labelled, else by position from the head,
+// an absent state staying absent) and then runs the operation. A pair of one-kind fields goes through Catalog in one
+// call; a pair with a field of mixed kinds is aligned on positions and runs through Slot under the kinds policy.
+struct BinaryOp {
+  std::string where;  // "Registry::add"
+  std::function<pluss::kindle::Catalog(const pluss::kindle::Catalog&, const pluss::kindle::Catalog&,
+                                       const std::optional<pluss::mic::Policy::Ragged>&)> typed;
+  std::function<Slot(const Slot&, const Slot&, const Policy::Kinds&)> mixed;
+  bool reads_kinds{true};  // false: whole cells are compared (eq, ne) and no kinds policy is needed
+};
+
 // What a row operation sees: the Catalog to run on and the key holding each read field's values. `positions` is
 // true when field keys hold each field's positions (a registry with mixed fields): an operation that fills new rows
 // then fills with kAbsent, and the router puts the real fill in.
@@ -111,6 +126,10 @@ struct RegistryAccess {
                         std::string_view where);
   // One field replaced by `grown` (push, concat): new states have no labels, so a labelled field refuses.
   static Registry grow(const Registry& registry, std::string_view key, const Slot& grown, std::string_view where);
+
+  // An operation between two registries, see BinaryOp.
+  static Registry binary(const Registry& lhs, const Registry& rhs, const BinaryOp& op,
+                         const std::optional<Ragged>& policy, const std::optional<Policy::Kinds>& kinds);
 
   // A reduction, see ReduceOp.
   static Slot reduce(const Registry& registry, const ReduceOp& op);
