@@ -711,5 +711,5 @@ Catalog Catalog::similarity(std::string_view field1,
   // Labelled by row whenever it does not cover every row, so it lines up with the keys.
   if (static_cast<std::int64_t>(rows.size()) != rf.frame.ncases() || rf.labelled)
     result = result.with_label(pluss::table::detail::clear_labels(rf.frame.labels().values()).take(rows));
-  return set(sim_name, result);
+  return assign(sim_name, result);
 }

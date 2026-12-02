@@ -17,7 +17,7 @@ int main() {
   std::cout << sales << "\n";
 
   // 1. A derived stream: set adds a new named stream computed from existing ones.
-  auto enriched = sales.set("revenue", sales.keys("units") * sales.keys("price"));
+  auto enriched = sales.assign("revenue", sales.keys("units") * sales.keys("price"));
   std::cout << "streams: " << enriched.nkeys() << ", rows: " << enriched.nrows() << "\n";
 
   // 2. Filter by a condition on a stream, then order by revenue.

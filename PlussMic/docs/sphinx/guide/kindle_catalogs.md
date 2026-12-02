@@ -32,7 +32,7 @@ int main() {
   std::cout << sales << "\n";
 
   // 1. A derived stream: set adds a new named stream computed from existing ones.
-  auto enriched = sales.set("revenue", sales.keys("units") * sales.keys("price"));
+  auto enriched = sales.assign("revenue", sales.keys("units") * sales.keys("price"));
   std::cout << "streams: " << enriched.nkeys() << ", rows: " << enriched.nentries() << "\n";
 
   // 2. Filter by a condition on a stream, then order by revenue.
@@ -191,7 +191,7 @@ int main() {
 
   // 4. Rank the reports against a query by cosine similarity of their word vectors.
   auto queries = pluss::make_note({"rain on the road", "rain on the road", "rain on the road", "rain on the road", "rain on the road"});
-  auto scored = reports.set("query", Stream(queries)).similarity("text", "query");
+  auto scored = reports.assign("query", Stream(queries)).similarity("text", "query");
   auto similarity = scored.keys("text__query_similarity").as_series();
   std::cout << "similarity to the query: " << pluss::series::print(similarity) << "\n";
   auto order = similarity.argsort(0, true);
@@ -241,12 +241,12 @@ int main() {
   std::cout << "loaded " << raw.nentries() << " rows, " << raw.nkeys() << " streams\n" << raw << "\n";
 
   // 1. A row without a reading is useless: dropnull removes the rows where any stream is missing, so first fill what may be missing.
-  auto counted = raw.set("count", raw.keys("count").fillnull(0.0));
+  auto counted = raw.assign("count", raw.keys("count").fillnull(0.0));
   auto kept = counted.dropnull();
   std::cout << "rows kept after filling counts and dropping missing readings: " << kept.nentries() << " of " << raw.nentries() << "\n";
 
   // 2. Counts are whole numbers in the file but averages need a floating dtype: widen the stream.
-  auto prepared = kept.set("count", kept.keys("count").astype(pluss::ScalarType::Float64));
+  auto prepared = kept.assign("count", kept.keys("count").astype(pluss::ScalarType::Float64));
   std::cout << "count dtype is now " << prepared.keys("count").as_series().scalar_type() << "\n";
 
   // 3. One line per sensor.
@@ -318,7 +318,7 @@ int main() {
   std::cout << "lag 1: " << pluss::series::print(daily.keys("close").ts().lag(1).as_series()) << "\n";
 
   // 3. Calendar features of the time stream become new streams: the month's name is the grouping key for a monthly summary.
-  auto with_month = daily.set("month", daily.keys("when").tl().month_name());
+  auto with_month = daily.assign("month", daily.keys("when").tl().month_name());
   std::cout << "months: " << pluss::note::print(with_month.keys("month").as_note()) << "\n";
   std::map<std::string, Catalog> by_month;
   for (const auto &[name, part] : with_month.group().by("month")) by_month.emplace(name, part);
@@ -391,7 +391,7 @@ int main() {
     std::cout << name << ": mean " << standardised.keys(name).mean().as_series().items<double>()[0] << ", std " << standardised.keys(name).std().as_series().items<double>()[0] << "\n";
 
   // 3. Put the identifier back next to the prepared streams and cross to the table model for the next stage.
-  auto ready = standardised.set("household", features.keys("household"));
+  auto ready = standardised.assign("household", features.keys("household"));
   auto table = ready.tabelize();
   std::cout << table.to_string() << "\n";
 }

@@ -23,7 +23,7 @@ int main() {
   std::cout << "lag 1: " << pluss::series::print(daily.keys("close").ts().lag(1).as_series()) << "\n";
 
   // 3. Calendar features of the time stream become new streams: the month's name is the grouping key for a monthly summary.
-  auto with_month = daily.set("month", daily.keys("when").tl().month_name());
+  auto with_month = daily.assign("month", daily.keys("when").tl().month_name());
   std::cout << "months: " << pluss::note::print(with_month.keys("month").as_note()) << "\n";
   std::map<std::string, Catalog> by_month;
   for (const auto &[name, part] : with_month.group().by("month")) by_month.emplace(name, part);

@@ -191,9 +191,9 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
             << ", text_stats rows: " << text_stats.nentries()
             << ", tfidf key added: " << text_tfidf.contains("text_tfidf_norm") << "\n";
 
-  catalog = catalog.set("id_plus_one", catalog.keys("id") + 1.0);
+  catalog = catalog.assign("id_plus_one", catalog.keys("id") + 1.0);
   catalog.set_("city_copy", catalog.keys("city"));
-  catalog = catalog.set({
+  catalog = catalog.assign({
       "ones"_k = pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 1, 1, 1, 1}, {5})),
   });
   catalog.set_({

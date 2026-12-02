@@ -661,6 +661,23 @@ void test_row_operations() {
   expect(rg.contains("a") && !rg.contains("zzz") && rg.contains_all({"a", "b"}) && !rg.contains_all({"a", "zzz"}) &&
              rg.contains_any({"zzz", "c"}) && !rg.contains_any({"zzz"}),
          "contains, contains_all and contains_any are field presence");
+  {
+    // set(name) is DataFrame's assignment proxy (in place); assign is the copying form.
+    auto edited = rg;
+    edited.set("n") = Slot(pluss::make_series(std::vector<double>{9, 8, 7}));
+    expect(edited.contains("n") && edited.fields("n").size() == 3 && !rg.contains("n"), "set(name) = slot adds a field in place");
+    edited.set("a") = Slot(pluss::make_series(std::vector<double>{0}));
+    expect(edited.fields("a").size() == 1 && edited.fields()[0] == "a", "set(name) replaces a field where it stands");
+    edited.set({"p", "q"}) = {Slot(pluss::make_series(std::vector<double>{1})), Slot(pluss::make_series(std::vector<double>{2, 3}))};
+    expect(edited.fields("p").size() == 1 && edited.fields("q").size() == 2, "set(names) = slots assigns each name its own slot");
+    edited.set("one") = rg.fields({"b"});
+    expect(edited.contains("one") && edited.fields("one").size() == rg.fields("b").size(), "set(name) = a one-field registry");
+    expect_pluss_error([&] { edited.set("two") = rg; }, "assigning a registry with several fields to one name raises");
+    const auto copied = rg.assign("z", Slot(pluss::make_series(std::vector<double>{4})));
+    expect(copied.contains("z") && !rg.contains("z"), "assign leaves the receiver as it was");
+    const auto computed = rg.assign("double_a", [](const Registry& r) { return r.add(r).fields("a"); });
+    expect(computed.contains("double_a") && numbers(computed.fields("double_a"))[0] == 6.0, "assign takes an expression of the registry");
+  }
   const auto cond = pluss::make_series(std::vector<bool>{true, false, true, true, false});
   same(rg.filter(cond), ct.filter(cond), "filter");
   same(rg.where(cond), ct.where(cond), "where");

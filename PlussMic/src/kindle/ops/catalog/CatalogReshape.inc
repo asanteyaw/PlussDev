@@ -130,19 +130,33 @@ std::vector<std::string> owned_names(pluss::msharp::RangeView::Of<std::string_vi
 
 Catalog Catalog::assign(std::string_view key, const Stream& value) const {
   PLUSS_CHECK(defined(), "Catalog::assign: undefined handle");
-  return set(key, value);
+  return set_stream(key, value);
 }
 
 Catalog Catalog::assign(std::string_view key, const std::function<Stream(const Catalog&)>& expr) const {
   PLUSS_CHECK(defined(), "Catalog::assign: undefined handle");
   PLUSS_CHECK(static_cast<bool>(expr), "Catalog::assign: expression is empty");
-  return set(key, expr(*this));
+  return set_stream(key, expr(*this));
 }
 
 Catalog Catalog::assign(pluss::msharp::RangeView::Of<std::pair<std::string, Stream>> assignments) const {
   PLUSS_CHECK(defined(), "Catalog::assign: undefined handle");
   auto out = *this;
-  for (const auto& [key, value] : assignments) out = out.set(key, value);
+  for (const auto& [key, value] : assignments) out.set_stream_(key, value);
+  return out;
+}
+
+Catalog Catalog::assign(std::initializer_list<std::pair<std::string_view, Stream>> assignments) const {
+  PLUSS_CHECK(defined(), "Catalog::assign: undefined handle");
+  auto out = *this;
+  out.set_(assignments);
+  return out;
+}
+
+Catalog Catalog::assign(std::initializer_list<NamedStream> assignments) const {
+  PLUSS_CHECK(defined(), "Catalog::assign: undefined handle");
+  auto out = *this;
+  out.set_(assignments);
   return out;
 }
 

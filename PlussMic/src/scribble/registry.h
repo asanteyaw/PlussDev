@@ -519,12 +519,38 @@ public:
   Registry freq(pluss::kindle::FreqOptions options = {}) const;
   Registry ndistinct(pluss::kindle::DistinctOptions options = {}) const;
 
-  Registry set(std::string_view key, const Slot& value) const;
+  // DataFrame's assignment proxy: `registry.set("x") = slot` stores the slot under "x" in place (an existing field is
+  // replaced, a new one appended). Fields keep their own lengths, so nothing is aligned; the copying form is assign,
+  // and set_(...) below is the in-place call form.
+  class LetSlot {
+  public:
+    LetSlot(Registry& owner, std::string field);
+    LetSlot& operator=(const Slot& value);
+    LetSlot& operator=(const Registry& single_field);  // a registry with exactly one field
+  private:
+    Registry* owner_{nullptr};
+    std::string field_{};
+  };
+  class LetSlots {
+  public:
+    LetSlots(Registry& owner, std::vector<std::string> fields);
+    LetSlots& operator=(const Registry& other);  // one field of `other` per name, in order
+    LetSlots& operator=(std::initializer_list<Slot> values);
+    LetSlots& operator=(const std::vector<Slot>& values);
+  private:
+    Registry* owner_{nullptr};
+    std::vector<std::string> fields_{};
+  };
+  LetSlot set(std::string_view key);
+  LetSlots set(pluss::msharp::RangeView::Of<std::string_view> keys);
+  LetSlots set(std::initializer_list<std::string_view> keys) { return set(pluss::msharp::RangeView::Of<std::string_view>(keys)); }
   Registry& set_(std::string_view key, const Slot& value);
-  Registry set(std::initializer_list<std::pair<std::string_view, Slot>> items) const;
   Registry& set_(std::initializer_list<std::pair<std::string_view, Slot>> items);
-  Registry set(std::initializer_list<std::pair<std::string, Slot>> items) const;
   Registry& set_(std::initializer_list<std::pair<std::string, Slot>> items);
+  // The copying forms (Catalog::assign): fields stored under new or existing names, the receiver untouched.
+  Registry assign(std::string_view key, const Slot& value) const;
+  Registry assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const;
+  Registry assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const;
   Registry push(std::string_view key, const SlotValue& value) const;
   Registry& push_(std::string_view key, const SlotValue& value);
   Registry push(const SlotValue& value) const;

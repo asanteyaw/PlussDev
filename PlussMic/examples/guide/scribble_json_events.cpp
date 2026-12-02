@@ -34,7 +34,7 @@ int main() {
 
   // 3. Make the field one type: widen every cell to Float64 (an integer becomes a float, a boolean 0 or 1), then decide what a null means.
   auto widened = events.get("value")->astype(pluss::ScalarType::Float64);
-  auto complete = events.set("value", widened.fillnull(0.0));
+  auto complete = events.assign("value", widened.fillnull(0.0));
   std::cout << "profile of value after cleaning:";
   for (const auto &[type, n] : std::map<std::string, std::int64_t>(complete.profiles().at("value").begin(), complete.profiles().at("value").end())) std::cout << " " << type << "=" << n;
   std::cout << "\n";

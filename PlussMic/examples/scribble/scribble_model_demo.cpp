@@ -135,7 +135,7 @@ void demo_registry_methods() {
   const auto select = registry.fields({"ids", "city"});
   const auto drop = registry.drop({"score"});
   const auto rename = registry.rename({{"city", "location"}});
-  const auto applied = registry.set("ids", registry.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
+  const auto applied = registry.assign("ids", registry.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_i64(to_i64(v) + 100);
     return v;
   }));
@@ -159,7 +159,7 @@ void demo_registry_methods() {
       {"flag", Slot({as_series_bool(true), as_series_bool(false)})},
   });
   const auto combined = registry.combine(other, "_rhs");
-  const auto with_status = registry.set("status", Slot({as_note("ok"), as_note("ok")}));
+  const auto with_status = registry.assign("status", Slot({as_note("ok"), as_note("ok")}));
   registry.set_("city_copy", cities);
 
   std::cout << "registry nfields: " << registry.nfields()
@@ -209,12 +209,12 @@ void demo_axel_methods() {
   const auto tail = axel.tail(1);
   const auto slice = axel.slice(0, 2);
   const auto mapped = axel.map([](const Registry& r) {
-    return r.set("source", Slot({as_note("demo"), as_note("demo"), as_note("demo")}));
+    return r.assign("source", Slot({as_note("demo"), as_note("demo"), as_note("demo")}));
   });
   const auto selected = axel.fields({"ids"});
   const auto applied_slot = axel.map([](const Registry& r) {
     if (!r.contains("ids")) return r;
-    return r.set("ids", r.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
+    return r.assign("ids", r.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 3);
       return v;
     }));

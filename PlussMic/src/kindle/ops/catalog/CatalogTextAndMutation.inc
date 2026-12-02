@@ -92,9 +92,9 @@ Catalog Catalog::featurize(std::string_view field) const {
   }
 
   auto out = *this;
-  out = out.set(key + "_char_len",
+  out = out.assign(key + "_char_len",
                 Stream(pluss::make_series(char_len, {static_cast<std::int64_t>(char_len.size())})));
-  out = out.set(key + "_word_count",
+  out = out.assign(key + "_word_count",
                 Stream(pluss::make_series(word_count, {static_cast<std::int64_t>(word_count.size())})));
   return out;
 }
@@ -177,7 +177,7 @@ Catalog Catalog::tfidf(std::string_view field) const {
     norm.push_back(std::sqrt(sum_sq));
   }
 
-  return set(key + "_tfidf_norm",
+  return assign(key + "_tfidf_norm",
              Stream(pluss::make_series(norm, {static_cast<std::int64_t>(norm.size())})));
 }
 
@@ -207,19 +207,54 @@ Catalog& Catalog::set_stream_(std::string_view key, const Stream& value) {
   return *this;
 }
 
-Catalog Catalog::set(std::string_view key, const Stream& value) const {
-  return set_stream(key, value);
+Catalog::LetSlot::LetSlot(Catalog& owner, std::string key) : owner_(&owner), key_(std::move(key)) {}
+
+Catalog::LetSlot& Catalog::LetSlot::operator=(const Stream& value) {
+  owner_->set_stream_(key_, value);
+  return *this;
+}
+
+Catalog::LetSlot& Catalog::LetSlot::operator=(const Catalog& single_key) {
+  PLUSS_CHECK(single_key.defined() && single_key.nkeys() == 1,
+              "Catalog::set(\"" + key_ + "\"): assigning a catalog needs exactly one key");
+  owner_->set_stream_(key_, single_key.at(single_key.keys().front()));
+  return *this;
+}
+
+Catalog::LetSlots::LetSlots(Catalog& owner, std::vector<std::string> keys) : owner_(&owner), keys_(std::move(keys)) {}
+
+Catalog::LetSlots& Catalog::LetSlots::operator=(const std::vector<Stream>& values) {
+  PLUSS_CHECK(values.size() == keys_.size(), "Catalog::set(keys): needs one stream per key");
+  for (std::size_t i = 0; i < keys_.size(); ++i) owner_->set_stream_(keys_[i], values[i]);
+  return *this;
+}
+
+Catalog::LetSlots& Catalog::LetSlots::operator=(std::initializer_list<Stream> values) {
+  return *this = std::vector<Stream>(values);
+}
+
+Catalog::LetSlots& Catalog::LetSlots::operator=(const Catalog& other) {
+  PLUSS_CHECK(other.defined() && static_cast<std::size_t>(other.nkeys()) == keys_.size(),
+              "Catalog::set(keys): the catalog needs one key per name");
+  std::vector<Stream> values;
+  for (const auto& key : other.keys()) values.push_back(other.at(key));
+  return *this = values;
+}
+
+Catalog::LetSlot Catalog::set(std::string_view key) {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  return LetSlot(*this, std::string(key));
+}
+
+Catalog::LetSlots Catalog::set(pluss::msharp::RangeView::Of<std::string_view> keys) {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  std::vector<std::string> names;
+  for (const auto key : keys) names.emplace_back(key);
+  return LetSlots(*this, std::move(names));
 }
 
 Catalog& Catalog::set_(std::string_view key, const Stream& value) {
   return set_stream_(key, value);
-}
-
-Catalog Catalog::set(std::initializer_list<std::pair<std::string_view, Stream>> items) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  auto out = *this;
-  out.set_(items);
-  return out;
 }
 
 Catalog& Catalog::set_(std::initializer_list<std::pair<std::string_view, Stream>> items) {
@@ -228,13 +263,6 @@ Catalog& Catalog::set_(std::initializer_list<std::pair<std::string_view, Stream>
     set_stream_(k, s);
   }
   return *this;
-}
-
-Catalog Catalog::set(std::initializer_list<NamedStream> items) const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  auto out = *this;
-  out.set_(items);
-  return out;
 }
 
 Catalog& Catalog::set_(std::initializer_list<NamedStream> items) {

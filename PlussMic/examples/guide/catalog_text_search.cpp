@@ -30,7 +30,7 @@ int main() {
 
   // 4. Rank the reports against a query by cosine similarity of their word vectors.
   auto queries = pluss::make_note({"rain on the road", "rain on the road", "rain on the road", "rain on the road", "rain on the road"});
-  auto scored = reports.set("query", Stream(queries)).similarity("text", "query");
+  auto scored = reports.assign("query", Stream(queries)).similarity("text", "query");
   auto similarity = scored.keys("text__query_similarity").as_series();
   std::cout << "similarity to the query: " << pluss::series::print(similarity) << "\n";
   auto order = similarity.argsort(0, true);

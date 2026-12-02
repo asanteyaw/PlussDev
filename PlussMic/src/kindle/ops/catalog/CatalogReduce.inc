@@ -403,7 +403,7 @@ Catalog Catalog::combine(std::string_view lhs, std::string_view rhs, std::string
   PLUSS_CHECK(a.has_value(), "Catalog::combine: unknown key '" + std::string(lhs) + "'");
   PLUSS_CHECK(b.has_value(), "Catalog::combine: unknown key '" + std::string(rhs) + "'");
   const std::string name = out_key.empty() ? std::string(lhs) + std::string(op) + std::string(rhs) : std::string(out_key);
-  return set(name, ragged_binary(*a, *b, op, policy));
+  return assign(name, ragged_binary(*a, *b, op, policy));
 }
 
 PLUSS_CATALOG_REDUCE_OVERLOADS(sum)

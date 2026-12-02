@@ -21,12 +21,12 @@ int main() {
   std::cout << "loaded " << raw.nrows() << " rows, " << raw.nkeys() << " streams\n" << raw << "\n";
 
   // 1. A row without a reading is useless: dropnull removes the rows where any stream is missing, so first fill what may be missing.
-  auto counted = raw.set("count", raw.keys("count").fillnull(0.0));
+  auto counted = raw.assign("count", raw.keys("count").fillnull(0.0));
   auto kept = counted.dropnull();
   std::cout << "rows kept after filling counts and dropping missing readings: " << kept.nrows() << " of " << raw.nrows() << "\n";
 
   // 2. Counts are whole numbers in the file but averages need a floating dtype: widen the stream.
-  auto prepared = kept.set("count", kept.keys("count").astype(pluss::ScalarType::Float64));
+  auto prepared = kept.assign("count", kept.keys("count").astype(pluss::ScalarType::Float64));
   std::cout << "count dtype is now " << prepared.keys("count").as_series().scalar_type() << "\n";
 
   // 3. One line per sensor.

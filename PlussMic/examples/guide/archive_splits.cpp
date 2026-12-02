@@ -26,7 +26,7 @@ int main() {
   std::cout << "training mean " << mean << ", std " << sd << "\n";
 
   // 2. Apply that scaler to every catalog with map_catalogs.
-  auto scaled = splits.map_catalogs([&](const Catalog &c) { return c.set("x_scaled", (c.keys("x") - mean) / sd); });
+  auto scaled = splits.map_catalogs([&](const Catalog &c) { return c.assign("x_scaled", (c.keys("x") - mean) / sd); });
   for (const char *name : {"train", "valid", "test"}) {
     auto c = scaled.loc(name);
     std::cout << name << ": " << c.nrows() << " records, mean of x_scaled " << c.keys("x_scaled").mean().as_series().items<double>()[0] << "\n";

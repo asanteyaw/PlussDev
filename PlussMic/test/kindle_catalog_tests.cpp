@@ -1950,9 +1950,9 @@ void test_catalog_mutation_tabelize_io() {
   expect(default_cases_roundtrip.equals(default_cases),
          "kindelize/tabelize should preserve a numeric default case axis");
 
-  base = base.set("id_plus", base.keys("id") + 1.0);
+  base = base.assign("id_plus", base.keys("id") + 1.0);
   base.set_("city_copy", base.keys("city"));
-  base = base.set({
+  base = base.assign({
       "ones"_k = Stream(pluss::make_series(std::vector<double>{1, 1, 1, 1, 1}, {5})),
   });
   base.set_({
@@ -2829,7 +2829,7 @@ void test_tabelize_fast_paths() {
   expect(same.ncases() == 8 && *value_at(same, "a", 7) == 70.0, "shared labels tabelize as identity");
 
   // b keeps only its last three rows (labels 5..7); a is complete.
-  auto tailed = full.set("b", full.keys("b").tail(3));
+  auto tailed = full.assign("b", full.keys("b").tail(3));
   const auto outer = tailed.tabelize(kPadded);
   expect(outer.ncases() == 8, "outer keeps every label");
   for (std::int64_t r = 0; r < 8; ++r) {
@@ -2948,7 +2948,7 @@ void test_catalog_elementwise_parity() {
   expect_pluss_error([&] { (void)ct.interp({"nope"}); }, "unknown key raises");
 
   // Ragged: each key keeps its own entries.
-  auto ragged = ct.set("y", ct.keys("y").head(3));
+  auto ragged = ct.assign("y", ct.keys("y").head(3));
   const auto shifted = ragged.shift(1);
   expect(shifted.keys("y").size() == 3 && shifted.keys("x").size() == 5, "shift keeps each key's length");
   expect(ragged.length() == 13 && ragged.height() == 5, "length counts present entries only");
@@ -3026,8 +3026,8 @@ void test_catalog_reduction_parity() {
     expect(modes.keys(key).size() == ct.keys(key).mode().size(), "mode keeps each key's own modes");
 
   // Ragged: y keeps three entries; z has an existing null at position 1.
-  auto ragged = ct.set("y", ct.keys("y").head(3))
-                    .set("z", pluss::kindle::Stream(pluss::make_series(std::vector<double>{0.5, 2.0, 2.0, 7.0}),
+  auto ragged = ct.assign("y", ct.keys("y").head(3))
+                    .assign("z", pluss::kindle::Stream(pluss::make_series(std::vector<double>{0.5, 2.0, 2.0, 7.0}),
                                                     pluss::make_series(std::vector<bool>{true, false, true, true})));
   expect(ragged.median().to_shelf().as_series().to(pluss::codem::ScalarType::Float64).items<double>()[1] ==
              ct.keys("y").head(3).median().to_dbl(),
@@ -3063,7 +3063,7 @@ void test_fill_values() {
          "DataFrame fillnull with a Note value");
 
   auto ct = df.kindelize();
-  ct = ct.set("x", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1.0, inf, 5.0})));
+  ct = ct.assign("x", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1.0, inf, 5.0})));
   const auto padded_text = ct.fillabsent("n/a");
   expect(padded_text.keys("t").size() == 3 && std::string(padded_text.keys("t").as_note().at(2)) == "n/a",
          "fillabsent fills an absent text entry with text");
@@ -3189,6 +3189,21 @@ void test_catalog_rows() {
   same(ct.has(Stream(pluss::make_series(std::vector<double>{1, 5}))), df.has(Shelf(pluss::make_series(std::vector<double>{1, 5}))),
        "has any of several values");
   expect(ct.contains("a") && !ct.contains("zzz"), "contains is field presence");
+  {
+    // set(name) is DataFrame's assignment proxy (in place); assign is the copying form.
+    auto edited = ct;
+    edited.set("c") = Stream(pluss::make_series(std::vector<double>{9, 8, 7}));
+    expect(edited.contains("c") && edited.keys("c").size() == 3 && !ct.contains("c"), "set(name) = stream adds a key in place");
+    edited.set("a") = Stream(pluss::make_series(std::vector<double>{0}));
+    expect(edited.keys("a").size() == 1 && edited.keys()[0] == "a", "set(name) replaces a key where it stands");
+    edited.set({"p", "q"}) = {Stream(pluss::make_series(std::vector<double>{1})), Stream(pluss::make_series(std::vector<double>{2, 3}))};
+    expect(edited.keys("p").size() == 1 && edited.keys("q").size() == 2, "set(names) = streams assigns each name its own stream");
+    edited.set("one") = ct.keys({"b"});
+    expect(edited.contains("one") && edited.keys("one").size() == ct.keys("b").size(), "set(name) = a one-key catalog");
+    expect_pluss_error([&] { edited.set("two") = ct; }, "assigning a catalog with several keys to one name raises");
+    const auto copied = ct.assign("z", Stream(pluss::make_series(std::vector<double>{4})));
+    expect(copied.contains("z") && !ct.contains("z"), "assign leaves the receiver as it was");
+  }
   same(ct.arrange({"a", "b"}, false), df.arrange({"a", "b"}, false), "arrange descending, two keys");
   same(ct.top("a", 2), df.top("a", 2), "top");
   same(ct.bottom("a", 2), df.bottom("a", 2), "bottom");

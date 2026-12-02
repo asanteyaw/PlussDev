@@ -29,7 +29,7 @@ int main() {
     std::cout << name << ": mean " << standardised.keys(name).mean().as_series().items<double>()[0] << ", std " << standardised.keys(name).std().as_series().items<double>()[0] << "\n";
 
   // 3. Put the identifier back next to the prepared streams and cross to the table model for the next stage.
-  auto ready = standardised.set("household", features.keys("household"));
+  auto ready = standardised.assign("household", features.keys("household"));
   auto table = ready.tabelize();
   std::cout << table.to_string() << "\n";
 }

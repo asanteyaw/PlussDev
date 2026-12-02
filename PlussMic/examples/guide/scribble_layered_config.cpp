@@ -27,7 +27,7 @@ int main() {
 
   // 2. Layering is overriding: set each field of a higher layer over the layer below, lowest priority first.
   const auto overlay = [](Registry base, const Registry &top) {
-    for (const auto &name : top.fields()) base = base.set(name, *top.get(name));
+    for (const auto &name : top.fields()) base = base.assign(name, *top.get(name));
     return base;
   };
   auto merged = overlay(overlay(defaults, site), user);

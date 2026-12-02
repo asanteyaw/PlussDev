@@ -688,24 +688,73 @@ Registry& Registry::set_slots_(std::initializer_list<std::pair<std::string, Slot
   return *this;
 }
 
-Registry Registry::set(std::string_view key, const Slot& value) const {
-  return set_slot(key, value);
+Registry::LetSlot::LetSlot(Registry& owner, std::string field) : owner_(&owner), field_(std::move(field)) {}
+
+Registry::LetSlot& Registry::LetSlot::operator=(const Slot& value) {
+  owner_->set_slot_(field_, value);
+  return *this;
+}
+
+Registry::LetSlot& Registry::LetSlot::operator=(const Registry& single_field) {
+  PLUSS_CHECK(single_field.defined() && single_field.nfields() == 1,
+              "Registry::set(\"" + field_ + "\"): assigning a registry needs exactly one field");
+  owner_->set_slot_(field_, single_field.fields(single_field.fields().front()));
+  return *this;
+}
+
+Registry::LetSlots::LetSlots(Registry& owner, std::vector<std::string> fields)
+    : owner_(&owner), fields_(std::move(fields)) {}
+
+Registry::LetSlots& Registry::LetSlots::operator=(const std::vector<Slot>& values) {
+  PLUSS_CHECK(values.size() == fields_.size(), "Registry::set(fields): needs one slot per field");
+  for (std::size_t i = 0; i < fields_.size(); ++i) owner_->set_slot_(fields_[i], values[i]);
+  return *this;
+}
+
+Registry::LetSlots& Registry::LetSlots::operator=(std::initializer_list<Slot> values) {
+  return *this = std::vector<Slot>(values);
+}
+
+Registry::LetSlots& Registry::LetSlots::operator=(const Registry& other) {
+  PLUSS_CHECK(other.defined() && static_cast<std::size_t>(other.nfields()) == fields_.size(),
+              "Registry::set(fields): the registry needs one field per name");
+  std::vector<Slot> values;
+  for (const auto& name : other.fields()) values.push_back(other.fields(name));
+  return *this = values;
+}
+
+Registry::LetSlot Registry::set(std::string_view key) {
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  return LetSlot(*this, std::string(key));
+}
+
+Registry::LetSlots Registry::set(pluss::msharp::RangeView::Of<std::string_view> keys) {
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  std::vector<std::string> names;
+  for (const auto key : keys) names.emplace_back(key);
+  return LetSlots(*this, std::move(names));
+}
+
+Registry Registry::assign(std::string_view key, const Slot& value) const { return set_slot(key, value); }
+
+Registry Registry::assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const {
+  PLUSS_CHECK(static_cast<bool>(expr), "Registry::assign: expression is empty");
+  return set_slot(key, expr(*this));
+}
+
+Registry Registry::assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const {
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  auto out = *this;
+  for (const auto& [key, value] : assignments) out.set_slot_(key, value);
+  return out;
 }
 
 Registry& Registry::set_(std::string_view key, const Slot& value) {
   return set_slot_(key, value);
 }
 
-Registry Registry::set(std::initializer_list<std::pair<std::string_view, Slot>> items) const {
-  return set_slots(items);
-}
-
 Registry& Registry::set_(std::initializer_list<std::pair<std::string_view, Slot>> items) {
   return set_slots_(items);
-}
-
-Registry Registry::set(std::initializer_list<std::pair<std::string, Slot>> items) const {
-  return set_slots(items);
 }
 
 Registry& Registry::set_(std::initializer_list<std::pair<std::string, Slot>> items) {

@@ -88,7 +88,7 @@ auto all = registry.map([](const pluss::scribble::Slot& slot) {
 Update fields:
 
 ```cpp
-auto with_slot = registry.set("new_field", slot);
+auto with_slot = registry.assign("new_field", slot);
 auto pushed = registry.push("events", value);
 ```
 

@@ -715,6 +715,8 @@ public:
   Catalog assign(std::string_view key, const Stream& value) const;
   Catalog assign(std::string_view key, const std::function<Stream(const Catalog&)>& expr) const;
   Catalog assign(pluss::msharp::RangeView::Of<std::pair<std::string, Stream>> assignments) const;
+  Catalog assign(std::initializer_list<std::pair<std::string_view, Stream>> assignments) const;
+  Catalog assign(std::initializer_list<NamedStream> assignments) const;
   Catalog insert(std::int64_t key_index, std::string key, const Stream& value) const;
   Catalog place(std::string key, const Stream& value, std::string_view anchor_key, bool after = false) const;
   Catalog place(std::string_view key, std::string_view anchor_key, bool after = false) const;
@@ -966,11 +968,33 @@ public:
   Catalog stats(std::string_view field, std::string_view stat_type) const;
   Catalog tfidf(std::string_view field) const;
 
-  Catalog set(std::string_view key, const Stream& value) const;
+  // DataFrame's assignment proxy: `catalog.set("x") = stream` stores the stream under "x" in place (an existing key is
+  // replaced, a new one appended). Keys keep their own lengths, so nothing is aligned; the copying form is assign,
+  // and set_(...) below is the in-place call form.
+  class LetSlot {
+  public:
+    LetSlot(Catalog& owner, std::string key);
+    LetSlot& operator=(const Stream& value);
+    LetSlot& operator=(const Catalog& single_key);  // a catalog with exactly one key
+  private:
+    Catalog* owner_{nullptr};
+    std::string key_{};
+  };
+  class LetSlots {
+  public:
+    LetSlots(Catalog& owner, std::vector<std::string> keys);
+    LetSlots& operator=(const Catalog& other);  // one key of `other` per name, in order
+    LetSlots& operator=(std::initializer_list<Stream> values);
+    LetSlots& operator=(const std::vector<Stream>& values);
+  private:
+    Catalog* owner_{nullptr};
+    std::vector<std::string> keys_{};
+  };
+  LetSlot set(std::string_view key);
+  LetSlots set(pluss::msharp::RangeView::Of<std::string_view> keys);
+  LetSlots set(std::initializer_list<std::string_view> keys) { return set(pluss::msharp::RangeView::Of<std::string_view>(keys)); }
   Catalog& set_(std::string_view key, const Stream& value);
-  Catalog set(std::initializer_list<std::pair<std::string_view, Stream>> items) const;
   Catalog& set_(std::initializer_list<std::pair<std::string_view, Stream>> items);
-  Catalog set(std::initializer_list<NamedStream> items) const;
   Catalog& set_(std::initializer_list<NamedStream> items);
   Catalog drop(std::initializer_list<std::string_view> keys) const;
 

@@ -198,7 +198,7 @@ Catalog windowed(const Catalog& base, const std::vector<std::string>& values,
   auto out = run(with_specs);
   if (keep_input)
     for (const auto& key : values)
-      if (std::find(with_specs.begin(), with_specs.end(), key) == with_specs.end()) out = out.set(key, base.keys(key));
+      if (std::find(with_specs.begin(), with_specs.end(), key) == with_specs.end()) out = out.assign(key, base.keys(key));
   return out;
 }
 
@@ -246,7 +246,7 @@ Catalog CatalogTimeSeriesAccessor::grouped(const Stream& groups, std::int64_t wi
                                            pluss::table::WindowStatistic statistic,
                                            const pluss::table::WindowOptions& options) const {
   static const std::string kGroups = "\x1f" "groups";
-  CatalogTimeSeriesAccessor with(base_.set(kGroups, groups), keys_, options_);
+  CatalogTimeSeriesAccessor with(base_.assign(kGroups, groups), keys_, options_);
   return with.grouped(kGroups, window, statistic, options);
 }
 
@@ -290,7 +290,7 @@ Catalog CatalogTimeSeriesAccessor::timed(const Stream& axis, std::int64_t durati
   static const std::string kAxis = "\x1f" "axis";
   auto with_options = options_;
   with_options.axis = kAxis;
-  CatalogTimeSeriesAccessor with(base_.set(kAxis, axis), keys_, with_options);
+  CatalogTimeSeriesAccessor with(base_.assign(kAxis, axis), keys_, with_options);
   return with.timed(duration_nanos, statistic, options, closure);
 }
 

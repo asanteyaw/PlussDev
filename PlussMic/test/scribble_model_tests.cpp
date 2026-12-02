@@ -960,7 +960,7 @@ void test_registry_methods() {
   expect(rename.contains("location"), "Registry::rename should rename key");
   expect_throw([&]() { (void)reg.fields({"unknown"}); }, "Registry::fields unknown key should throw");
 
-  const auto applied = reg.set("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
+  const auto applied = reg.assign("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_i64(to_i64(v) + 10);
     return v;
   }));
@@ -1059,7 +1059,7 @@ void test_registry_methods() {
   expect(combined.nfields() == 5, "Registry::combine field count mismatch");
   expect(combined.contains("ids_rhs"), "Registry::combine should suffix colliding key");
 
-  const auto with_new = reg.set("status", Slot({as_note("ok"), as_note("ok")}));
+  const auto with_new = reg.assign("status", Slot({as_note("ok"), as_note("ok")}));
   expect(with_new.contains("status"), "Registry::set should add new field");
   reg.set_("city_copy", city);
   expect(reg.contains("city_copy"), "Registry::set_ should add new field");
@@ -1250,7 +1250,7 @@ void test_axel_methods() {
   expect(axel.slice(0, 2).depth() == 2, "Axel::slice depth mismatch");
 
   const auto mapped = axel.map([](const Registry& reg) {
-    return reg.set("flag", Slot({as_series_bool(true), as_series_bool(false), as_series_bool(true)}));
+    return reg.assign("flag", Slot({as_series_bool(true), as_series_bool(false), as_series_bool(true)}));
   });
   expect(mapped.registry(0).contains("flag"), "Axel::map should transform registries");
   expect(axel.has("ids"), "Axel::has should scan registries");
@@ -1265,7 +1265,7 @@ void test_axel_methods() {
 
   const auto applied = axel.map([](const Registry& reg) {
     if (!reg.contains("ids")) return reg;
-    return reg.set("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
+    return reg.assign("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 2);
       return v;
     }));
