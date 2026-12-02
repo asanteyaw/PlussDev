@@ -353,7 +353,7 @@ on the router (R0) and are covered by the same tests now.
 - **Catalog fix found on the way.** `Catalog::observe` raised on ragged, unlabelled catalogs (it ran a description of a
   row through the row mapping). It now returns DataFrame's dtype/value table directly, a key with no entry at the row
   showing `<absent>`; Registry::observe delegates.
-- **Not in this pass.** `sort` and its builder (R9; `Registry::sort(bool, bool)` stays the per-field sort until then),
+- **Not in this pass.** `sort` and its builder (R9; Registry has no top-level `sort` yet, only `labels().sort`),
   `loc`, `copy` and the `SplitOptions` form of `split` (R11).
 - **Open decision (DR7, proposed).** `Registry::dropnull/dropnan/dropinf...` drop each field's own bad states (R2); Catalog
   and DataFrame drop whole rows. Left as it is; if the Registry should drop rows, it is a router call like the rest.
@@ -361,3 +361,6 @@ on the router (R0) and are covered by the same tests now.
   seeded shuffle and split), `put_` into one field, `query`, then a registry with a mixed field: filter, arrange, top,
   view, drop_duplicates, shuffle (same seed, same order, rows whole), split, a mixed sort key under Strict and
   `series_only`, `mask` writing nulls across mixed fields, and the refusals above.
+
+See `METHOD_PARITY_AUDIT.md` (2026-12-02): the same-behavior audit across DataFrame, Catalog and Registry, with the
+duplicates found and decisions DR7 to DR10.

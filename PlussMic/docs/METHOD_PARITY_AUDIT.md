@@ -1,0 +1,137 @@
+# Method parity audit (by behavior, not by name)
+
+Date: 2026-12-02. Scope: `DataFrame`, `Catalog`, `Registry` (the three 2D tiers) and `Shelf`, `Stream`, `Slot` (the
+1D tiers). Parity means two methods *do the same thing*, whatever they are called, and that one thing has one name per
+tier family and one contract.
+
+## How this was found
+
+1. Every public method name was extracted from the six headers (`DataFrame` 408 names, `Catalog` 379, `Registry` 277,
+   `Shelf` 304, `Stream` 283, `Slot` 248; the counts include private helpers, which are ignored below).
+2. **Aliases by construction**: every method whose whole body is one call to another method of the same class (script over
+   all `.inc`/`.cpp`; section A). These are the same behavior under two names by definition.
+3. **Same behavior across tiers under different names** (section B) and **same name, different behavior** (section C):
+   read from the header comments and the bodies. Where only the names were compared, the row says so.
+4. Callers: `grep` of the whole repository for each candidate (section D).
+
+Nothing was renamed or removed by this audit. Section D lists the decisions it needs from the owner.
+
+## A. Duplicates inside one type (same job, two names)
+
+Verified from one-line bodies.
+
+| Type | Pair (second is the alias of the first) | Note |
+|---|---|---|
+| DataFrame | `cast` / `astype` | |
+| DataFrame | `ne` / `compare` | |
+| DataFrame | `filter` / `where` / `query(Series)` / `query(fn)` | three names for the row filter; `query(fn)` only adds "call fn first" |
+| DataFrame | `window` / `rolling` | |
+| DataFrame | `rename` / `set_axis` | `set_axis` is `rename(feature_names)` |
+| DataFrame | `reshuffle(Axis::Case)` / `shuffle` | shorthand for one axis; not a duplicate |
+| DataFrame | `ncases` / `height`; `nfeatures` / `width` | two vocabularies for the same two numbers; `length` = `width * height` |
+| DataFrame | `with_cases` / `caselbl(labels)` | |
+| DataFrame | `fillnull` / `replace(null, v)` | `replace` also replaces values; the null form is the same call |
+| DataFrame | `summarize` / `summarize_specs` | public wrapper over an internal one |
+| Catalog | `nstreams` / `nkeys` / `size` / `width` | four names for the number of keys |
+| Catalog | `slice` / `eloc` | `eloc(a, b)` is `slice(a, b)`; `eloc(i)` is `slice(i, i + 1)` |
+| Catalog | `filter` / `where` | |
+| Catalog | `ne` / `compare` | |
+| Catalog | `set_stream` / `set` | |
+| Catalog | `maxentries` / `height` | |
+| Registry | `nslots` / `nfields` / `size` / `width` | four names for the number of fields (`nslots` is private) |
+| Registry | `slice` / `sloc` | `sloc(i)` is `slice(i, i + 1)` |
+| Registry | `maxstate` / `height` | |
+| Registry | `slot_sizes` / `sizes` | |
+| Registry | `keys` / `field_names` / `fields()` | same vector; `keys`, `field_names`, `slot`, `get_slot`, `slots`, `set_slot(s)` are private |
+| Shelf | `fillnull` / `replace(null, v)`; `eq` / `has(v)`; `ncases` / `size`; `clear_labels` / `clear_caselbl`; `with_labels` / `caselbl`; `has_labels` / `has_caselbl` | |
+| Stream | `arrange` / `sort`; `slice` / `view`; `size` / `ncases` / `nrecords`; `has_meta("name")` / `named`; `to_shelf` / `extract`... | |
+| Slot | `concat` / `append`; `arrange` / `sort`; `slice` / `view`; `size` / `ncases`; `tabelize` / `as_series` / `as_note` / `as_timeline` / `as_duration` (typed views of one call) | |
+
+## B. Same behavior across tiers, different names (the vocabularies)
+
+| Behavior | DataFrame | Catalog | Registry | Shelf / Stream / Slot |
+|---|---|---|---|---|
+| number of columns | `nfeatures`, `width` | `nkeys`, `nstreams`, `size`, `width` | `nfields`, `size`, `width` | n/a |
+| number of rows | `ncases`, `height` | `nentries` (raises if ragged), `maxentries`, `height` | `nstate` (raises if ragged), `maxstate`, `height` | `size`, `ncases`, `nrecords` |
+| column names | `features()`, `names()` | `keys()` | `fields()` | n/a |
+| one column | `features(name)` | `keys(name)`, `at(name)` | `fields(name)` | n/a |
+| a list of columns | `pick`, `select_like`, `match_features` | `keys({...})` | `fields({...})` | n/a |
+| row labels | `caselbl`, `caselbls`, `labels()` | `labels()` | `labels()` | `labels`, `caselbl` (Shelf) |
+| row selection by position | `slice`, `iloc`-less | `slice`, `eloc` | `slice`, `sloc` | `slice`, `view` |
+| row selection by label | `loc`-less (`filter`) | `loc` | not yet (R11) | n/a |
+| row filter by flags | `filter`, `where`, `query` | `filter`, `where`, `query` | `filter`, `where`, `query` | `filter` |
+| rename all columns | `rename`, `set_axis`, `add_prefix`, `add_suffix` | `rename` | `rename` | n/a |
+| append | `extend` (rows) | `extend` (rows) | `push`, `concat` (one field) | `append` (Shelf, Stream), `push`, `concat`, `append` (Slot) |
+
+Reading the table: the *concepts* are one; the vocabulary differs by tier on purpose (feature/key/field, case/entry/state).
+That is the family naming and is not a defect. The defects are the rows where one tier has several words for one concept
+(section A) or has a behavior the other tiers have under no name (section E).
+
+## C. Same name, different behavior (traps)
+
+| Name | Behavior in each tier | Verdict |
+|---|---|---|
+| `dropnull`, `dropnan`, `dropinf`... | DataFrame: drops *cases* with a null in the listed features (or all features), with `all`. Catalog: drops *rows* with a null in any key. **Registry: drops each field's own null states** (R2). | Behavior differs. Decision DR7 (below). |
+| `has` | Slot: a Slot of per-cell flags ("is this value"). Catalog/Registry/DataFrame: `bool`, is this field/feature present. Registry also has `fields().has(...)`-style accessors. | Three meanings of `has`; Slot's is the odd one. |
+| `size()` | Shelf/Stream/Slot: number of cells. Catalog: number of **keys**. Registry: number of **fields**. DataFrame: no `size()` (it has `ncases`, `nfeatures`, `length`). | Same word, two units. Decision DR8. |
+| `sample` | DataFrame: `n` or `frac`, with `replace` and `axis`, seeded. Catalog and Registry: `n` and an optional seed only. | A real capability gap by behavior, listed in E. |
+| `take(indices)` | Row selection in every tier. Registry also has `take(field, indices)`, which selects states of **one field only** (the others unchanged): a different operation under the same name. | Decision DR9. |
+| `sort` | DataFrame/Catalog: a builder over fields (`sort().by(...).desc()`), or `sort(field)`; `labels().sort` by state label. Registry: only `labels().sort(...)` today (the builder is R9). The R5 note in the plan that said "`Registry::sort(bool, bool)` stays the per-field sort" was wrong: that method belongs to the label accessor. | Corrected in the plan. |
+| `count` | Reduction (valid cells) in every tier; `count_kinds` is a different thing in all three. | Same behavior. |
+| `unique` | A `bool` (are all cells different) in every tier. | Same behavior. |
+| `distinct` | Values (Shelf/Stream/Slot), a Catalog/Registry of distinct values per field. | Same behavior across the tier family. |
+| `reshuffle` / `shuffle` | Shuffle every row together (`shuffle`), or each key/column independently (`reshuffle`) on DataFrame's two axes. | Same behavior as DataFrame; Registry follows Catalog (R5 tests). |
+| `observe` | A text description of one row (dtype and value per feature). Catalog raised on ragged catalogs; fixed in R5. | Same behavior now. |
+
+## D. Registry-only methods (no equivalent name anywhere) and who calls them
+
+Each is an operation on **one field** (a Slot) that Registry offers as a Registry method. None has a Catalog or
+DataFrame counterpart by name; by behavior each is `set(field, slot-op(field))`, i.e. the Slot method plus `set`.
+
+| Method | By behavior | External callers (library, tests, docs, examples) |
+|---|---|---|
+| `keep(field, predicate)` / `keep_` | select one field's states by a per-cell callback | only the API-reference generator's example |
+| `morph(field, fn)` / `morph_` | transform one field's cells by a per-cell callback = `set(field, slot.transform(fn))` | only the API-reference generator's example |
+| `take(field, indices)` / `take_` | select one field's states by position = `set(field, slot.take(indices))` | only the API-reference generator's example |
+| `push(field, value)`, `push(value)`, `concat(field, slot)` and `_` forms | append a cell/slot to one field (or to all) = `set(field, slot.concat(...))` | the API-reference generator's examples; `push_` once in `manual/part12_scribble.md` (a Slot there) |
+| `clear()` / `clear_()` | an empty registry (keeps policies) | only the API-reference generator's example |
+| `prune()` / `prune_()` | drop fields that have no states = `drop` of the empty fields | only the API-reference generator's example |
+| `profiles()` | per-field counts of cell kinds (a nested map) | used: `guide/scribble.md`, `manual/part12_scribble.md`, `manual/part13_recipes.md`; `count_kinds()` is the Registry-shaped form of the same counts |
+| `sizes()` | field name to state count (a map) | none (the other `sizes` hits are PlussAI's Tensor); `shape`, `minstate`, `maxstate` and `nstate` give the numbers |
+| `has_all` / `has_any` | field presence for a list | `has_all`: `guide/scribble.md` and `examples/guide/scribble_layered_config.cpp`; `has_any`: none |
+| `combine(other, suffix)` | DataFrame and Catalog have it too (same name, same job) | not a duplicate |
+
+(Caller search: `git grep` over every library, the tests, the examples and the docs, excluding Registry's own sources and
+the generated API pages. A method whose only caller is the API-reference generator has no real user; it is a candidate
+to remove under the "verify public API is actually used" rule, not a bug. Methods used by the guide or an example
+(`profiles`, `has_all`, `sloc`) stay unless the owner says otherwise.)
+
+## E. Real gaps by behavior (feeds R6 and later)
+
+Behavior a lower tier has and Registry has under no name:
+
+- Structure and reshape: `assign insert place reorder extend unify align aggregate factor flow fold stack lengthen pivot
+  pivot_table tally contingency transpose unsqueeze update conform matmul` (R6).
+- `sample` with a fraction, with replacement, and by axis (DataFrame has it; Catalog does not either: a Catalog gap
+  first, then Registry).
+- `add_prefix` / `add_suffix` (DataFrame only; Catalog has `rename` and key-axis selection by prefix but nothing that
+  *adds* one): a DataFrame/Catalog/Registry gap in the same family, small.
+- `move` / `swap` / `unstack` / `summarize` (DataFrame only). `summarize` is Catalog's `aggregate`/`stats` by behavior
+  (check before adding); `move`/`swap` are `place`/`reorder` by behavior (R6, Catalog has both).
+- SQL, grouping, sort builder, time series: R7 to R10, as planned.
+- `loc` by label, `copy`, `nt().extract`, `tl().span`, the `SplitOptions` form of `split`: R11.
+- `Catalog::stats(field, type)`, `clean`, `grep`, `featurize`, `tfidf`, `similarity`: text-mining helpers on one field
+  that exist on Catalog only (and `grep`/`similarity` have no DataFrame form). Not in the parity plan; flagged for the
+  owner (they are single-field Shelf/Stream/Slot operations wrapped in a Catalog call, not Catalog behavior).
+
+## Decisions needed from the owner
+
+- **DR7** `dropnull`/`dropnan`/`dropinf` family: keep Registry's per-field drop, or make it drop whole rows like Catalog
+  and DataFrame (and keep the per-field drop under a name that says so)?
+- **DR8** `size()` on Catalog and Registry counts fields while on every 1D type it counts cells: keep, or remove
+  `size()`/`width()` aliases from the 2D types in favor of `nkeys` / `nfields`?
+- **DR9** Registry's field-local `take(field, ...)`, `keep`, `morph`, `push`, `concat`, `prune`, `clear`: no callers but the docs generator, each equals Slot's
+  method plus `set`. Remove them, or keep them under names that say they act on one field?
+- **DR10** Remove the in-type aliases of section A (`nstreams`, `eloc`, `where`, `compare`, `sloc`, `sizes`, `view` on
+  1D types ...) or keep one documented synonym per type? Recommended: one name per behavior, the DataFrame word where the
+  tiers agree on one, and no aliases whose only job is a second spelling.
