@@ -559,6 +559,20 @@ void test_binary_operations() {
   same(l.lt(r, false), left.lt(right, false), "lt non-strict");
   same(l.ge(r), left.ge(right), "ge");
   same(l.compare(r), left.compare(right), "compare");
+  // The logic family takes a ragged policy as well (passed or carried), as Catalog's does.
+  {
+    auto wide = Ragged::defaults(mp::Operation::Elementwise);
+    wide.domain = mp::Domain::Longest;
+    wide.absent = mp::Absent::Null;
+    wide.materialize = mp::Materialize::Pad;
+    const auto lb = l.fields({"a", "b"}), rb = r.fields({"a", "b"});
+    const auto leftb = lb.kindelize(), rightb = rb.kindelize();
+    same(lb.ge(lb).land(rb.ge(rb)), leftb.ge(leftb).land(rightb.ge(rightb)), "land");
+    same(lb.ge(lb).land(rb.ge(rb), wide), leftb.ge(leftb).land(rightb.ge(rightb), wide), "land with a policy");
+    same(lb.ge(lb).lxor(rb.ge(rb), wide), leftb.ge(leftb).lxor(rightb.ge(rightb), wide), "lxor with a policy");
+    same(lb.ge(lb).ragged(wide).lor(rb.ge(rb)), leftb.ge(leftb).lor(rightb.ge(rightb), wide), "lor with a carried policy");
+    expect(lb.ge(lb).land(rb.ge(rb), wide).fields("a").size() == 5, "the policy pads the logic result too");
+  }
   // The order of the fields: left fields, then fields only the right has; one-sided fields are kept unchanged.
   const auto sum = l.add(r);
   expect(sum.fields() == std::vector<std::string>({"a", "b", "only_left", "only_right"}), "left fields, then right-only");

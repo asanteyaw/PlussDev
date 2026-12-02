@@ -313,7 +313,7 @@ by hand) over `RegistryAccess::binary`.
 
 - **Surface.** `add sub mul div truediv floordiv mod pow le ge` take `(other)`, `(other, policy)` and `(other, policy,
   kinds)`; `lt gt` are strict; `eq ne` (and `compare`, = `ne`) take no kinds (equality across kinds is false);
-  `land rand lor ror lxor rxor` take `(other)` and `(other, kinds)` (Catalog's logic family has no policy form).
+  `land rand lor ror lxor rxor` take `(other)`, `(other, kinds)`, `(other, policy)` and `(other, policy, kinds)`; Catalog's logic family gained its `(other, policy)` form in the same pass, so the family matches the arithmetic and comparison ones.
   `equals` is true when fields (in order), kinds, cells, null masks and state labels all match.
 - **Contract (C5).** Fields are matched by name; the result keeps the left order, then fields only on the right; a
   one-sided field is kept as is (as Catalog does). Typed pairs go through one Catalog call, with the left's carried

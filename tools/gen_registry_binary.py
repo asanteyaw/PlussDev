@@ -8,21 +8,19 @@ POLICY = 'pluss::mic::Policy::Ragged'
 decl, impl = [], []
 
 def emit(name, family):
-    """family: 'plain' (policy + kinds forms), 'strict' (lt, gt: + strict), 'nokinds' (eq, ne), 'logic' (no policy form)."""
+    """family: 'plain' (policy + kinds forms), 'strict' (lt, gt: + strict), 'nokinds' (eq, ne), 'logic' (as plain)."""
     strict = family == 'strict'
     sp = ', bool strict = true' if strict else ''
     sd = ', bool strict' if strict else ''
     # declarations
     decl.append(f'  Registry {name}(const Registry& other{sp}) const;')
-    if family != 'logic':
-        decl.append(f'  Registry {name}(const Registry& other, const {POLICY}& policy{sp}) const;')
-    if family in ('plain', 'strict'):
+    decl.append(f'  Registry {name}(const Registry& other, const {POLICY}& policy{sp}) const;')
+    if family in ('plain', 'strict', 'logic'):
         decl.append(f'  Registry {name}(const Registry& other, const {POLICY}& policy{sd}, const Policy::Kinds& kinds) const;')
     if family == 'logic':
         decl.append(f'  Registry {name}(const Registry& other, const Policy::Kinds& kinds) const;')
     # the implementation, once
     cat_call = (f'p ? l.{name}(r, *p, strict) : l.{name}(r, strict)' if strict else
-                f'l.{name}(r)' if family == 'logic' else  # Catalog's logic family takes no policy; neither does Registry's
                 f'p ? l.{name}(r, *p) : l.{name}(r)')
     slot_call = {'plain': f'a.{name}(b, kk)', 'logic': f'a.{name}(b, kk)', 'nokinds': f'a.{name}(b)',
                  'strict': f'strict ? a.{name}(b, kk) : a.{"le" if name == "lt" else "ge"}(b, kk)'}[family]
@@ -40,9 +38,9 @@ def emit(name, family):
     sa = ', strict' if strict else ''
     default_strict = ', true' if strict else ''
     impl.append(f'Registry Registry::{name}(const Registry& other{sd}) const {{ return {name}_impl(*this, other, std::nullopt, std::nullopt{sa}); }}')
-    if family != 'logic':
+    if True:
         impl.append(f'Registry Registry::{name}(const Registry& other, const {POLICY}& policy{sd}) const {{ return {name}_impl(*this, other, policy, std::nullopt{sa}); }}')
-    if family in ('plain', 'strict'):
+    if family in ('plain', 'strict', 'logic'):
         impl.append(f'Registry Registry::{name}(const Registry& other, const {POLICY}& policy{sd}, const Policy::Kinds& kinds) const {{ return {name}_impl(*this, other, policy, kinds{sa}); }}')
     if family == 'logic':
         impl.append(f'Registry Registry::{name}(const Registry& other, const Policy::Kinds& kinds) const {{ return {name}_impl(*this, other, std::nullopt, kinds); }}')

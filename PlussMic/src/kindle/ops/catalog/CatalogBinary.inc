@@ -242,6 +242,10 @@ Catalog Catalog::compare(const Catalog& other, const RaggedPolicy& policy) const
   Catalog Catalog::method(const Catalog& other) const {                                              \
     return catalog_binary(*this, other, catalog_binary_default(), true, "Catalog::" #method,         \
                           [](const pluss::table::Shelf& a, const pluss::table::Shelf& b) { return a.method(b); }); \
+  }                                                                                                  \
+  Catalog Catalog::method(const Catalog& other, const RaggedPolicy& policy) const {                  \
+    return catalog_binary(*this, other, policy, false, "Catalog::" #method,                          \
+                          [](const pluss::table::Shelf& a, const pluss::table::Shelf& b) { return a.method(b); }); \
   }
 PLUSS_CATALOG_LOGIC(land)
 PLUSS_CATALOG_LOGIC(rand)

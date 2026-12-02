@@ -651,11 +651,17 @@ public:
   Catalog gt(const Catalog& other, bool strict = true) const;
   Catalog gt(const Catalog& other, const RaggedPolicy& policy, bool strict = true) const;
   Catalog land(const Catalog& other) const;
+  Catalog land(const Catalog& other, const RaggedPolicy& policy) const;
   Catalog rand(const Catalog& other) const;
+  Catalog rand(const Catalog& other, const RaggedPolicy& policy) const;
   Catalog lor(const Catalog& other) const;
+  Catalog lor(const Catalog& other, const RaggedPolicy& policy) const;
   Catalog ror(const Catalog& other) const;
+  Catalog ror(const Catalog& other, const RaggedPolicy& policy) const;
   Catalog lxor(const Catalog& other) const;
+  Catalog lxor(const Catalog& other, const RaggedPolicy& policy) const;
   Catalog rxor(const Catalog& other) const;
+  Catalog rxor(const Catalog& other, const RaggedPolicy& policy) const;
   // Row-coherent operations (an entry position across all keys is a row;
   // entries match by label when every key is labelled, by position from the
   // head otherwise). A rectangular catalog behaves exactly as DataFrame; on a

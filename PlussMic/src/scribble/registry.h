@@ -302,16 +302,28 @@ public:
   Registry ne(const Registry& other) const;
   Registry ne(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
   Registry land(const Registry& other) const;
+  Registry land(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry land(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
   Registry land(const Registry& other, const Policy::Kinds& kinds) const;
   Registry rand(const Registry& other) const;
+  Registry rand(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry rand(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
   Registry rand(const Registry& other, const Policy::Kinds& kinds) const;
   Registry lor(const Registry& other) const;
+  Registry lor(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry lor(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
   Registry lor(const Registry& other, const Policy::Kinds& kinds) const;
   Registry ror(const Registry& other) const;
+  Registry ror(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry ror(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
   Registry ror(const Registry& other, const Policy::Kinds& kinds) const;
   Registry lxor(const Registry& other) const;
+  Registry lxor(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry lxor(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
   Registry lxor(const Registry& other, const Policy::Kinds& kinds) const;
   Registry rxor(const Registry& other) const;
+  Registry rxor(const Registry& other, const pluss::mic::Policy::Ragged& policy) const;
+  Registry rxor(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
   Registry rxor(const Registry& other, const Policy::Kinds& kinds) const;
   Registry compare(const Registry& other) const { return ne(other); }
   Registry compare(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return ne(other, policy); }

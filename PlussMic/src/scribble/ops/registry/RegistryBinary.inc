@@ -175,67 +175,79 @@ Registry Registry::ne(const Registry& other, const pluss::mic::Policy::Ragged& p
 namespace {
 Registry land_impl(const Registry& self, const Registry& other, const std::optional<pluss::mic::Policy::Ragged>& policy, const std::optional<Policy::Kinds>& kinds) {
   return detail::RegistryAccess::binary(self, other, {"Registry::land",
-      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return l.land(r); },
+      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return p ? l.land(r, *p) : l.land(r); },
       [=](const Slot& a, const Slot& b, const Policy::Kinds& kk) { (void)kk; return a.land(b, kk); }, true},
       policy, kinds);
 }
 }  // namespace
 Registry Registry::land(const Registry& other) const { return land_impl(*this, other, std::nullopt, std::nullopt); }
+Registry Registry::land(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return land_impl(*this, other, policy, std::nullopt); }
+Registry Registry::land(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const { return land_impl(*this, other, policy, kinds); }
 Registry Registry::land(const Registry& other, const Policy::Kinds& kinds) const { return land_impl(*this, other, std::nullopt, kinds); }
 
 namespace {
 Registry rand_impl(const Registry& self, const Registry& other, const std::optional<pluss::mic::Policy::Ragged>& policy, const std::optional<Policy::Kinds>& kinds) {
   return detail::RegistryAccess::binary(self, other, {"Registry::rand",
-      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return l.rand(r); },
+      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return p ? l.rand(r, *p) : l.rand(r); },
       [=](const Slot& a, const Slot& b, const Policy::Kinds& kk) { (void)kk; return a.rand(b, kk); }, true},
       policy, kinds);
 }
 }  // namespace
 Registry Registry::rand(const Registry& other) const { return rand_impl(*this, other, std::nullopt, std::nullopt); }
+Registry Registry::rand(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return rand_impl(*this, other, policy, std::nullopt); }
+Registry Registry::rand(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const { return rand_impl(*this, other, policy, kinds); }
 Registry Registry::rand(const Registry& other, const Policy::Kinds& kinds) const { return rand_impl(*this, other, std::nullopt, kinds); }
 
 namespace {
 Registry lor_impl(const Registry& self, const Registry& other, const std::optional<pluss::mic::Policy::Ragged>& policy, const std::optional<Policy::Kinds>& kinds) {
   return detail::RegistryAccess::binary(self, other, {"Registry::lor",
-      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return l.lor(r); },
+      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return p ? l.lor(r, *p) : l.lor(r); },
       [=](const Slot& a, const Slot& b, const Policy::Kinds& kk) { (void)kk; return a.lor(b, kk); }, true},
       policy, kinds);
 }
 }  // namespace
 Registry Registry::lor(const Registry& other) const { return lor_impl(*this, other, std::nullopt, std::nullopt); }
+Registry Registry::lor(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return lor_impl(*this, other, policy, std::nullopt); }
+Registry Registry::lor(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const { return lor_impl(*this, other, policy, kinds); }
 Registry Registry::lor(const Registry& other, const Policy::Kinds& kinds) const { return lor_impl(*this, other, std::nullopt, kinds); }
 
 namespace {
 Registry ror_impl(const Registry& self, const Registry& other, const std::optional<pluss::mic::Policy::Ragged>& policy, const std::optional<Policy::Kinds>& kinds) {
   return detail::RegistryAccess::binary(self, other, {"Registry::ror",
-      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return l.ror(r); },
+      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return p ? l.ror(r, *p) : l.ror(r); },
       [=](const Slot& a, const Slot& b, const Policy::Kinds& kk) { (void)kk; return a.ror(b, kk); }, true},
       policy, kinds);
 }
 }  // namespace
 Registry Registry::ror(const Registry& other) const { return ror_impl(*this, other, std::nullopt, std::nullopt); }
+Registry Registry::ror(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return ror_impl(*this, other, policy, std::nullopt); }
+Registry Registry::ror(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const { return ror_impl(*this, other, policy, kinds); }
 Registry Registry::ror(const Registry& other, const Policy::Kinds& kinds) const { return ror_impl(*this, other, std::nullopt, kinds); }
 
 namespace {
 Registry lxor_impl(const Registry& self, const Registry& other, const std::optional<pluss::mic::Policy::Ragged>& policy, const std::optional<Policy::Kinds>& kinds) {
   return detail::RegistryAccess::binary(self, other, {"Registry::lxor",
-      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return l.lxor(r); },
+      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return p ? l.lxor(r, *p) : l.lxor(r); },
       [=](const Slot& a, const Slot& b, const Policy::Kinds& kk) { (void)kk; return a.lxor(b, kk); }, true},
       policy, kinds);
 }
 }  // namespace
 Registry Registry::lxor(const Registry& other) const { return lxor_impl(*this, other, std::nullopt, std::nullopt); }
+Registry Registry::lxor(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return lxor_impl(*this, other, policy, std::nullopt); }
+Registry Registry::lxor(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const { return lxor_impl(*this, other, policy, kinds); }
 Registry Registry::lxor(const Registry& other, const Policy::Kinds& kinds) const { return lxor_impl(*this, other, std::nullopt, kinds); }
 
 namespace {
 Registry rxor_impl(const Registry& self, const Registry& other, const std::optional<pluss::mic::Policy::Ragged>& policy, const std::optional<Policy::Kinds>& kinds) {
   return detail::RegistryAccess::binary(self, other, {"Registry::rxor",
-      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return l.rxor(r); },
+      [=](const Catalog& l, const Catalog& r, const std::optional<pluss::mic::Policy::Ragged>& p) { return p ? l.rxor(r, *p) : l.rxor(r); },
       [=](const Slot& a, const Slot& b, const Policy::Kinds& kk) { (void)kk; return a.rxor(b, kk); }, true},
       policy, kinds);
 }
 }  // namespace
 Registry Registry::rxor(const Registry& other) const { return rxor_impl(*this, other, std::nullopt, std::nullopt); }
+Registry Registry::rxor(const Registry& other, const pluss::mic::Policy::Ragged& policy) const { return rxor_impl(*this, other, policy, std::nullopt); }
+Registry Registry::rxor(const Registry& other, const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const { return rxor_impl(*this, other, policy, kinds); }
 Registry Registry::rxor(const Registry& other, const Policy::Kinds& kinds) const { return rxor_impl(*this, other, std::nullopt, kinds); }
 
 // END generated: binary

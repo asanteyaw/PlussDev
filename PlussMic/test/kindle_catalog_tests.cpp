@@ -3114,6 +3114,18 @@ void test_catalog_binary() {
   pluss::table::DataFrame b2({{"p", Shelf(pluss::make_series(std::vector<bool>{true, true, false, false}))}});
   same(b1.kindelize().land(b2.kindelize()), b1.land(b2), "land");
   same(b1.kindelize().lxor(b2.kindelize()), b1.lxor(b2), "lxor");
+  {
+    // A policy on the logic family: the same default as none, and a longer-domain pad when asked.
+    const auto base = pluss::mic::Policy::Ragged::defaults(pluss::mic::Policy::Operation::Elementwise);
+    same(b1.kindelize().land(b2.kindelize(), base), b1.land(b2), "land with the default policy");
+    pluss::table::DataFrame short_b({{"p", Shelf(pluss::make_series(std::vector<bool>{true, true}))}});
+    auto wide = base;
+    wide.domain = pluss::mic::Policy::Domain::Longest;
+    wide.absent = pluss::mic::Policy::Absent::Null;
+    wide.materialize = pluss::mic::Policy::Materialize::Pad;
+    expect(b1.kindelize().lor(short_b.kindelize(), wide).keys("p").size() == 4, "lor with a Null pad keeps the longer length");
+    expect(b1.kindelize().lor(short_b.kindelize(), base).keys("p").size() == 2, "lor by default keeps the shorter");
+  }
   pluss::table::DataFrame m1({{"a", Shelf(pluss::make_series(std::vector<double>{1, 2}))},
                               {"b", Shelf(pluss::make_series(std::vector<double>{3, 4}))}});
   same(m1.kindelize().matmul(m1.kindelize()), m1.matmul(m1), "matmul");
