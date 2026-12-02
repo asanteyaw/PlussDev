@@ -26,6 +26,7 @@
 
 namespace pluss::kindle {
 class Catalog;
+class Axel;
 struct PayloadValues;
 struct TabelizePolicy;
 }
@@ -545,7 +546,7 @@ public:
 
   // DataFrame's assignment proxy: `registry.set("x") = slot` stores the slot under "x" in place (an existing field is
   // replaced, a new one appended). Fields keep their own lengths, so nothing is aligned; the copying form is assign,
-  // and set_(...) below is the in-place call form.
+  // and assign is the copying call form.
   class LetSlot {
   public:
     LetSlot(Registry& owner, std::string field);
@@ -568,19 +569,57 @@ public:
   LetSlot set(std::string_view key);
   LetSlots set(pluss::msharp::RangeView::Of<std::string_view> keys);
   LetSlots set(std::initializer_list<std::string_view> keys) { return set(pluss::msharp::RangeView::Of<std::string_view>(keys)); }
-  Registry& set_(std::string_view key, const Slot& value);
-  Registry& set_(std::initializer_list<std::pair<std::string_view, Slot>> items);
-  Registry& set_(std::initializer_list<std::pair<std::string, Slot>> items);
   // The copying forms (Catalog::assign): fields stored under new or existing names, the receiver untouched.
   Registry assign(std::string_view key, const Slot& value) const;
   Registry assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const;
   Registry assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const;
-  Registry push(std::string_view key, const SlotValue& value) const;
-  Registry& push_(std::string_view key, const SlotValue& value);
-  Registry push(const SlotValue& value) const;
-  Registry& push_(const SlotValue& value);
-  Registry concat(std::string_view key, const Slot& other) const;
-  Registry& concat_(std::string_view key, const Slot& other);
+
+  // R6, structure and reshape: DataFrame's operations, by what they do. Field edits (insert, place, reorder) move
+  // fields and never read cells, so any kind goes. The others run on Catalog's own row engine: a registry whose fields
+  // are one kind each is handed over whole and the result brought back, an absent state staying absent; a field of
+  // mixed kinds raises there, naming itself (transpose is native and takes any kinds, since a new field may hold cells
+  // of several kinds). A callback receives and returns Registries.
+  Registry insert(std::int64_t index, std::string field, const Slot& value) const;
+  Registry place(std::string field, const Slot& value, std::string_view anchor, bool after = false) const;
+  Registry place(std::string_view field, std::string_view anchor, bool after = false) const;
+  Registry reorder(pluss::msharp::RangeView::Of<std::string_view> fields) const;
+  Registry align(const Slot& new_labels) const;
+  Registry align(const Slot& new_labels, const pluss::mic::FillValue& fill) const;
+  Registry extend(const Registry& other, pluss::table::FrameMatchRule fields = pluss::table::FrameMatchRule::Unite,
+                  bool fresh_labels = false, bool reject_repeated_labels = false) const;
+  Registry unify(std::string_view left_on, const Registry& right, std::string_view right_on = "",
+                 std::string_view how = "common", std::string right_suffix = "_right",
+                 std::string_view validate = "many_to_many") const;
+  Registry unify(pluss::msharp::RangeView::Of<std::string_view> left_on, const Registry& right,
+                 pluss::msharp::RangeView::Of<std::string_view> right_on = {}, std::string_view how = "common",
+                 std::string right_suffix = "_right", std::string_view validate = "many_to_many") const;
+  Registry update(const Registry& other, bool overwrite = true) const;
+  Registry conform(const Registry& other) const;
+  Registry matmul(const Registry& other) const;
+  Registry transpose() const;
+  Registry stack(std::string field_name = "feature", std::string value_name = "value") const;
+  Registry lengthen(pluss::msharp::RangeView::Of<std::string_view> id_fields = {},
+                    pluss::msharp::RangeView::Of<std::string_view> value_fields = {},
+                    std::string field_name = "feature", std::string value_name = "value",
+                    bool fresh_labels = true) const;
+  Registry pivot(std::string_view label_field, std::string_view field_field, std::string_view value_field,
+                 bool dropnull_fields = true) const;
+  Registry pivot_table(std::string_view label_field, std::string_view field_field, std::string_view value_field,
+                       pluss::table::DataFrame::GroupOp op = pluss::table::DataFrame::GroupOp::Mean,
+                       bool dropnull_fields = true) const;
+  Registry contingency(std::string_view row_field, std::string_view column_field) const;
+  Registry contingency(pluss::msharp::RangeView::Of<std::string_view> row_fields,
+                       pluss::msharp::RangeView::Of<std::string_view> column_fields) const;
+  Registry tally(std::int64_t top_n = 0, bool dropnull = true) const;
+  Registry tally(pluss::msharp::RangeView::Of<std::string_view> fields, std::int64_t top_n = 0,
+                 bool dropnull = true) const;
+  Registry aggregate(pluss::msharp::RangeView::Of<pluss::table::DataFrame::SummarySpec> specs) const;
+  Registry factor(std::string_view field, bool ordered = false, bool sort_levels = false) const;
+  Registry flow(const std::function<Registry(const Registry&)>& fn) const;
+  Slot fold(const std::function<Slot(const Registry&)>& fn,
+            pluss::table::ResultShape shape = pluss::table::ResultShape::Reduce) const;
+  Axel unsqueeze() const;
+  Axel unsqueeze(const Slot& depth_labels) const;
 
   // Explicit bridge with kindle model.
   // Conversion may throw when slot heterogeneity is not stream-compatible.
@@ -633,6 +672,10 @@ private:
   Registry project(const std::vector<std::string>& fields) const;
   Registry transform_fields(std::span<const std::string_view> fields,
                             const std::function<Slot(const Slot&)>& fn) const;
+  // The in-place store behind set(name) = ... and assign (DataFrame has no set_).
+  Registry& set_(std::string_view key, const Slot& value);
+  Registry& set_(std::initializer_list<std::pair<std::string_view, Slot>> items);
+  Registry& set_(std::initializer_list<std::pair<std::string, Slot>> items);
   Registry set_slot(std::string_view key, const Slot& value) const;
   Registry& set_slot_(std::string_view key, const Slot& value);
   Registry set_slots(std::initializer_list<std::pair<std::string_view, Slot>> items) const;

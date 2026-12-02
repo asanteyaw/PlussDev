@@ -85,22 +85,17 @@ void test_bookkeeping() {
 
   // Copy-on-write keeps labels and isolates the copy.
   auto copy = rg;
-  copy.set_("a", Slot({num(7), num(8), num(9)}));
+  copy.set("a") = Slot({num(7), num(8), num(9)});
   expect(labels_of(copy, "a") == std::vector<std::string>({"x", "y", "z"}), "same-length set keeps labels");
   expect(numbers(rg.fields("a")) == std::vector<double>({1, 2, 3}), "the original is untouched");
-  copy.set_("a", Slot({num(7)}));
+  copy.set("a") = Slot({num(7)});
   expect(!copy.kindelize().keys("a").has_label(), "a set of another length drops the labels of the old states");
   expect(labels_of(rg, "a").size() == 3, "the original keeps its labels");
-
-  // Growing a labelled field refuses (the new state has no label); an unlabelled one grows.
-  expect_pluss_error([&] { (void)rg.push("a", num(4)); }, "push onto a labelled field raises");
-  const Registry plain({{"p", Slot({num(1)})}});
-  expect(plain.push("p", num(2)).fields("p").size() == 2, "push onto an unlabelled field grows it");
 
   // Drops take labels with the cells.
   const Catalog with_null(std::vector<std::pair<std::string, Stream>>{{"a", labelled({1, 2, 3}, {"x", "y", "z"})}});
   auto nulled = with_null.scribbelize();
-  nulled.set_("a", Slot({num(1), pluss::series::null, num(3)}));
+  nulled.set("a") = Slot({num(1), pluss::series::null, num(3)});
   expect(labels_of(nulled.dropnull(), "a") == std::vector<std::string>({"x", "z"}), "dropnull drops the null's label");
 
   // Carried policies: set, read, carried through results, dropped.
@@ -129,7 +124,7 @@ void test_router_rows() {
 
   // The same registry with a mixed field: the rows chosen are the same, the mixed cells come along whole.
   auto mixed = ct.scribbelize();
-  mixed.set_("b", Slot({txt("twenty"), num(30)}));
+  mixed.set("b") = Slot({txt("twenty"), num(30)});
   const auto mixed_head = mixed.head(2);
   expect(numbers(mixed_head.fields("a")) == numbers(typed.fields("a")), "mixed head chooses the same rows for a");
   expect(mixed_head.fields("b").size() == typed.fields("b").size(), "mixed head chooses the same rows for b");
@@ -221,7 +216,7 @@ void test_metadata_and_labels() {
 
   // Edits: sort moves each field's own cells; a mixed registry gives the same rows.
   auto mixed = rg;
-  mixed.set_("b", Slot({txt("twenty"), num(30)}));
+  mixed.set("b") = Slot({txt("twenty"), num(30)});
   const auto sorted_typed = rg.labels().sort(false);
   const auto sorted_mixed = mixed.labels().sort(false);
   expect(numbers(sorted_typed.fields("a")) == ct.labels().sort(false).keys("a").as_series().items<double>(),
@@ -308,7 +303,7 @@ void test_fieldwise_operations() {
 
   // A field of mixed kinds: Strict raises naming it; series_only works on its numbers and keeps the rest.
   auto mixed = rg;
-  mixed.set_("m", Slot::mix({1.5, "two", 3.0, pluss::series::null}));
+  mixed.set("m") = Slot::mix({1.5, "two", 3.0, pluss::series::null});
   expect(mixed.fields("m").ptype() == "Mixed", "the test field is mixed");
   try {
     (void)mixed.add(1.0);
@@ -490,7 +485,7 @@ void test_reductions() {
   expect(doubles_of(twins.sum()) == std::vector<double>({double(kStates), double(kStates), 2.0 * kStates}), "fields sharing a Slot");
   // An error in one field names that field, the same however the work was run.
   auto broken = wide;
-  broken.set_("f7", Slot(pluss::make_note(std::vector<std::string>(kStates, "x"))));
+  broken.set("f7") = Slot(pluss::make_note(std::vector<std::string>(kStates, "x")));
   try {
     (void)broken.sum();
     fail("a text field among many must raise");
@@ -521,7 +516,7 @@ void test_payloads() {
   expect(q.series_keys == p.series_keys && q.series_span()[1].numel() == 5 && q.note_keys == p.note_keys,
          "Registry payloads match the catalog's");
   auto mixed = rg;
-  mixed.set_("m", Slot::mix({1.5, "two", 3.0}));
+  mixed.set("m") = Slot::mix({1.5, "two", 3.0});
   expect_pluss_error([&] { (void)mixed.payloads(); }, "a mixed field needs a kinds policy");
   const auto r = mixed.payloads(K::series_only);
   expect(r.series_keys == std::vector<std::string>({"a", "b", "m"}) && r.series_span()[2].numel() == 3,
@@ -606,8 +601,8 @@ void test_binary_operations() {
 
   // A pair with a field of mixed kinds: aligned the same way, needs a kinds policy, whole-cell eq/ne need none.
   auto lm = l.fields({"a"}), rm = r.fields({"a"});
-  lm.set_("a", Slot::mix({1.5, "two", 3.0, pluss::series::null}));
-  rm.set_("a", Slot::mix({10.0, "two", 30.0}));
+  lm.set("a") = Slot::mix({1.5, "two", 3.0, pluss::series::null});
+  rm.set("a") = Slot::mix({10.0, "two", 30.0});
   try {
     (void)lm.add(rm);
     fail("a mixed pair under Strict must raise");
@@ -632,7 +627,7 @@ void test_binary_operations() {
   // equals.
   expect(l.equals(l) && !l.equals(r) && l.equals(left.scribbelize()), "equals: same fields and cells");
   auto edited = l;
-  edited.set_("a", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0, 4.0, 6.0})));
+  edited.set("a") = Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0, 4.0, 6.0}));
   expect(!l.equals(edited), "equals: a different cell");
   expect(lm.equals(lm) && !lm.equals(rm), "equals: mixed fields compare cell by cell, kind included");
 }
@@ -717,7 +712,7 @@ void test_row_operations() {
 
   // Fields with nulls: shownull.
   Registry holes = rg.fields({"a", "c"});
-  holes.set_("c", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0})).fillnull(0.0));
+  holes.set("c") = Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0})).fillnull(0.0);
   expect(holes.shownull(pluss::scribble::Axis::Field).nfields() == 0, "no field has a null");
 
   {
@@ -758,7 +753,7 @@ void test_row_operations() {
   }
   // A registry with a mixed field: the rows stay whole.
   auto mixed = rg.fields({"a"});
-  mixed.set_("m", Slot::mix({1.5, "two", 3.0, "two", 7.0}));
+  mixed.set("m") = Slot::mix({1.5, "two", 3.0, "two", 7.0});
   expect(mixed.fields("m").ptype() == "Mixed", "the test field is mixed");
   const auto pairs = [&](const Registry& r) {
     std::vector<std::string> out;
@@ -819,6 +814,105 @@ void test_row_operations() {
   expect(mixed.shownull(pluss::scribble::Axis::Field).nfields() == 0, "no field of the mixed registry has a null");
 }
 
+// R6: structure and reshape. Field edits are native; the reshapes run on Catalog's row engine and agree with it; a
+// transpose takes any kinds.
+void test_reshape_operations() {
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({3.0, 1.0, 2.0, 1.0, 5.0})}, {"b", series({30.0, 10.0, 20.0, 10.0})}, {"c", series({1.0, 1.0, 2.0})}});
+  const auto rg = ct.scribbelize();
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  const auto n_stream = series({7.0, 8.0}), other = series({0.0});
+  const Slot n_slot(pluss::make_series(std::vector<double>{7.0, 8.0}));
+  same(rg.insert(1, "n", n_slot), ct.insert(1, "n", n_stream), "insert");
+  same(rg.place("n", n_slot, "b", true), ct.place("n", n_stream, "b", true), "place a new field after an anchor");
+  same(rg.place("c", "a"), ct.place("c", "a"), "place a field before an anchor");
+  same(rg.reorder({"c", "a", "b"}), ct.reorder({"c", "a", "b"}), "reorder");
+  expect_pluss_error([&] { (void)rg.insert(0, "a", n_slot); }, "insert refuses a field that exists");
+  expect_pluss_error([&] { (void)rg.place("c", "zzz"); }, "place refuses an unknown anchor");
+  expect_pluss_error([&] { (void)rg.reorder({"a", "zzz"}); }, "reorder refuses an unknown field");
+
+  // The reshapes agree with Catalog.
+  const Catalog ct2(std::vector<std::pair<std::string, Stream>>{{"a", series({9.0, 9.0})}, {"d", series({4.0, 4.0, 4.0})}});
+  const auto rg2 = ct2.scribbelize();
+  same(rg.extend(rg2), ct.extend(ct2), "extend");
+  same(rg.update(rg2), ct.update(ct2), "update");
+  same(rg.update(rg2, false), ct.update(ct2, false), "update without overwrite");
+  const Catalog ct3(std::vector<std::pair<std::string, Stream>>{
+      {"c", series({1.0, 2.0})}, {"a", series({1.0, 2.0})}, {"b", series({1.0, 2.0})}});
+  same(rg.conform(ct3.scribbelize()), ct.conform(ct3), "conform");
+  const Catalog sq(std::vector<std::pair<std::string, Stream>>{{"x", series({1.0, 2.0})}, {"y", series({3.0, 4.0})}});
+  const auto rsq = sq.scribbelize();
+  same(rsq.matmul(rsq), sq.matmul(sq), "matmul");
+  same(rg.stack(), ct.stack(), "stack");
+  same(rg.lengthen({}, {"b", "c"}), ct.lengthen({}, {"b", "c"}), "lengthen");
+  same(rg.tally(), ct.tally(), "tally");
+  same(rg.transpose(), ct.transpose(), "transpose of one-kind fields");
+
+  {
+    // Reshapes over text and number fields, and the label alignment.
+    const Catalog ct4(std::vector<std::pair<std::string, Stream>>{
+        {"g", Stream::from_shelf(text_shelf({"x", "y", "x", "y"}))},
+        {"h", Stream::from_shelf(text_shelf({"p", "p", "q", "q"}))},
+        {"v", series({1.0, 2.0, 3.0, 4.0})}});
+    const auto r4 = ct4.scribbelize();
+    same(r4.contingency("g", "h"), ct4.contingency("g", "h"), "contingency");
+    same(r4.factor("g"), ct4.factor("g"), "factor");
+    same(r4.pivot("g", "h", "v"), ct4.pivot("g", "h", "v"), "pivot");
+    same(r4.pivot_table("g", "h", "v"), ct4.pivot_table("g", "h", "v"), "pivot_table");
+    pluss::table::DataFrame::SummarySpec spec;
+    spec.feature = "v";
+    spec.op = pluss::table::DataFrame::SummaryOp::Sum;
+    spec.output = "total";
+    same(r4.aggregate({spec}), ct4.aggregate({spec}), "aggregate");
+    const Catalog lab(std::vector<std::pair<std::string, Stream>>{{"x", labelled({1, 2, 3}, {"a", "b", "c"})}});
+    const auto new_labels = text_shelf({"b", "z"});
+    same(lab.scribbelize().align(Slot::from_shelf(new_labels)), lab.align(Stream::from_shelf(new_labels)), "align");
+  }
+
+  {
+    // unify is a join on field values.
+    const Catalog left(std::vector<std::pair<std::string, Stream>>{{"k", series({1.0, 2.0, 3.0})}, {"v", series({10.0, 20.0, 30.0})}});
+    const Catalog right(std::vector<std::pair<std::string, Stream>>{{"k", series({2.0, 3.0, 4.0})}, {"w", series({200.0, 300.0, 400.0})}});
+    same(left.scribbelize().unify("k", right.scribbelize()), left.unify("k", right), "unify");
+    same(left.scribbelize().unify("k", right.scribbelize(), "k", "left"), left.unify("k", right, "k", "left"), "unify, left");
+    same(left.scribbelize().unify("k", right.scribbelize(), "k", "outer"), left.unify("k", right, "k", "outer"), "unify, outer");
+  }
+
+  // A transpose takes any kinds: a new field holds one cell from each old field that reaches that state.
+  Registry kinds({{"n", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0}))},
+                  {"t", Slot::from_shelf(text_shelf({"a", "b"}))}});
+  const auto moved = kinds.transpose();
+  expect(moved.fields() == std::vector<std::string>({"0", "1", "2"}), "a transposed registry has one field per state");
+  expect(moved.fields("0").size() == 2 && number_at(moved.fields("0"), 0) == 1.0 && text_at(moved.fields("0"), 1) == "a",
+         "a field holds the first state's cell of each field, of different kinds");
+  expect(moved.fields("2").size() == 1 && number_at(moved.fields("2"), 0) == 3.0, "a field with no cell at a state is absent there");
+  expect(labels_of(moved, "0") == std::vector<std::string>({"n", "t"}), "the old field names label the new states");
+  expect(moved.transpose().fields("n").size() == 3, "transposing twice returns the fields");
+
+  // flow and fold, as DataFrame's.
+  expect(rg.flow([](const Registry& r) { return r.head(2); }).fields("a").size() == 2, "flow hands the registry on");
+  expect(rg.fold([](const Registry& r) { return r.fields({"a"}).sum(); }).size() == 1, "fold reduces to one value");
+  expect_pluss_error([&] { (void)rg.fold([](const Registry& r) { return r.sum(); }); }, "Reduce needs one value");
+  expect(rg.fold([](const Registry& r) { return r.fields({"a"}).sum(); }, pluss::table::ResultShape::Infer).size() == 1,
+         "fold with another shape takes the callback's result");
+  expect(rg.unsqueeze().depth() == 1, "unsqueeze makes an axel of one registry");
+
+  // A field of mixed kinds cannot go through Catalog's row engine; the error names it.
+  auto mixed = rg.fields({"a"});
+  mixed.set("m") = Slot::mix({1.5, "two", 3.0, "two", 7.0});
+  expect_pluss_error([&] { (void)mixed.extend(rg); }, "extend with a mixed field raises");
+  expect_pluss_error([&] { (void)mixed.stack(); }, "stack with a mixed field raises");
+  expect(mixed.transpose().fields("0").size() == 2, "transpose takes the mixed field");
+  expect(mixed.insert(0, "z", n_slot).fields()[0] == "z" && mixed.reorder({"m", "a"}).fields()[0] == "m",
+         "field edits take any kinds");
+}
+
 }  // namespace
 
 int main() {
@@ -832,6 +926,7 @@ int main() {
     test_payloads();
     test_binary_operations();
     test_row_operations();
+    test_reshape_operations();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

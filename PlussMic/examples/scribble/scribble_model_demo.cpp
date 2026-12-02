@@ -139,10 +139,10 @@ void demo_registry_methods() {
     if (is_series(v)) return as_series_i64(to_i64(v) + 100);
     return v;
   }));
-  registry.set_("score", registry.fields("score").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
+  registry.set("score") = registry.fields("score").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_f64(to_f64(v) * 2.0);
     return v;
-  }));
+  });
   const auto all_upper = registry.map([](const Slot& s) {
     return s.transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_note(v)) {
@@ -160,7 +160,7 @@ void demo_registry_methods() {
   });
   const auto combined = registry.combine(other, "_rhs");
   const auto with_status = registry.assign("status", Slot({as_note("ok"), as_note("ok")}));
-  registry.set_("city_copy", cities);
+  registry.set("city_copy") = cities;
 
   std::cout << "registry nfields: " << registry.nfields()
             << ", head(ids) size: " << head.fields("ids").size()

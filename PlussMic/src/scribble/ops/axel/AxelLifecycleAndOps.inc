@@ -292,3 +292,16 @@ pluss::table::Atlas Axel::tabelize(const pluss::kindle::TabelizePolicy& policy) 
   if (labels().has_value()) depth_labels = labels()->tabelize();
   return pluss::table::Atlas(std::move(frames), std::move(depth_labels));
 }
+
+// An Axel of this one registry (Catalog::unsqueeze gives an Archive of this one catalog).
+Axel Registry::unsqueeze() const {
+  PLUSS_CHECK(defined(), "Registry::unsqueeze: undefined handle");
+  return Axel(std::vector<Registry>{*this});
+}
+
+Axel Registry::unsqueeze(const Slot& depth_labels) const {
+  PLUSS_CHECK(defined(), "Registry::unsqueeze: undefined handle");
+  PLUSS_CHECK(depth_labels.defined(), "Registry::unsqueeze: depth labels are undefined");
+  PLUSS_CHECK(depth_labels.size() == 1, "Registry::unsqueeze: depth labels must have size 1");
+  return Axel(std::vector<Registry>{*this}, depth_labels);
+}

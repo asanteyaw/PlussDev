@@ -966,10 +966,10 @@ void test_registry_methods() {
   }));
   expect(to_i64(slot_cell(applied.fields("ids"), 0)) == 11, "Registry::set(transform) mismatch");
 
-  reg.set_("score", reg.fields("score").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
+  reg.set("score") = reg.fields("score").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
     if (is_series(v)) return as_series_f64(to_f64(v) * 2.0);
     return v;
-  }));
+  });
   expect(to_f64(slot_cell(reg.fields("score"), 0)) == 3.0, "Registry::set_ transform mismatch");
 
   const auto upper = reg.map([](const Slot& s) {
@@ -1061,7 +1061,7 @@ void test_registry_methods() {
 
   const auto with_new = reg.assign("status", Slot({as_note("ok"), as_note("ok")}));
   expect(with_new.contains("status"), "Registry::set should add new field");
-  reg.set_("city_copy", city);
+  reg.set("city_copy") = city;
   expect(reg.contains("city_copy"), "Registry::set_ should add new field");
 
   expect(!reg.to_string().empty(), "Registry::to_string should not be empty");

@@ -698,36 +698,3 @@ Registry& Registry::set_(std::initializer_list<std::pair<std::string_view, Slot>
 Registry& Registry::set_(std::initializer_list<std::pair<std::string, Slot>> items) {
   return set_slots_(items);
 }
-
-Registry Registry::push(std::string_view key, const SlotValue& value) const {
-  PLUSS_CHECK(contains(key), "Registry::push: unknown key '" + std::string(key) + "'", key, fields());
-  return detail::RegistryAccess::grow(*this, key, slot(key).push(value), "Registry::push");
-}
-
-Registry& Registry::push_(std::string_view key, const SlotValue& value) {
-  *this = push(key, value);
-  return *this;
-}
-
-Registry Registry::push(const SlotValue& value) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  auto out = *this;
-  for (const auto& key : fields()) out = detail::RegistryAccess::grow(out, key, out.slot(key).push(value), "Registry::push");
-  return out;
-}
-
-Registry& Registry::push_(const SlotValue& value) {
-  *this = push(value);
-  return *this;
-}
-
-Registry Registry::concat(std::string_view key, const Slot& other) const {
-  PLUSS_CHECK(other.defined(), "Registry::concat: other slot undefined");
-  PLUSS_CHECK(contains(key), "Registry::concat: unknown key '" + std::string(key) + "'", key, fields());
-  return detail::RegistryAccess::grow(*this, key, slot(key).concat(other), "Registry::concat");
-}
-
-Registry& Registry::concat_(std::string_view key, const Slot& other) {
-  *this = concat(key, other);
-  return *this;
-}

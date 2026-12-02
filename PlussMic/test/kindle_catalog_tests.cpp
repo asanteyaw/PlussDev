@@ -1571,7 +1571,7 @@ void test_catalog_construction_and_selection() {
   expect_throw([&]() { (void)base.keys({"missing_key"}); }, "keys unknown key should throw");
 
   auto replaced = base;
-  replaced.set_("id", base.keys("id") + 100.0);
+  replaced.set("id") = base.keys("id") + 100.0;
   const auto chosen = Catalog::select(
       {pluss::table::Shelf(bool_mask({true, false, true, false, false}))},
       {replaced},
@@ -1951,11 +1951,11 @@ void test_catalog_mutation_tabelize_io() {
          "kindelize/tabelize should preserve a numeric default case axis");
 
   base = base.assign("id_plus", base.keys("id") + 1.0);
-  base.set_("city_copy", base.keys("city"));
+  base.set("city_copy") = base.keys("city");
   base = base.assign({
       "ones"_k = Stream(pluss::make_series(std::vector<double>{1, 1, 1, 1, 1}, {5})),
   });
-  base.set_({
+  base = base.assign({
       "flag"_k = Stream(pluss::make_series(std::vector<double>{0, 1, 0, 1, 0}, {5})),
   });
   base = base.drop({"flag"});
@@ -2481,13 +2481,13 @@ void test_catalog_ragged_persistence() {
   for (const std::string kind : {"parquet", "csv"}) {
     std::vector<std::pair<std::string, Stream>> seed{{"a", dstream({0.0})}};
     Catalog cat(std::move(seed));
-    cat.set_("a", Stream(pluss::make_series(std::vector<double>{1.5, 2.5, 3.5, 4.5, 5.5}, {5}),
-                         bool_mask({true, false, true, true, true})));
-    cat.set_("weird,key \"q\"", labeled_series({7.0, 8.0}, {"x", "y"}));
-    cat.set_("n", labeled_note({"p", "q", "r"}, {"l1", "l2", "l3"}));
-    cat.set_("i", Stream(pluss::make_series(std::vector<std::int64_t>{10, 20, 30, 40}, {4})));
-    cat.set_("t", Stream(pluss::make_timeline({"2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z"})));
-    cat.set_("empty", Stream(pluss::make_series(std::vector<double>{}, {0})));
+    cat.set("a") = Stream(pluss::make_series(std::vector<double>{1.5, 2.5, 3.5, 4.5, 5.5}, {5}),
+                         bool_mask({true, false, true, true, true}));
+    cat.set("weird,key \"q\"") = labeled_series({7.0, 8.0}, {"x", "y"});
+    cat.set("n") = labeled_note({"p", "q", "r"}, {"l1", "l2", "l3"});
+    cat.set("i") = Stream(pluss::make_series(std::vector<std::int64_t>{10, 20, 30, 40}, {4}));
+    cat.set("t") = Stream(pluss::make_timeline({"2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z"}));
+    cat.set("empty") = Stream(pluss::make_series(std::vector<double>{}, {0}));
 
     const auto dir = (root / kind).string();
     cat.save_streams(dir, kind);

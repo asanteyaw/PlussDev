@@ -154,4 +154,8 @@ Behavior a lower tier has and Registry has under no name:
 Other collection types name field presence the same old way (`Archive::has(key)`, `Nexus::has(key)`, `Locus::has(key)`);
 they are outside this rule's reach (not Catalog or Registry) and are left as they are.
 
-Still open from the list: DR8 (`size()`/`width()`), DR9 (the field-local Registry methods), DR10 (in-type aliases).
+4. **DR8, DR9 (applied).** `size()` and `width()` are gone from Catalog and Registry (`nkeys`/`nentries`, `nfields`/`nstate`).
+   The field-local Registry methods `keep`, `morph`, `take(field, ...)`, `prune`, `clear`, `push`, `concat` are deleted
+   (`extend` is the row append). `set_` is private on both types; `set(name) = ...` delegates to it.
+
+Still open from the list: DR10 (in-type aliases) and `height()`/`length()` on the 2D types.

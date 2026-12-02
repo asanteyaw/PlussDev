@@ -254,6 +254,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R3 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R3 notes |
 | R4 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R4 notes |
 | R5 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R5 notes |
+| R6 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R6 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -364,3 +365,26 @@ on the router (R0) and are covered by the same tests now.
 
 See `METHOD_PARITY_AUDIT.md` (2026-12-02): the same-behavior audit across DataFrame, Catalog and Registry, with the
 duplicates found and decisions DR7 to DR10.
+
+### R6 notes (2026-12-02)
+
+Structure and reshape, in `ops/registry/RegistryReshape.inc`. The rule applied throughout: a method that takes a
+DataFrame name does what DataFrame's does, plus only the ragged and mixed-kind extras.
+
+- **Field edits are native and read no cells, so any kind goes:** `insert place reorder` run DataFrame's own order
+  operation on a one-row stand-in (as Catalog does), so the order and the errors are DataFrame's; `align` is
+  `labels().align`; `assign` (R-side, with `set`) was added with the `set` change.
+- **Reshapes run on Catalog's row engine:** `extend unify update conform matmul stack lengthen pivot pivot_table
+  contingency tally aggregate factor`. A registry of one-kind fields is handed over whole and the result brought back
+  (an absent state stays absent); a field of mixed kinds raises there, naming itself. Every one is tested against the same
+  call on the equivalent Catalog.
+- **`transpose` is native and takes any kinds** (DR2): Catalog's own transpose runs on each field's positions (its row
+  identity, labels and absent entries), then each position reads the cell of the field its label names, so a new field
+  holds cells of several kinds and is labelled by the old field names.
+- **`flow`, `fold`, `unsqueeze`** are DataFrame's: `flow(fn)` hands the registry on, `fold(fn, shape)` returns a Slot
+  and checks Reduce/Preserve, `unsqueeze()` gives an Axel of this one registry.
+- **Deleted (decisions DR8, DR9):** `size()` and `width()` (use `nfields`/`nstate`), `keep`, `morph`, `take(field, ...)`,
+  `prune`, `clear`, `push`, `concat` and their in-place forms (each was one Slot method plus `set`; `extend` replaces
+  push/concat). `set_` is private on Catalog and Registry (DataFrame has none); `set(name) = value` and `set(names) = ...`
+  delegate to it.
+- **Not in this pass:** `add_prefix`/`add_suffix` (DataFrame has them; Catalog does not either: a Catalog gap first).

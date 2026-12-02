@@ -993,7 +993,7 @@ public:
 
   // DataFrame's assignment proxy: `catalog.set("x") = stream` stores the stream under "x" in place (an existing key is
   // replaced, a new one appended). Keys keep their own lengths, so nothing is aligned; the copying form is assign,
-  // and set_(...) below is the in-place call form.
+  // and assign is the copying call form.
   class LetSlot {
   public:
     LetSlot(Catalog& owner, std::string key);
@@ -1016,9 +1016,6 @@ public:
   LetSlot set(std::string_view key);
   LetSlots set(pluss::msharp::RangeView::Of<std::string_view> keys);
   LetSlots set(std::initializer_list<std::string_view> keys) { return set(pluss::msharp::RangeView::Of<std::string_view>(keys)); }
-  Catalog& set_(std::string_view key, const Stream& value);
-  Catalog& set_(std::initializer_list<std::pair<std::string_view, Stream>> items);
-  Catalog& set_(std::initializer_list<NamedStream> items);
   Catalog drop(std::initializer_list<std::string_view> keys) const;
 
   // The underlying payloads of the keys, grouped by kind as DataFrame::matrix groups its columns, but each key keeps
@@ -1088,6 +1085,10 @@ private:
   std::int64_t nstreams() const;
   std::vector<Stream> streams() const;
   Catalog set_stream(std::string_view key, const Stream& value) const;
+  // The in-place store behind set(name) = ... and assign (DataFrame has no set_).
+  Catalog& set_(std::string_view key, const Stream& value);
+  Catalog& set_(std::initializer_list<std::pair<std::string_view, Stream>> items);
+  Catalog& set_(std::initializer_list<NamedStream> items);
   Catalog& set_stream_(std::string_view key, const Stream& value);
   const detail::CatalogImpl& impl_ref_() const;
   detail::CatalogImpl& mut_impl_();
@@ -1942,7 +1943,7 @@ template <class Fn>
 Catalog CatalogKeyAccessor::map_selected_(Fn&& fn) const {
   Catalog out = base_;
   for (const auto& key : keys_) {
-    out.set_(key, std::forward<Fn>(fn)(base_.keys(key)));
+    out.set(key) = std::forward<Fn>(fn)(base_.keys(key));
   }
   return out;
 }
