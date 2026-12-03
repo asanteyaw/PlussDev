@@ -1151,6 +1151,78 @@ void test_sort_builder() {
   expect(numbers(mixed.arrange({by_k}, K::series_only).fields("v")).front() == 30.0, "arrange(specs, kinds) reads the policy: the smallest number first");
 }
 
+// R10: DataFrame's ts() accessor on a registry, run on Catalog's: each numeric field is its own series.
+void test_time_series() {
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  const Catalog flat(std::vector<std::pair<std::string, Stream>>{
+      {"p", series({10.0, 11.0, 13.0, 12.0, 15.0})}, {"q", series({100.0, 90.0, 95.0, 99.0, 101.0})}});
+  const auto fr = flat.scribbelize();
+  same(fr.ts().returns(), flat.ts().returns(), "returns");
+  same(fr.ts().log_returns(2), flat.ts().log_returns(2), "log_returns");
+  same(fr.ts().diff(), flat.ts().diff(), "diff");
+  same(fr.ts().lag(2), flat.ts().lag(2), "lag");
+  same(fr.ts().lead(), flat.ts().lead(), "lead");
+  same(fr.ts().rolling(std::int64_t{3}), flat.ts().rolling(std::int64_t{3}), "rolling mean");
+  same(fr.ts().expanding(), flat.ts().expanding(), "expanding");
+  same(fr.ts().ewm(0.5), flat.ts().ewm(0.5), "ewm");
+  same(fr.ts().zscore_rolling(3), flat.ts().zscore_rolling(3), "zscore_rolling");
+  same(fr.ts().fill_gaps(), flat.ts().fill_gaps(), "fill_gaps");
+
+  // A ragged registry is handled field by field on its own states: nothing is padded.
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({1.0, 2.0, 4.0, 7.0, 11.0})}, {"b", series({5.0, 3.0, 4.0})}});
+  const auto rr = ragged.scribbelize();
+  same(rr.ts().diff(), ragged.ts().diff(), "diff on ragged fields");
+  expect(rr.ts().diff().fields("b").size() == 3 && rr.ts().diff().fields("a").size() == 5, "each field keeps its own length");
+  same(rr.ts().rolling(std::int64_t{2}), ragged.ts().rolling(std::int64_t{2}), "rolling on ragged fields");
+
+  // Two registries on a time axis, and a window over time: Catalog's, through its accessor.
+  const auto when = [] {
+    return Stream(pluss::make_timeline({"2024-01-01T00:00:00Z", "2024-01-02T00:00:00Z", "2024-01-03T00:00:00Z",
+                                        "2024-01-04T00:00:00Z"}));
+  };
+  const Catalog timed(std::vector<std::pair<std::string, Stream>>{{"when", when()}, {"v", series({1.0, 2.0, 4.0, 8.0})}});
+  const Catalog timed_other(std::vector<std::pair<std::string, Stream>>{{"when", when()}, {"v", series({10.0, 10.0, 10.0, 10.0})}});
+  pluss::scribble::RegistryTsOptions on_when;
+  on_when.axis = "when";
+  const pluss::kindle::CatalogTsOptions catalog_on_when{"when", "", ""};
+  // Two series pair up by their time labels.
+  const auto left_labelled = timed.labels().set("when"), right_labelled = timed_other.labels().set("when");
+  same(timed.scribbelize().labels().set("when").ts().add(timed_other.scribbelize().labels().set("when")),
+       left_labelled.ts().add(right_labelled), "add by time labels");
+  same(timed.scribbelize().labels().set("when").ts().sub(timed_other.scribbelize().labels().set("when")),
+       left_labelled.ts().sub(right_labelled), "sub by time labels");
+  const Catalog grouped_timed(std::vector<std::pair<std::string, Stream>>{
+      {"when", when()}, {"g", series({1.0, 1.0, 2.0, 2.0})}, {"v", series({1.0, 2.0, 4.0, 8.0})}});
+  pluss::scribble::RegistryTsOptions on_group = on_when;
+  on_group.group = "g";
+  const pluss::kindle::CatalogTsOptions catalog_on_group{"when", "g", ""};
+  same(grouped_timed.scribbelize().ts(on_group).window("2d").sum("v"), grouped_timed.ts(catalog_on_group).window("2d").sum("v"),
+       "window sum over time within groups");
+  same(grouped_timed.scribbelize().ts(on_group).window("2d").mean("v"), grouped_timed.ts(catalog_on_group).window("2d").mean("v"),
+       "window mean over time within groups");
+  same(timed.scribbelize().ts(on_when).resample("when", "2D").sum(), timed.ts(catalog_on_when).resample("when", "2D").sum(), "resample");
+
+  // The selected fields only, through fields(...).
+  same(fr.fields({"p"}).ts().diff(), flat.keys({"p"}).ts().diff(), "one field");
+
+  // A field of mixed kinds takes part only under a kinds policy.
+  Registry mixed({{"p", Slot(pluss::make_series(std::vector<double>{10.0, 11.0, 13.0}))},
+                  {"m", Slot::mix({1.0, "two", 4.0})}});
+  expect(mixed.ts().diff().contains("p") && !mixed.ts().diff().contains("m"), "a mixed field is left out without a kinds policy");
+  pluss::scribble::RegistryTsOptions read;
+  read.kinds = pluss::scribble::Policy::series_only;
+  const auto both = mixed.ts(read).diff();
+  expect(both.contains("p") && both.contains("m") && both.fields("m").size() == 3, "a kinds policy reads its numbers");
+  expect(mixed.kinds(pluss::scribble::Policy::series_only).ts().diff().contains("m"), "a carried kinds policy does too");
+}
+
 }  // namespace
 
 int main() {
@@ -1169,6 +1241,7 @@ int main() {
     test_grouping();
     test_label_levels();
     test_sort_builder();
+    test_time_series();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

@@ -30,6 +30,8 @@ class Catalog;
 class CatalogSqlPrepared;
 class CatalogGrouped;
 class CatalogSortBuilder;
+class CatalogTimeSeriesAccessor;
+class CatalogTsResampler;
 class Axel;
 struct PayloadValues;
 struct TabelizePolicy;
@@ -50,6 +52,9 @@ struct RowView;
 class RegistrySqlAccessor;
 class RegistryGroupBuilder;
 class RegistrySortBuilder;
+class RegistryTimeSeriesAccessor;
+class RegistryTsWindowAccessor;
+class RegistryTsResampler;
 class RegistryGrouped;
 class RegistrySqlPrepared;
 class RegistryFieldAxisAccessor;
@@ -85,6 +90,16 @@ struct RegistrySqlOptions {
   std::optional<pluss::mic::Policy::Ragged> ragged{};
   // How a field of mixed kinds is read in the whole-registry table (else the policy the registry carries, else the
   // field is left out of it).
+  std::optional<Policy::Kinds> kinds{};
+};
+
+// What Registry::ts takes: the fields that name the time axis, the group and the anchor (Catalog's CatalogTsOptions,
+// for fields), and how a field of mixed kinds is read (else the kinds policy the registry carries, else it is left out
+// of the series).
+struct RegistryTsOptions {
+  std::string axis{};
+  std::string group{};
+  std::string anchor{};
   std::optional<Policy::Kinds> kinds{};
 };
 
@@ -593,6 +608,11 @@ public:
   Registry assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const;
   Registry assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const;
 
+  // R10, time series: DataFrame's ts() accessor, run on Catalog's (see ops/registry/RegistryTs.inc). Each numeric field is
+  // its own series; a ragged registry is handled field by field on its own states, nothing padded.
+  RegistryTimeSeriesAccessor ts() const;
+  RegistryTimeSeriesAccessor ts(const RegistryTsOptions& options) const;
+
   // R9, sorting: DataFrame's sort builder, run on Catalog's (see ops/registry/RegistrySort.inc). A sort field may be of
   // mixed kinds: it is read under the kinds policy (passed here, or carried with kinds(policy)).
   RegistrySortBuilder sort(bool ascending = true, bool nulls_last = true) const;
@@ -874,6 +894,120 @@ private:
   std::optional<pluss::mic::Policy::Ragged> policy_{};
   std::optional<Policy::Kinds> kinds_{};
   std::vector<Step> steps_{};
+};
+
+// DataFrame's time-series methods for a Registry. Each value field (the numeric fields, or the selected ones) is its
+// own series, as Catalog's: a rectangular registry is handed to DataFrame whole, a ragged one field by field on that
+// field's own states, so nothing is padded. Results hold the time-series fields only. A field of mixed kinds is read
+// under the kinds policy (RegistryTsOptions::kinds, or carried with kinds(policy)); with none it takes no part.
+class RegistryTimeSeriesAccessor {
+public:
+  RegistryTimeSeriesAccessor(Registry base, std::vector<std::string> fields, RegistryTsOptions options = {});
+
+  // BEGIN generated: ts (tools/gen_registry_ts.py)
+  Registry returns(std::int64_t periods = 1) const;
+  Registry log_returns(std::int64_t periods = 1) const;
+  Registry diff(std::int64_t periods = 1) const;
+  Registry lag(std::int64_t periods = 1) const;
+  Registry lead(std::int64_t periods = 1) const;
+  Registry rolling(std::int64_t window, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::WindowOptions& options = {}) const;
+  Registry rolling(std::string_view duration, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::StatisticOptions& options = {}, pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Registry rolling(pluss::msharp::RangeView::Of<pluss::table::DataFrame::WindowSpec> specs, bool keep_input = true) const;
+  Registry grouped(std::int64_t window, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::WindowOptions& options = {}) const;
+  Registry grouped(std::string_view group_key, std::int64_t window, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::WindowOptions& options = {}) const;
+  Registry grouped(const Slot& groups, std::int64_t window, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::WindowOptions& options = {}) const;
+  RegistryTsWindowAccessor window(std::string_view duration, pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Registry window(pluss::msharp::RangeView::Of<pluss::table::DataFrame::WindowSpec> specs, bool keep_input = true) const;
+  Registry weigh(pluss::msharp::RangeView::Double weights, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, std::int64_t min_count = 1) const;
+  Registry bounded(const pluss::table::WindowBoundsFn& bounds, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::WindowOptions& options = {}) const;
+  Registry expanding(pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, const pluss::table::StatisticOptions& options = {}) const;
+  Registry ewm(double alpha, pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean, bool adjusted = true, bool bias_corrected = true, std::int64_t min_count = 1, bool ignore_nulls = false) const;
+  Registry timed(std::int64_t duration_nanos, pluss::table::TimeWindowStatistic statistic = pluss::table::TimeWindowStatistic::Mean, const pluss::table::StatisticOptions& options = {}, pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Registry timed(const Slot& axis, std::int64_t duration_nanos, pluss::table::TimeWindowStatistic statistic = pluss::table::TimeWindowStatistic::Mean, const pluss::table::StatisticOptions& options = {}, pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Registry zscore_rolling(std::int64_t window, std::int64_t min_periods = 1, double epsilon = 1e-12) const;
+  Registry fill_gaps(pluss::subsp::stats::ts::GapFillMode mode = pluss::subsp::stats::ts::GapFillMode::Forward, std::optional<double> constant = std::nullopt) const;
+  Registry sort(bool ascending = true, bool nulls_last = true) const;
+  RegistryTsResampler resample(std::string_view time_key, std::string_view freq, std::int64_t step = 1) const;
+  RegistryTsResampler resample(std::string_view time_key, const pluss::Timeline::ResampleOptions& options) const;
+  RegistryTsResampler resample(std::string_view freq, std::int64_t step = 1) const;
+  RegistryTsResampler resample(const pluss::Timeline::ResampleOptions& options) const;
+  Registry resample(std::string_view time_key, std::string_view freq, pluss::subsp::stats::ts::ResampleOp op, std::int64_t step = 1) const;
+  Registry resample(std::string_view time_key, const pluss::Timeline::ResampleOptions& options, pluss::subsp::stats::ts::ResampleOp op) const;
+  Registry resample(std::string_view freq, pluss::subsp::stats::ts::ResampleOp op, std::int64_t step = 1) const;
+  Registry resample(const pluss::Timeline::ResampleOptions& options, pluss::subsp::stats::ts::ResampleOp op) const;
+  Registry asfreq(std::string_view time_key, std::string_view freq, std::int64_t step = 1, pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward, std::optional<double> constant = std::nullopt, pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Registry asfreq(std::string_view time_key, const pluss::Timeline::ResampleOptions& options, pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward, std::optional<double> constant = std::nullopt, pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Registry asfreq(std::string_view freq, std::int64_t step = 1, pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward, std::optional<double> constant = std::nullopt, pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Registry asfreq(const pluss::Timeline::ResampleOptions& options, pluss::subsp::stats::ts::GapFillMode fill_mode = pluss::subsp::stats::ts::GapFillMode::Forward, std::optional<double> constant = std::nullopt, pluss::subsp::stats::ts::ResampleOp op = pluss::subsp::stats::ts::ResampleOp::Last) const;
+  Registry insert_gaps(std::string_view time_key, std::string_view freq, std::int64_t step = 1) const;
+  Registry insert_gaps(std::string_view freq, std::int64_t step = 1) const;
+  Registry align_to(std::string_view time_key, const Slot& target_axis, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry align_to(std::string_view time_key, const Slot& target_axis, pluss::table::TsAlignMode mode, pluss::table::TsReindexFill fill, std::optional<double> constant = std::nullopt) const;
+  Registry align_to(const Slot& target_axis, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry align_to(const Slot& target_axis, pluss::table::TsAlignMode mode, pluss::table::TsReindexFill fill, std::optional<double> constant = std::nullopt) const;
+  Registry add(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry sub(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry mul(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry div(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry eq(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry ne(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry lt(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry le(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry gt(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry ge(const Registry& other, pluss::table::TsAlignMode mode = pluss::table::TsAlignMode::Exact) const;
+  Registry calendar() const;
+  Registry calendar(std::string_view time_key) const;
+  Registry lag_block(pluss::msharp::RangeView::Int lags) const;
+  Registry rolling_block(pluss::msharp::RangeView::Int windows, const pluss::table::TsRollingBlockOptions& options = {}) const;
+  // END generated: ts
+
+private:
+  friend class RegistryTsWindowAccessor;
+  friend class RegistryTsResampler;
+  Registry run_(const std::function<pluss::kindle::Catalog(const pluss::kindle::CatalogTimeSeriesAccessor&)>& fn) const;
+  pluss::kindle::Catalog catalog_() const;
+  pluss::kindle::Stream slot_(const Slot& slot) const;
+  pluss::kindle::Catalog registry_(const Registry& registry) const;
+
+  Registry base_{};
+  std::vector<std::string> fields_{};
+  RegistryTsOptions options_{};
+};
+
+class RegistryTsWindowAccessor {
+public:
+  RegistryTsWindowAccessor(RegistryTimeSeriesAccessor ts, std::string duration, pluss::table::WindowClosure closure);
+  Registry sum(std::string_view value_field = {}) const;
+  Registry mean(std::string_view value_field = {}) const;
+  Registry min(std::string_view value_field = {}) const;
+  Registry max(std::string_view value_field = {}) const;
+  Registry count(std::string_view value_field = {}) const;
+
+private:
+  RegistryTimeSeriesAccessor ts_;
+  std::string duration_{};
+  pluss::table::WindowClosure closure_{pluss::table::WindowClosure::Right};
+};
+
+class RegistryTsResampler {
+public:
+  using Make = std::function<pluss::kindle::CatalogTsResampler(const pluss::kindle::CatalogTimeSeriesAccessor&)>;
+  RegistryTsResampler(RegistryTimeSeriesAccessor ts, Make make);
+  Registry mean() const;
+  Registry sum() const;
+  Registry min() const;
+  Registry max() const;
+  Registry first() const;
+  Registry last() const;
+  Registry count() const;
+  Registry asfreq(std::optional<double> fill_value = std::nullopt) const;
+  Registry ffill() const;
+  Registry bfill() const;
+  Registry nearest() const;
+
+private:
+  RegistryTimeSeriesAccessor ts_;
+  Make make_;
 };
 
 class RegistryFieldAxisAccessor {

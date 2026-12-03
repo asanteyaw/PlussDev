@@ -258,6 +258,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R7 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R7 notes |
 | R8 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R8 notes |
 | R9 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R9 notes |
+| R10 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R10 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -447,4 +448,24 @@ together and absence stays absent.
 - **Tests.** `test_sort_builder`: `by`, `desc`, `then`, descending default, `head`, `tail`, `order`, `arrange(specs)`,
   `by(specs)`, nulls last and first agree with Catalog's builder by fingerprint; mixed sort fields under Strict, passed
   and carried policies.
+
+### R10 notes (2026-12-03)
+
+Time series, in `ops/registry/RegistryTs.inc`: `registry.ts()` and `registry.ts(RegistryTsOptions)` give a
+`RegistryTimeSeriesAccessor` with every method of Catalog's accessor (54), plus `RegistryTsWindowAccessor` (from
+`window(duration)`) and `RegistryTsResampler` (from `resample(...)`). The accessor's methods are generated from Catalog's
+declarations by `tools/gen_registry_ts.py` (Stream becomes Slot, Catalog becomes Registry); the window and resampler
+classes and the plumbing are by hand.
+
+- **How it runs.** The registry becomes a Catalog of its fields, Catalog's own accessor runs, and the result (which holds the
+  time-series fields only) comes back as a Registry. Each numeric field is its own series; a ragged registry is handled field
+  by field on its own states, nothing padded.
+- **Options.** `RegistryTsOptions { axis, group, anchor, kinds }`: the first three are field names (Catalog's
+  `CatalogTsOptions`), `kinds` says how a field of mixed kinds is read. A mixed field takes part only under a kinds policy
+  (passed here, or carried with `kinds(policy)`); with none it is left out of the series. Field selection is `fields(...).ts()`.
+- **Inherited behavior worth knowing.** The binary methods (`add`, `sub`, ...) pair rows by the timeline *labels*; the
+  duration `window` needs a group field in the options. Both are Catalog's and DataFrame's, and Registry is the same.
+- **Tests.** `test_time_series`: returns, log_returns, diff, lag, lead, rolling, expanding, ewm, zscore_rolling, fill_gaps,
+  ragged fields, `add`/`sub` by time labels, grouped window sum and mean, resample, selected fields, and mixed fields with and
+  without a kinds policy agree with Catalog's accessor by fingerprint.
 
