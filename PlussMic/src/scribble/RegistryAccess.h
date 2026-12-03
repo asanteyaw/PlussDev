@@ -109,6 +109,9 @@ struct RegistryAccess {
   static const std::optional<pluss::table::Shelf>& label(const Registry& registry, std::size_t i);
   // `out` with `from`'s ragged and kinds policies.
   static Registry carry(Registry out, const Registry& from);
+  // The named levels of the state labels a registry carries, and a registry with other ones.
+  static std::optional<pluss::kindle::detail::LabelLevels> levels(const Registry& registry);
+  static Registry with_levels(Registry registry, std::optional<pluss::kindle::detail::LabelLevels> levels);
 
   // -- per-field work --------------------------------------------------------------------------------------------
   // Each field through `fn` (nullopt drops it); labels and policies follow. Structural edits use this.

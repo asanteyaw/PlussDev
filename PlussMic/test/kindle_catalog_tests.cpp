@@ -4426,6 +4426,66 @@ void test_catalog_binary_wide() {
 }
 } // namespace
 
+// Named levels of the entry labels: DataFrame's label-level operations, run on Catalog's row frame.
+void test_catalog_label_levels() {
+  using pluss::table::Shelf;
+  using pluss::table::DataFrame;
+  using pluss::kindle::Catalog;
+  DataFrame df({
+      {"region", Shelf(pluss::make_note(std::vector<std::string>{"n", "n", "s", "s", "n"}))},
+      {"city", Shelf(pluss::make_note(std::vector<std::string>{"a", "b", "a", "c", "a"}))},
+      {"v", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5}))},
+      {"w", Shelf(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50}))},
+  });
+  const auto dl = df.labels().set({"region", "city"});
+  const auto ct = df.kindelize().labels().set({"region", "city"});
+  const auto same = [&](const Catalog& c, const DataFrame& d, std::string_view what) {
+    expect(c.tabelize(kPadded).equals(d), std::string("label levels match DataFrame: ") + std::string(what));
+  };
+  expect(ct.labels().depth() == dl.labels().depth(), "depth is DataFrame's (how many leading levels are in order)");
+  expect(ct.labels().names() == dl.labels().names(), "names");
+  expect(ct.labels().names() == std::vector<std::string>({"region", "city"}), "the level names are the keys' names");
+  expect(ct.labels().part("city").fingerprint() == Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+                                                    {"p", pluss::kindle::Stream::from_shelf(dl.labels().part("city"))}})
+                                                    .keys("p").fingerprint(),
+         "part by name");
+  expect(ct.labels().part(std::int64_t{0}).size() == 5, "part by position");
+  expect(ct.labels().levels().tabelize(kPadded).equals(dl.labels().levels()), "levels");
+  same(ct.labels().swap("region", "city"), dl.labels().swap("region", "city"), "swap");
+  same(ct.labels().order({"city", "region"}), dl.labels().order({"city", "region"}), "order");
+  same(ct.labels().rename({{"region", "area"}}), dl.labels().rename({{"region", "area"}}), "rename");
+  same(ct.labels().names({"r", "c"}), dl.labels().names({"r", "c"}), "names(new)");
+  same(ct.labels().drop({"city"}), dl.labels().drop({"city"}), "drop a level");
+  DataFrame::LabelDropOptions repeats;
+  repeats.names = {"region"};
+  repeats.duplicated = true;
+  same(ct.labels().drop(repeats), dl.labels().drop(repeats), "drop duplicated labels");
+  expect(ct.labels().swap("region", "city").labels().names() == std::vector<std::string>({"city", "region"}),
+         "the swapped catalog carries the new level order");
+  expect(ct.labels().drop({"city"}).labels().names() == std::vector<std::string>({"region"}), "a dropped level leaves one level");
+  expect(ct.labels().rename({{"region", "area"}}).labels().names() == std::vector<std::string>({"area", "city"}),
+         "renamed levels are carried");
+  expect_pluss_error([&] { (void)ct.labels().swap("region", "zzz"); }, "an unknown level raises");
+  const std::vector<std::string_view> region{"region"}, city{"city"};
+  expect(ct.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size() ==
+             dl.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size(),
+         "duplicated by level");
+  expect(ct.labels().repeated(pluss::msharp::RangeView::Of<std::string_view>(city)).size() == 5, "repeated by level");
+  // map is a plain label transform, refused on structured labels as DataFrame refuses it.
+  expect_pluss_error([&] { (void)ct.labels().map([](const pluss::table::ShelfValue& v) { return v; }); },
+                     "map refuses structured labels");
+  const auto plain = df.kindelize().labels().set(
+      pluss::kindle::Stream::from_shelf(Shelf(pluss::make_note(std::vector<std::string>{"a", "b", "c", "d", "e"}))));
+  const auto mapped = plain.labels().map([](const pluss::table::ShelfValue& v) { return v; });
+  expect(mapped.labels().values().size() == 5, "map on plain labels");
+  expect_pluss_error([&] { (void)df.kindelize().labels().set("region").labels().map([](const pluss::table::ShelfValue& v) { return v; }); },
+                     "a one-level label is structured too");
+  // A catalog whose labels were replaced has no levels.
+  expect(ct.labels().set(pluss::kindle::Stream::from_shelf(Shelf(pluss::make_note(std::vector<std::string>{"a", "b", "c", "d", "e"}))))
+                 .labels().names().empty(),
+         "plain labels have no named levels");
+}
+
 int main(int argc, char** argv) {
   ::setenv("PLUSS_ERROR_NATIVE_TRACE", "0", 0);
   try {
@@ -4474,6 +4534,7 @@ int main(int argc, char** argv) {
     test_catalog_binary();
     test_catalog_binary_wide();
     test_catalog_rows();
+    test_catalog_label_levels();
     test_catalog_labels();
     test_catalog_reshape();
     test_catalog_sql();

@@ -59,11 +59,23 @@ const std::optional<pluss::table::Shelf>& RegistryAccess::label(const Registry& 
 Registry RegistryAccess::carry(Registry out, const Registry& from) {
   if (!from.defined() || !out.defined()) return out;
   const auto& src = from.impl_ref_();
-  if (!src.ragged_ && !src.kinds_ && !out.impl_ref_().ragged_ && !out.impl_ref_().kinds_) return out;
+  if (!src.ragged_ && !src.kinds_ && !src.levels_ && !out.impl_ref_().ragged_ && !out.impl_ref_().kinds_ &&
+      !out.impl_ref_().levels_)
+    return out;
   auto& dst = out.mut_impl_();
   dst.ragged_ = src.ragged_;
   dst.kinds_ = src.kinds_;
+  dst.levels_ = src.levels_;
   return out;
+}
+
+std::optional<pluss::kindle::detail::LabelLevels> RegistryAccess::levels(const Registry& registry) {
+  return registry.impl_ref_().levels_;
+}
+
+Registry RegistryAccess::with_levels(Registry registry, std::optional<pluss::kindle::detail::LabelLevels> levels) {
+  registry.mut_impl_().levels_ = std::move(levels);
+  return registry;
 }
 
 Registry RegistryAccess::each(const Registry& registry, const FieldFn& fn) {
@@ -320,6 +332,7 @@ pluss::kindle::Catalog RegistryAccess::catalog(const Registry& registry, std::st
     streams.emplace_back(impl.keys_[i], pluss::kindle::Stream::from_shelf(impl.slots_[i].tabelize(), impl.labels_[i]));
   }
   pluss::kindle::Catalog out(std::move(streams));
+  out = pluss::kindle::detail::CatalogLevels::with(std::move(out), impl.levels_);
   return impl.ragged_ ? out.ragged(*impl.ragged_) : out;
 }
 
@@ -330,7 +343,7 @@ Registry RegistryAccess::registry(const pluss::kindle::Catalog& catalog, const R
     const auto stream = catalog.keys(key);
     out.push_back({key, slot(stream), stream.label()});
   }
-  return make(std::move(out), from);
+  return with_levels(make(std::move(out), from), pluss::kindle::detail::CatalogLevels::get(catalog));
 }
 
 std::string RowView::key(std::string_view field) const {
@@ -384,7 +397,8 @@ RowView RegistryAccess::view(const Registry& registry, std::string_view where, c
     keys.emplace_back(value_key, std::move(values));
     view.reads.emplace(name, std::move(value_key));
   }
-  view.catalog = pluss::kindle::Catalog(std::move(keys));
+  view.catalog = pluss::kindle::detail::CatalogLevels::with(pluss::kindle::Catalog(std::move(keys)),
+                                                           registry.impl_ref_().levels_);
   if (view.policy) view.catalog = view.catalog.ragged(proxy);
   return view;
 }
@@ -418,7 +432,7 @@ Registry RegistryAccess::back(const Registry& registry, const RowView& v, const 
                                fill, where),
                    stream.label()});
   }
-  return make(std::move(out), registry);
+  return with_levels(make(std::move(out), registry), pluss::kindle::detail::CatalogLevels::get(result));
 }
 
 Slot RegistryAccess::slot(const pluss::kindle::Stream& stream) {

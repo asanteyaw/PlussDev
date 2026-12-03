@@ -17,14 +17,79 @@ std::vector<std::int64_t> identity_rows(std::int64_t n) {
   return rows;
 }
 
+// The levels a Catalog carries, if its labels still join that many: every label splits into exactly one part per level
+// name. A result whose labels changed (a plain label set, an align) therefore has none, whatever it was carried from.
+std::optional<detail::LabelLevels> live_levels(const Catalog& catalog, const RowFrame& rf) {
+  auto levels = detail::CatalogLevels::get(catalog);
+  if (!levels || levels->names.empty() || !rf.labelled) return std::nullopt;
+  const auto text = rf.frame.labels().values().cast().note().as_note();
+  for (std::int64_t i = 0; i < text.numel(); ++i) {
+    const std::string_view label = text.at(i);
+    std::size_t parts = 1;
+    for (auto at = label.find(levels->separator); at != std::string_view::npos;
+         at = label.find(levels->separator, at + levels->separator.size()))
+      ++parts;
+    if (parts != levels->names.size()) return std::nullopt;
+  }
+  return levels;
+}
+
+// The row frame with its labels as DataFrame keeps named levels: the composite label is split on the separator into
+// one column per level, and those columns become the label axis again (the keys' columns stand aside under temporary
+// names while they do).
+pluss::table::DataFrame level_frame(const Catalog& catalog, const RowFrame& rf) {
+  const auto levels = live_levels(catalog, rf);
+  if (!levels) return rf.frame;
+  const auto text = rf.frame.labels().values().cast().note().as_note();
+  const auto rows = static_cast<std::size_t>(text.numel());
+  const auto width = levels->names.size();
+  std::vector<std::vector<std::string>> parts(width, std::vector<std::string>(rows));
+  for (std::size_t r = 0; r < rows; ++r) {
+    const std::string_view label = text.at(static_cast<std::int64_t>(r));
+    std::size_t begin = 0;
+    for (std::size_t level = 0; level < width; ++level) {
+      const auto end = level + 1 == width ? std::string_view::npos : label.find(levels->separator, begin);
+      parts[level][r] = std::string(label.substr(begin, end == std::string_view::npos ? end : end - begin));
+      begin = end == std::string_view::npos ? label.size() : end + levels->separator.size();
+    }
+  }
+  std::vector<std::pair<std::string, pluss::table::Shelf>> columns;
+  for (std::size_t level = 0; level < width; ++level)
+    columns.emplace_back(levels->names[level], pluss::table::Shelf(pluss::make_note(parts[level])));
+  const auto keys = rf.frame.features();
+  std::vector<std::string> temporary;
+  for (std::size_t k = 0; k < keys.size(); ++k) {
+    temporary.push_back(std::string("\x1F") + "k" + std::to_string(k));
+    columns.emplace_back(temporary.back(), pluss::table::detail::clear_labels(rf.frame.features(keys[k])));
+  }
+  auto joined = pluss::table::DataFrame(std::move(columns)).labels().set(levels->names, true, levels->separator);
+  std::vector<std::pair<std::string_view, std::string_view>> renames;
+  for (std::size_t k = 0; k < keys.size(); ++k) renames.emplace_back(temporary[k], keys[k]);
+  return keys.empty() ? joined : joined.rename(pluss::msharp::RangeView::Of<std::pair<std::string_view, std::string_view>>(renames));
+}
+
+// The levels a label edit's result frame has, as the result Catalog carries them.
+std::optional<detail::LabelLevels> result_levels(const Catalog& catalog, const pluss::table::DataFrame& out,
+                                                 const std::optional<std::string>& separator) {
+  auto names = out.labels().names();
+  if (names.empty()) return std::nullopt;
+  detail::LabelLevels levels;
+  levels.names = std::move(names);
+  const auto carried = detail::CatalogLevels::get(catalog);
+  levels.separator = separator ? *separator : carried ? carried->separator : std::string("\x1F");
+  return levels;
+}
+
 // A label edit that keeps every row where it is.
 template <typename Edit>
-Catalog relabel_rows(const Catalog& catalog, Edit&& edit, bool with_labels = true) {
+Catalog relabel_rows(const Catalog& catalog, Edit&& edit, bool with_labels = true,
+                     const std::optional<std::string>& separator = std::nullopt) {
   PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
   if (catalog.empty()) return catalog;
   const auto rf = catalog_row_frame(catalog);
-  const auto out = edit(rf.frame);
-  return catalog_from_rows_at(catalog, rf, out, identity_rows(out.ncases()), false, with_labels);
+  const auto out = edit(level_frame(catalog, rf));
+  auto result = catalog_from_rows_at(catalog, rf, out, identity_rows(out.ncases()), false, with_labels);
+  return detail::CatalogLevels::with(std::move(result), with_labels ? result_levels(catalog, out, separator) : std::nullopt);
 }
 
 // A label edit that moves or selects rows, followed by label.
@@ -33,17 +98,20 @@ Catalog move_rows(const Catalog& catalog, Edit&& edit, bool keep_new = false) {
   PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
   if (catalog.empty()) return catalog;
   const auto rf = catalog_row_frame(catalog);
-  const auto out = edit(rf.frame);
+  const auto out = edit(level_frame(catalog, rf));
   // Rectangular: DataFrame's rows are the result (labels may repeat).
-  if (rf.rectangular) return rf.labelled ? out.kindelize() : catalog_from_rows(catalog, rf, out);
-  return catalog_from_rows_at(catalog, rf, out, catalog_frame_rows(rf, out), keep_new, true);
+  auto result = rf.rectangular && rf.labelled
+                    ? out.kindelize()
+                    : rf.rectangular ? catalog_from_rows(catalog, rf, out)
+                                     : catalog_from_rows_at(catalog, rf, out, catalog_frame_rows(rf, out), keep_new, true);
+  return detail::CatalogLevels::with(std::move(result), result_levels(catalog, out, std::nullopt));
 }
 
 template <typename Query>
 auto query_labels(const Catalog& catalog, Query&& query) {
   PLUSS_CHECK(catalog.defined(), "Catalog: undefined handle");
   const auto rf = catalog_row_frame(catalog);
-  return query(rf.frame.labels());
+  return query(level_frame(catalog, rf).labels());
 }
 
 } // namespace
@@ -86,7 +154,21 @@ Catalog CatalogLabelAccessor::set(std::string_view key, bool drop_key) const {
 Catalog CatalogLabelAccessor::set(pluss::msharp::RangeView::Of<std::string_view> keys, bool drop_keys,
                                   std::string_view separator) const {
   const std::vector<std::string_view> names(keys.begin(), keys.end());
-  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().set(names, drop_keys, separator); });
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().set(names, drop_keys, separator); },
+                      true, std::string(separator));
+}
+
+Catalog CatalogLabelAccessor::set(const pluss::table::DataFrame::SetLabelOptions& options) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().set(options); }, true,
+                      options.separator);
+}
+
+Catalog CatalogLabelAccessor::reset(const pluss::table::DataFrame::ResetLabelOptions& options) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().reset(options); }, false);
+}
+
+Catalog CatalogLabelAccessor::sort(const pluss::table::DataFrame::SortLabelOptions& options) const {
+  return move_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().sort(options); });
 }
 
 // The keys lose their entry labels; with an entry_key name, the labels become
@@ -143,3 +225,89 @@ PLUSS_CATALOG_LABEL_QUERY(isnull, (), ())
 PLUSS_CATALOG_LABEL_QUERY(notnull, (), ())
 #undef PLUSS_CATALOG_LABEL_QUERY
 
+// ---- named levels, DataFrame's own operations on the level frame -------------------------------------------------
+
+std::int64_t CatalogLabelAccessor::depth() const {
+  return query_labels(base_, [](const auto& l) { return l.depth(); });
+}
+
+std::vector<std::string> CatalogLabelAccessor::names() const {
+  return query_labels(base_, [](const auto& l) { return l.names(); });
+}
+
+Stream CatalogLabelAccessor::part(std::string_view name) const {
+  return query_labels(base_, [&](const auto& l) { return as_label_stream(l.part(name)); });
+}
+
+Stream CatalogLabelAccessor::part(std::int64_t position) const {
+  return query_labels(base_, [&](const auto& l) { return as_label_stream(l.part(position)); });
+}
+
+Catalog CatalogLabelAccessor::levels() const {
+  return query_labels(base_, [](const auto& l) { return l.levels().kindelize(); });
+}
+
+Catalog CatalogLabelAccessor::swap(std::string_view left, std::string_view right) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().swap(left, right); });
+}
+
+Catalog CatalogLabelAccessor::order(pluss::msharp::RangeView::Of<std::string_view> names) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().order(names); });
+}
+
+Catalog CatalogLabelAccessor::order(std::initializer_list<std::string_view> names) const {
+  return order(pluss::msharp::RangeView::Of<std::string_view>(names));
+}
+
+Catalog CatalogLabelAccessor::rename(pluss::msharp::RangeView::Of<pluss::table::DataFrame::LabelRename> renames) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().rename(renames); });
+}
+
+Catalog CatalogLabelAccessor::rename(std::initializer_list<pluss::table::DataFrame::LabelRename> renames) const {
+  return rename(pluss::msharp::RangeView::Of<pluss::table::DataFrame::LabelRename>(renames));
+}
+
+Catalog CatalogLabelAccessor::names(pluss::msharp::RangeView::Of<std::string_view> names) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().names(names); });
+}
+
+Catalog CatalogLabelAccessor::names(std::initializer_list<std::string_view> names) const {
+  return this->names(pluss::msharp::RangeView::Of<std::string_view>(names));
+}
+
+Catalog CatalogLabelAccessor::drop(pluss::msharp::RangeView::Of<std::string_view> names) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().drop(names); });
+}
+
+Catalog CatalogLabelAccessor::drop(std::initializer_list<std::string_view> names) const {
+  return drop(pluss::msharp::RangeView::Of<std::string_view>(names));
+}
+
+// Dropping duplicated or repeated labels removes rows; dropping levels only rewrites the labels.
+Catalog CatalogLabelAccessor::drop(const pluss::table::DataFrame::LabelDropOptions& options) const {
+  if (options.duplicated || options.repeated)
+    return move_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().drop(options); });
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().drop(options); });
+}
+
+Catalog CatalogLabelAccessor::map(const std::function<pluss::table::ShelfValue(const pluss::table::ShelfValue&)>& fn) const {
+  return relabel_rows(base_, [&](const pluss::table::DataFrame& f) { return f.labels().map(fn); });
+}
+
+Stream CatalogLabelAccessor::duplicated(pluss::msharp::RangeView::Of<std::string_view> names, bool keep_first,
+                                        bool keep_last) const {
+  return query_labels(base_, [&](const auto& l) { return as_label_stream(l.duplicated(names, keep_first, keep_last)); });
+}
+
+Stream CatalogLabelAccessor::duplicated(std::initializer_list<std::string_view> names, bool keep_first,
+                                        bool keep_last) const {
+  return duplicated(pluss::msharp::RangeView::Of<std::string_view>(names), keep_first, keep_last);
+}
+
+Stream CatalogLabelAccessor::repeated(pluss::msharp::RangeView::Of<std::string_view> names) const {
+  return query_labels(base_, [&](const auto& l) { return as_label_stream(l.repeated(names)); });
+}
+
+Stream CatalogLabelAccessor::repeated(std::initializer_list<std::string_view> names) const {
+  return repeated(pluss::msharp::RangeView::Of<std::string_view>(names));
+}

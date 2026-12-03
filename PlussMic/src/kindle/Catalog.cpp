@@ -843,13 +843,24 @@ public:
   std::unordered_map<std::string, std::int64_t, CatalogKeyHash, std::equal_to<>> key_to_pos_{};
   std::string title_{};
   std::optional<RaggedPolicy> policy_{};  // the ragged policy the Catalog carries
+  std::optional<LabelLevels> levels_{};   // the named levels of the entry labels (see CatalogLabels.inc)
 };
+
+std::optional<LabelLevels> CatalogLevels::get(const Catalog& catalog) { return catalog.impl_ref_().levels_; }
+
+Catalog CatalogLevels::with(Catalog catalog, std::optional<LabelLevels> levels) {
+  catalog.mut_impl_().levels_ = std::move(levels);
+  return catalog;
+}
 } // namespace detail
 
 
 namespace {
 // A result keeps the ragged policy its source carries.
 Catalog carry_policy(Catalog out, const Catalog& from) {
+  // The label levels go with the policy; they only apply where the labels still join that many levels (see
+  // CatalogLabels.inc), so a result whose labels changed simply has none.
+  if (auto levels = detail::CatalogLevels::get(from)) out = detail::CatalogLevels::with(std::move(out), std::move(levels));
   if (auto policy = from.ragged()) return out.ragged(*policy);
   return out;
 }

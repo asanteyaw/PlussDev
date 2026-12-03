@@ -62,8 +62,21 @@ constexpr KeyToken operator""_k(const char* s, std::size_t n) noexcept {
 }
 } // namespace literals
 
+class Catalog;
+
 namespace detail {
 class CatalogImpl;
+// The named levels of the entry labels, as DataFrame keeps them beside its composite label text: the level names and
+// the separator that joins the levels' values into one label.
+struct LabelLevels {
+  std::vector<std::string> names{};
+  std::string separator{"\x1F"};
+};
+// Reads and sets the label levels a Catalog carries (the label accessor and Registry's bridge use it).
+struct CatalogLevels {
+  static std::optional<LabelLevels> get(const Catalog& catalog);
+  static Catalog with(Catalog catalog, std::optional<LabelLevels> levels);
+};
 }
 
 class CatalogKeyAccessor;
@@ -1073,6 +1086,7 @@ public:
   const_iterator end() const;
 
 private:
+  friend struct detail::CatalogLevels;
   explicit Catalog(pluss::msharp::intrusive_ptr<detail::CatalogImpl> impl);
   // Retired from the public surface -- Catalog::keys(std::string_view) is
   // the public single-key lookup now; this stays as its implementation.
@@ -1105,7 +1119,8 @@ struct CatalogJoinResult {
 // Entry labels of a Catalog: the row labels shared by its keys (the outer
 // union when every key is labelled, positions otherwise). Mirrors
 // DataFrameLabelAccessor: queries return a Stream, label edits a Catalog.
-// Entry labels have no named levels; keys() manages the keys. Edits that keep
+// Entry labels may have named levels (set(keys) makes them; depth, names, part, levels, swap, order, rename, drop and
+// map work on them as DataFrame's do); keys() manages the keys. Edits that keep
 // rows in place (set, reset) relabel each key's entries where they are; edits
 // that move or select rows (sort, align) follow the rows, and a key keeps only
 // the entries it has.
@@ -1122,10 +1137,41 @@ public:
   Catalog set(std::string_view key, bool drop_key = true) const;
   Catalog set(pluss::msharp::RangeView::Of<std::string_view> keys, bool drop_keys = true,
               std::string_view separator = "\x1F") const;
+  Catalog set(std::initializer_list<std::string_view> keys, bool drop_keys = true,
+              std::string_view separator = "\x1F") const {
+    return set(pluss::msharp::RangeView::Of<std::string_view>(keys), drop_keys, separator);
+  }
+  Catalog set(const pluss::table::DataFrame::SetLabelOptions& options) const;
   Catalog reset(std::string entry_key = {}) const;
+  Catalog reset(const pluss::table::DataFrame::ResetLabelOptions& options) const;
   Catalog sort(bool ascending = true, bool nulls_last = true) const;
+  Catalog sort(const pluss::table::DataFrame::SortLabelOptions& options) const;
   Catalog align(const Stream& new_labels) const;
   Catalog align(const Stream& new_labels, std::optional<double> fill) const;
+
+  // Named levels (DataFrame's): one text label may join several levels' values; these read and edit them.
+  std::int64_t depth() const;
+  std::vector<std::string> names() const;
+  Stream part(std::string_view name) const;
+  Stream part(std::int64_t position) const;
+  Catalog levels() const;
+  Catalog swap(std::string_view left, std::string_view right) const;
+  Catalog order(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Catalog order(std::initializer_list<std::string_view> names) const;
+  Catalog rename(pluss::msharp::RangeView::Of<pluss::table::DataFrame::LabelRename> renames) const;
+  Catalog rename(std::initializer_list<pluss::table::DataFrame::LabelRename> renames) const;
+  Catalog names(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Catalog names(std::initializer_list<std::string_view> names) const;
+  Catalog drop(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Catalog drop(std::initializer_list<std::string_view> names) const;
+  Catalog drop(const pluss::table::DataFrame::LabelDropOptions& options) const;
+  Catalog map(const std::function<pluss::table::ShelfValue(const pluss::table::ShelfValue&)>& fn) const;
+  Stream duplicated(pluss::msharp::RangeView::Of<std::string_view> names, bool keep_first = true,
+                    bool keep_last = false) const;
+  Stream duplicated(std::initializer_list<std::string_view> names, bool keep_first = true,
+                    bool keep_last = false) const;
+  Stream repeated(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Stream repeated(std::initializer_list<std::string_view> names) const;
 
   Stream codes() const;
   Stream unite(const Stream& other) const;

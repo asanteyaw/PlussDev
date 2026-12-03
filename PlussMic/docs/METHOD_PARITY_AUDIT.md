@@ -171,7 +171,7 @@ families under different prefixes). Catalog and Registry accessors are checked a
 
 | Accessor | DataFrame | Catalog | Registry | By behavior |
 |---|---|---|---|---|
-| labels() | 32 | 23 | 23 | **Gap in both**: `depth levels names part swap order rename drop` (multi-level case labels) and `map` (transform the labels). `set(fields, drop, separator)` exists in all three, which encodes a multi-level label as one separator-joined text, so the level operations have nothing to act on yet. |
+| labels() | 32 | 32+ | 32+ | **Parity (2026-12-03).** The nine level methods (`depth names part levels swap order rename drop map`), `duplicated`/`repeated` by level names, the brace-list `set({...})` and the `set`/`reset`/`sort` option-struct overloads are on both. Catalog and Registry carry the level names and separator next to the joined label text; the level methods rebuild DataFrame's own level structure on the row frame and call DataFrame's methods, so the results are DataFrame's. A carried level set only applies while every label still splits into that many parts. |
 | feataxis() / keyaxis() / fieldaxis() | 8 | 8 | 12 | Parity. Registry adds `kind mixed nulls empty` (selecting fields by payload kind: mixed-kind bookkeeping, allowed). |
 | cast() | 4 | 4 | 4 | Parity. |
 | nt() | 24 | 24 | 19 | Catalog parity. **Registry lacks** `extract findall indicate partition split` (each makes new fields from one text field: Catalog's, per Note field; R11). |
@@ -182,10 +182,9 @@ families under different prefixes). Catalog and Registry accessors are checked a
 | sql() | yes | yes | yes | Parity (R7); no `prep_sql` on any. |
 | group() / sort() builders | yes | yes | group yes, sort none | Group parity (R8); the sort builder is R9. |
 
-What this adds to the list of gaps: the label accessor's multi-level and `map` operations (needs a decision: Catalog and
-Registry model a multi-level label as one joined text today, so either they gain level operations on that encoding or a
-real multi-level label first), `nt()` expansions and `tl().span` and `loc` on Registry (R11), `pick(CasePick)`
-on both, and the time-series accessor on Registry (R10).
+What remains from the accessor audit: `nt()` expansions, `tl().span` and `loc` on Registry (R11), and the time-series
+accessor on Registry (R10). `case_study()` stays DataFrame's (decision 2026-12-03): Catalog and Registry cover its jobs
+with `slice`, `take`, `where`/`filter` and `loc`, and neither gets a `pick(CasePick)` accessor.
 
 Not compared here: the parameter lists of the shared method names (signatures), which the earlier return-type scan
 covered only for the three types' own methods.

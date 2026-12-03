@@ -1042,6 +1042,65 @@ void test_grouping() {
   expect(passed.nfields() == 2 && passed.fields(passed.fields().back()).size() == 2, "so does one passed to group");
 }
 
+// Named levels of the state labels: Catalog's, which are DataFrame's, on a registry (mixed fields included).
+void test_label_levels() {
+  const auto text = [](std::vector<std::string> v) { return Stream::from_shelf(text_shelf(std::move(v))); };
+  const Catalog base(std::vector<std::pair<std::string, Stream>>{
+      {"region", text({"n", "n", "s", "s", "n"})}, {"city", text({"a", "b", "a", "c", "a"})},
+      {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5}))},
+      {"w", Stream(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50}))}});
+  const auto ct = base.labels().set({"region", "city"});
+  const auto rg = base.scribbelize().labels().set({"region", "city"});
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+    expect(got.labels().names() == want.labels().names(), std::string(what) + ": same level names");
+    expect(got.labels().values().kindelize().fingerprint() == want.labels().values().fingerprint(),
+           std::string(what) + ": same labels");
+  };
+  expect(rg.labels().names() == ct.labels().names() && rg.labels().depth() == ct.labels().depth(), "names and depth");
+  expect(rg.labels().names() == std::vector<std::string>({"region", "city"}), "the level names are the fields' names");
+  expect(rg.labels().part("city").size() == 5 && rg.labels().part(std::int64_t{0}).size() == 5, "part by name and position");
+  expect(rg.labels().levels().nfields() == ct.labels().levels().nkeys(), "levels is a registry of the level columns");
+  same(rg.labels().swap("region", "city"), ct.labels().swap("region", "city"), "swap");
+  same(rg.labels().order({"city", "region"}), ct.labels().order({"city", "region"}), "order");
+  same(rg.labels().rename({{"region", "area"}}), ct.labels().rename({{"region", "area"}}), "rename");
+  same(rg.labels().names({"r", "c"}), ct.labels().names({"r", "c"}), "names(new)");
+  same(rg.labels().drop({"city"}), ct.labels().drop({"city"}), "drop a level");
+  pluss::table::DataFrame::LabelDropOptions repeats;
+  repeats.names = {"region"};
+  repeats.duplicated = true;
+  same(rg.labels().drop(repeats), ct.labels().drop(repeats), "drop duplicated labels");
+  expect(rg.labels().swap("region", "city").labels().names() == std::vector<std::string>({"city", "region"}),
+         "the swapped registry carries the new level order");
+  const std::vector<std::string_view> region{"region"};
+  expect(rg.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size() == 5, "duplicated by level");
+  expect_pluss_error([&] { (void)rg.labels().swap("region", "zzz"); }, "an unknown level raises");
+  expect_pluss_error([&] { (void)rg.labels().map([](const pluss::table::ShelfValue& v) { return v; }); },
+                     "map refuses structured labels, as DataFrame does");
+  // Plain labels have no levels; map works on them.
+  const auto plain = base.scribbelize().labels().set(Slot::from_shelf(text_shelf({"a", "b", "c", "d", "e"})));
+  expect(plain.labels().names().empty(), "plain labels have no named levels");
+  expect(plain.labels().map([](const pluss::table::ShelfValue& v) { return v; }).labels().values().size() == 5, "map on plain labels");
+
+  // A registry with a field of mixed kinds: the level operations touch only the labels.
+  auto unlabelled = base.scribbelize();
+  unlabelled.set("m") = Slot::mix({1.5, "two", 3.0, "four", 5.0});
+  const auto mixed = unlabelled.labels().set({"region", "city"});
+  expect(mixed.labels().names() == std::vector<std::string>({"region", "city"}), "mixed: names");
+  const auto swapped = mixed.labels().swap("region", "city");
+  expect(swapped.labels().names() == std::vector<std::string>({"city", "region"}) && swapped.fields("m").size() == 5 &&
+             swapped.fields("m").ptype() == "Mixed",
+         "mixed: swap keeps the mixed field and its cells");
+  expect(mixed.labels().drop(repeats).fields("m").size() == mixed.labels().drop(repeats).fields("v").size(),
+         "mixed: dropping duplicated labels removes the same states from every field");
+  // Levels survive the row operations that keep the labels.
+  expect(rg.head(3).labels().names() == std::vector<std::string>({"region", "city"}), "a selection keeps the levels");
+  expect(rg.add(1.0).labels().names() == std::vector<std::string>({"region", "city"}), "an element-wise operation keeps them");
+}
+
 }  // namespace
 
 int main() {
@@ -1058,6 +1117,7 @@ int main() {
     test_reshape_operations();
     test_sql();
     test_grouping();
+    test_label_levels();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

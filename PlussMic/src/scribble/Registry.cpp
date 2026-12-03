@@ -252,6 +252,9 @@ public:
     labels_.resize(slots_.size());
   }
 
+  // The named levels of the state labels (see Catalog's CatalogLabels.inc); they only apply where the labels still join
+  // that many levels.
+  std::optional<pluss::kindle::detail::LabelLevels> levels_{};
   // Field i's state labels (absent when the field has none), parallel to slots_.
   std::vector<std::optional<pluss::table::Shelf>> labels_{};
   std::vector<std::string> keys_{};

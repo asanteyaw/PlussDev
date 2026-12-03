@@ -847,8 +847,39 @@ public:
   Registry set(std::string_view field, bool drop_field = true) const;
   Registry set(pluss::msharp::RangeView::Of<std::string_view> fields, bool drop_fields = true,
                std::string_view separator = "\x1F") const;
+  Registry set(std::initializer_list<std::string_view> fields, bool drop_fields = true,
+               std::string_view separator = "\x1F") const {
+    return set(pluss::msharp::RangeView::Of<std::string_view>(fields), drop_fields, separator);
+  }
+  Registry set(const pluss::table::DataFrame::SetLabelOptions& options) const;
   Registry reset(std::string state_field = {}) const;
+  Registry reset(const pluss::table::DataFrame::ResetLabelOptions& options) const;
   Registry sort(bool ascending = true, bool nulls_last = true) const;
+  Registry sort(const pluss::table::DataFrame::SortLabelOptions& options) const;
+
+  // Named levels (DataFrame's): one text label may join several levels' values; these read and edit them.
+  std::int64_t depth() const;
+  std::vector<std::string> names() const;
+  Slot part(std::string_view name) const;
+  Slot part(std::int64_t position) const;
+  Registry levels() const;
+  Registry swap(std::string_view left, std::string_view right) const;
+  Registry order(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Registry order(std::initializer_list<std::string_view> names) const;
+  Registry rename(pluss::msharp::RangeView::Of<pluss::table::DataFrame::LabelRename> renames) const;
+  Registry rename(std::initializer_list<pluss::table::DataFrame::LabelRename> renames) const;
+  Registry names(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Registry names(std::initializer_list<std::string_view> names) const;
+  Registry drop(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Registry drop(std::initializer_list<std::string_view> names) const;
+  Registry drop(const pluss::table::DataFrame::LabelDropOptions& options) const;
+  Registry map(const std::function<pluss::table::ShelfValue(const pluss::table::ShelfValue&)>& fn) const;
+  Slot duplicated(pluss::msharp::RangeView::Of<std::string_view> names, bool keep_first = true,
+                  bool keep_last = false) const;
+  Slot duplicated(std::initializer_list<std::string_view> names, bool keep_first = true,
+                  bool keep_last = false) const;
+  Slot repeated(pluss::msharp::RangeView::Of<std::string_view> names) const;
+  Slot repeated(std::initializer_list<std::string_view> names) const;
   Registry align(const Slot& new_labels) const;
   // A label the registry does not have becomes a state holding `fill` in every field (any kind of value).
   Registry align(const Slot& new_labels, const pluss::mic::FillValue& fill) const;
