@@ -52,6 +52,7 @@ struct RowView;
 class RegistrySqlAccessor;
 class RegistryGroupBuilder;
 class RegistrySortBuilder;
+class RegistrySearchAccessor;
 class RegistryTimeSeriesAccessor;
 class RegistryTsWindowAccessor;
 class RegistryTsResampler;
@@ -261,6 +262,12 @@ public:
   Registry tail(std::int64_t n = 5) const;
   Registry slice(std::int64_t start, std::int64_t stop) const;
   Registry take(std::span<const std::int64_t> indices) const;
+  // Row selection (DataFrame's case_study, for ragged fields and mixed kinds): by position, by label, by label range, by
+  // flags, by whether fields reach a state, or by the kind of a field's cell. slice, take, filter and where offer parts of
+  // what it offers.
+  RegistrySearchAccessor search() const;
+  // A new registry holding its own copies of every field.
+  Registry copy() const;
   Registry take(const std::vector<std::int64_t>& indices) const;
   Registry sample(std::int64_t n, std::optional<std::uint64_t> random_state = std::nullopt) const;
   // Row-coherent selection and order (R5): a state position across all fields is a row; states match by label when
@@ -313,6 +320,7 @@ public:
   std::pair<Registry, Registry> split(double frac, Axis axis, bool shuffle = false) const;
   std::pair<Registry, Registry> split(double frac, std::uint64_t random_state, Axis axis = Axis::State,
                                       bool shuffle = true) const;
+  std::pair<Registry, Registry> split(double frac, const pluss::table::DataFrame::SplitOptions& options) const;
   // The states with a null in any field (`all`: in every field); with Axis::Field the fields that have one. The state
   // axis needs fields of one kind each.
   Registry shownull(Axis axis = Axis::State, bool all = false) const;
@@ -1010,6 +1018,72 @@ private:
   Make make_;
 };
 
+// Row selection on a Registry, as DataFrame's case_study() does on a frame, for fields that need not have the same states
+// and may hold cells of several kinds. A row is a state position across the fields (by label when every field is
+// labelled, by position from the head otherwise); each field keeps only the states it has in the rows chosen, and an
+// absent state is never turned into a null. It only reads labels, positions and which cells exist, so any kinds go.
+// slice, take, filter and where on Registry offer parts of what this offers (and this accessor calls them).
+class RegistrySearchAccessor {
+public:
+  explicit RegistrySearchAccessor(Registry base);
+
+  // By position.
+  Registry at(std::int64_t row) const;
+  Registry slice(std::int64_t start, std::int64_t stop) const;
+  Registry take(std::span<const std::int64_t> rows) const;
+  Registry take(std::initializer_list<std::int64_t> rows) const;
+  Registry take(pluss::msharp::RangeView::Int rows) const;
+
+  // By label: the rows whose label is `value` or one of `values`.
+  Registry labels(std::string_view value) const;
+  Registry labels(const char* value) const { return labels(std::string_view(value)); }
+  Registry labels(std::int64_t value) const;
+  template <std::integral Integer>
+    requires(!std::same_as<std::remove_cv_t<Integer>, bool> && !std::same_as<std::remove_cv_t<Integer>, std::int64_t>)
+  Registry labels(Integer value) const {
+    return labels(static_cast<std::int64_t>(value));
+  }
+  Registry labels(double value) const;
+  Registry labels(std::initializer_list<std::string_view> values) const;
+  Registry labels(pluss::msharp::RangeView::Of<std::string_view> values) const;
+  Registry labels(std::initializer_list<std::int64_t> values) const;
+  Registry labels(pluss::msharp::RangeView::Of<std::int64_t> values) const;
+  Registry labels(const Slot& values) const;
+
+  // By label range: the rows from label `start` to label `stop`, both included.
+  Registry span(std::string_view start, std::string_view stop) const;
+  Registry span(const char* start, const char* stop) const { return span(std::string_view(start), std::string_view(stop)); }
+  Registry span(std::int64_t start, std::int64_t stop) const;
+  template <std::integral Start, std::integral Stop>
+    requires(!std::same_as<std::remove_cv_t<Start>, bool> && !std::same_as<std::remove_cv_t<Stop>, bool> &&
+             (!std::same_as<std::remove_cv_t<Start>, std::int64_t> || !std::same_as<std::remove_cv_t<Stop>, std::int64_t>))
+  Registry span(Start start, Stop stop) const {
+    return span(static_cast<std::int64_t>(start), static_cast<std::int64_t>(stop));
+  }
+  Registry span(double start, double stop) const;
+  Registry span(const Slot& start, const Slot& stop) const;
+
+  // By flags: the rows where `flags` is true (one flag per row).
+  Registry where(const pluss::Series& flags) const;
+  Registry where(const Slot& flags) const;
+
+  // DataFrame's composite selection.
+  Registry pick(const pluss::table::DataFrame::CasePick& pick) const;
+
+  // What ragged fields add: the rows every named field reaches (`all`), or any of them; the rows none of them reaches
+  // (`all`), or at least one of them does not.
+  Registry present(pluss::msharp::RangeView::Of<std::string_view> fields, bool all = true) const;
+  Registry present(std::initializer_list<std::string_view> fields, bool all = true) const;
+  Registry absent(pluss::msharp::RangeView::Of<std::string_view> fields, bool all = true) const;
+  Registry absent(std::initializer_list<std::string_view> fields, bool all = true) const;
+
+  // What mixed kinds add: the rows where `field` has a cell of this kind (a null cell has none).
+  Registry kind(std::string_view field, SlotKind kind) const;
+
+private:
+  Registry base_{};
+};
+
 class RegistryFieldAxisAccessor {
 public:
   explicit RegistryFieldAxisAccessor(Registry base);
@@ -1160,6 +1234,15 @@ public:
                  std::int64_t step = 1) const;
   Registry normalize(pluss::table::UnicodeForm form = pluss::table::UnicodeForm::NFC) const;
   Registry encode(std::string_view encoding = "base64") const;
+  // The text expansions take one field (select it with fields({...}).nt()), as DataFrame's do, and give the new fields:
+  // the field's text one-kind, so a field of mixed kinds raises, naming it.
+  Registry findall(std::string_view pattern) const;
+  Registry findall(std::string_view pattern, const pluss::table::TextOptions& options) const;
+  Registry split(std::string_view delimiter, std::int64_t limit = -1, std::string prefix = "part") const;
+  Registry split(std::string_view pattern, const pluss::table::TextOptions& options) const;
+  Registry partition(std::string_view separator, std::string prefix = "part") const;
+  Registry indicate(std::string_view delimiter = "|", std::string prefix = "") const;
+  Registry extract(std::string_view pattern, pluss::msharp::RangeView::Of<std::string_view> names = {}) const;
   Registry replace(std::string_view from, std::string_view to) const;
   Registry replace(std::string_view from,
                    std::string_view to,
@@ -1195,6 +1278,13 @@ public:
   Registry fmt(std::string_view pattern) const;
   Registry iso() const;
   Registry epoch(pluss::table::TimeUnit unit = pluss::table::TimeUnit::Nanos) const;
+  // The time from each selected timeline field to `other` (a slot, a timeline, or the matching fields of another registry).
+  Registry span(const Slot& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Registry span(const Slot& other, pluss::table::TimeUnit unit) const;
+  Registry span(const pluss::Timeline& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Registry span(const pluss::Timeline& other, pluss::table::TimeUnit unit) const;
+  Registry span(const Registry& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Registry span(const Registry& other, pluss::table::TimeUnit unit) const;
   Registry floor(std::string_view unit) const;
   Registry ceil(std::string_view unit) const;
   Registry round(std::string_view unit) const;

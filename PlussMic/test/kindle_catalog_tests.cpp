@@ -4023,21 +4023,21 @@ void test_catalog_loc() {
     if (!ok) std::cerr << "catalog:\n" << got << "\nframe:\n" << d << "\n";
     expect(ok, std::string("loc matches DataFrame's case selection: ") + std::string(what));
   };
-  same(ct.loc("q"), df.case_study().labels("q"), "one label");
-  same(ct.loc({"s", "p"}), df.case_study().labels({"s", "p"}), "several labels");
-  same(ct.loc("q", "s"), df.case_study().span("q", "s"), "from one label to another");
-  same(ct.loc(Stream(text_note({"r"}))), df.case_study().labels(Shelf(text_note({"r"}))), "labels as a stream");
+  same(ct.search().labels("q"), df.case_study().labels("q"), "one label");
+  same(ct.search().labels({"s", "p"}), df.case_study().labels({"s", "p"}), "several labels");
+  same(ct.search().span("q", "s"), df.case_study().span("q", "s"), "from one label to another");
+  same(ct.search().labels(Stream(text_note({"r"}))), df.case_study().labels(Shelf(text_note({"r"}))), "labels as a stream");
   const auto unlabelled = DataFrame({{"v", Shelf(pluss::make_series(std::vector<double>{5, 6, 7}))}}).kindelize();
-  expect(unlabelled.loc(1).keys("v").as_series().items<double>() == std::vector<double>({6}),
+  expect(unlabelled.search().labels(1).keys("v").as_series().items<double>() == std::vector<double>({6}),
          "an integer label (a default position label) selects that row");
 
   // Ragged, labelled: w has only q and s.
   const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
       {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4})).with_label(Shelf(text_note({"p", "q", "r", "s"})))},
       {"w", Stream(pluss::make_series(std::vector<double>{20, 40})).with_label(Shelf(text_note({"q", "s"})))}});
-  const auto at_r = ragged.loc("r");
+  const auto at_r = ragged.search().labels("r");
   expect(at_r.keys("v").size() == 1 && at_r.keys("w").size() == 0, "row r: v has an entry, w has none");
-  const auto from_q = ragged.loc("q", "s");
+  const auto from_q = ragged.search().span("q", "s");
   expect(from_q.keys("v").as_series().items<double>() == std::vector<double>({2, 3, 4}) &&
              from_q.keys("w").as_series().items<double>() == std::vector<double>({20, 40}),
          "rows q to s: each key keeps its own entries in them");
@@ -4231,7 +4231,7 @@ void test_catalog_padding_values() {
   auto interp = RaggedPolicy::defaults(pol::Operation::Rows);
   interp.absent = pol::Absent::Interpolate;
   interp.alignment = pol::Matching::Label;  // a carried policy is literal: say how keys line up
-  expect(by_text.ragged(interp).loc("q").keys("w").as_series().items<double>() == std::vector<double>({20}),
+  expect(by_text.ragged(interp).search().labels("q").keys("w").as_series().items<double>() == std::vector<double>({20}),
          "a carried Interpolate pads w at q with 20");
   auto group_interp = RaggedPolicy::defaults(pol::Operation::Reduce);
   group_interp.absent = pol::Absent::Interpolate;
@@ -4444,6 +4444,13 @@ void test_catalog_label_levels() {
   };
   expect(ct.labels().depth() == dl.labels().depth(), "depth is DataFrame's (how many leading levels are in order)");
   expect(ct.labels().names() == dl.labels().names(), "names");
+  {
+    // search().pick is DataFrame's composite selection, on the levels the labels carry.
+    DataFrame::CasePick by_level;
+    by_level.label = "region";
+    by_level.value = "n";
+    same(ct.search().pick(by_level), dl.case_study().pick(by_level), "pick by a level's value");
+  }
   expect(ct.labels().names() == std::vector<std::string>({"region", "city"}), "the level names are the keys' names");
   expect(ct.labels().part("city").fingerprint() == Catalog(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
                                                     {"p", pluss::kindle::Stream::from_shelf(dl.labels().part("city"))}})
@@ -4484,6 +4491,42 @@ void test_catalog_label_levels() {
   expect(ct.labels().set(pluss::kindle::Stream::from_shelf(Shelf(pluss::make_note(std::vector<std::string>{"a", "b", "c", "d", "e"}))))
                  .labels().names().empty(),
          "plain labels have no named levels");
+}
+
+// search(): DataFrame's case_study() for keys that need not have the same rows, plus what raggedness adds.
+void test_catalog_search() {
+  using pluss::kindle::Catalog;
+  using pluss::kindle::Stream;
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20, 30}))}});
+  const auto search = ragged.search();
+  expect(search.at(1).keys("a").as_series().items<double>() == std::vector<double>({2}) &&
+             search.at(1).keys("b").as_series().items<double>() == std::vector<double>({20}),
+         "at takes one row of every key that has it");
+  expect(search.at(4).keys("b").size() == 0 && search.at(4).keys("a").size() == 1, "a key that does not reach the row has nothing there");
+  expect(search.at(-1).keys("a").as_series().items<double>() == std::vector<double>({5}), "at counts from the end");
+  expect_pluss_error([&] { (void)search.at(9); }, "at refuses a row that does not exist");
+  expect(search.take({0, 2}).keys("a").as_series().items<double>() == std::vector<double>({1, 3}), "take by a list");
+  expect(search.slice(1, 3).keys("a").size() == 2 && search.slice(1, 3).keys("b").size() == 2, "slice offers Catalog's own");
+  expect(search.where(Stream(pluss::make_series(std::vector<bool>{true, false, true, false, true}))).keys("a").size() == 3,
+         "where by flags");
+
+  // What ragged keys add: which rows a key reaches.
+  const auto reached = search.present({"b"});
+  expect(reached.keys("a").size() == 3 && reached.keys("b").size() == 3, "present: the rows b reaches");
+  const auto missed = search.absent({"b"});
+  expect(missed.keys("a").size() == 2 && missed.keys("b").size() == 0, "absent: the rows b does not reach");
+  expect(search.present({"a", "b"}, false).keys("a").size() == 5, "present, any: the rows at least one of them reaches");
+  expect(search.absent({"a", "b"}, false).keys("a").size() == 2, "absent, any: the rows at least one does not reach");
+  expect(search.absent({"a", "b"}).keys("a").size() == 0, "absent, all: no row is outside both");
+  expect_pluss_error([&] { (void)search.present({"zzz"}); }, "an unknown key raises");
+  // An absent entry is not a null: a null entry is still reached.
+  const Catalog holes(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{1, 2, 3}), pluss::make_series(std::vector<bool>{true, false, true}))},
+      {"y", Stream(pluss::make_series(std::vector<double>{4}))}});
+  expect(holes.search().present({"x"}).keys("x").size() == 3, "a null entry is present");
+  expect(holes.search().absent({"y"}).keys("x").size() == 2, "y reaches only the first row");
 }
 
 int main(int argc, char** argv) {
@@ -4535,6 +4578,7 @@ int main(int argc, char** argv) {
     test_catalog_binary_wide();
     test_catalog_rows();
     test_catalog_label_levels();
+    test_catalog_search();
     test_catalog_labels();
     test_catalog_reshape();
     test_catalog_sql();

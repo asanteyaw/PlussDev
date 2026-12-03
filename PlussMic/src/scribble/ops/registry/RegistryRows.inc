@@ -320,3 +320,114 @@ Registry Registry::dropnull(const pluss::table::DataFrame::DropOptions& options)
   return registry_drop(*this, "Registry::dropnull", [](const Slot& s) { return s.isnull(); }, options.features,
                        options.all, options.threshold, options.axis == pluss::table::Axis::Feature);
 }
+
+// ---- loc, copy, split(options) -----------------------------------------------------------------------------------
+
+Registry Registry::copy() const {
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  return RegistryAccess::each(*this, [](detail::RegistryField f) -> std::optional<detail::RegistryField> {
+    std::vector<std::int64_t> all(static_cast<std::size_t>(f.slot.size()));
+    std::iota(all.begin(), all.end(), std::int64_t{0});
+    f.slot = f.slot.take(all);
+    return f;
+  });
+}
+
+std::pair<Registry, Registry> Registry::split(double frac, const pluss::table::DataFrame::SplitOptions& options) const {
+  const auto axis = options.axis == pluss::table::Axis::Feature ? Axis::Field : Axis::State;
+  return options.random_state ? split(frac, *options.random_state, axis, options.shuffle)
+                              : split(frac, axis, options.shuffle);
+}
+
+// ---- search(): row selection on Catalog's accessor ---------------------------------------------------------------
+
+RegistrySearchAccessor Registry::search() const {
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  return RegistrySearchAccessor(*this);
+}
+
+RegistrySearchAccessor::RegistrySearchAccessor(Registry base) : base_(std::move(base)) {}
+
+namespace {
+template <typename Call>
+Registry searched(const Registry& registry, std::string_view where, Call&& call) {
+  return RegistryAccess::rows(registry, [&](const RowView& v) { return call(v.catalog.search()); }, where);
+}
+}  // namespace
+
+Registry RegistrySearchAccessor::at(std::int64_t row) const {
+  return searched(base_, "Registry::search().at", [&](const auto& s) { return s.at(row); });
+}
+
+// slice, take and where are Registry's own (the same code); search() offers them with the rest.
+Registry RegistrySearchAccessor::slice(std::int64_t start, std::int64_t stop) const { return base_.slice(start, stop); }
+Registry RegistrySearchAccessor::take(std::span<const std::int64_t> rows) const { return base_.take(rows); }
+Registry RegistrySearchAccessor::take(std::initializer_list<std::int64_t> rows) const {
+  return base_.take(std::span<const std::int64_t>(rows.begin(), rows.size()));
+}
+Registry RegistrySearchAccessor::take(pluss::msharp::RangeView::Int rows) const {
+  const std::vector<std::int64_t> list(rows.begin(), rows.end());
+  return base_.take(std::span<const std::int64_t>(list));
+}
+Registry RegistrySearchAccessor::where(const pluss::Series& flags) const { return base_.filter(flags); }
+Registry RegistrySearchAccessor::where(const Slot& flags) const { return base_.filter(flags); }
+
+#define PLUSS_REGISTRY_SEARCH(method, params, args)                                                                 \
+  Registry RegistrySearchAccessor::method params const {                                                            \
+    return searched(base_, "Registry::search()." #method, [&](const auto& s) { return s.method args; });          \
+  }
+PLUSS_REGISTRY_SEARCH(labels, (std::string_view value), (value))
+PLUSS_REGISTRY_SEARCH(labels, (std::int64_t value), (value))
+PLUSS_REGISTRY_SEARCH(labels, (double value), (value))
+PLUSS_REGISTRY_SEARCH(labels, (std::initializer_list<std::string_view> values), (values))
+PLUSS_REGISTRY_SEARCH(labels, (pluss::msharp::RangeView::Of<std::string_view> values), (values))
+PLUSS_REGISTRY_SEARCH(labels, (std::initializer_list<std::int64_t> values), (values))
+PLUSS_REGISTRY_SEARCH(labels, (pluss::msharp::RangeView::Of<std::int64_t> values), (values))
+PLUSS_REGISTRY_SEARCH(span, (std::string_view start, std::string_view stop), (start, stop))
+PLUSS_REGISTRY_SEARCH(span, (std::int64_t start, std::int64_t stop), (start, stop))
+PLUSS_REGISTRY_SEARCH(span, (double start, double stop), (start, stop))
+PLUSS_REGISTRY_SEARCH(pick, (const pluss::table::DataFrame::CasePick& pick), (pick))
+#undef PLUSS_REGISTRY_SEARCH
+
+Registry RegistrySearchAccessor::labels(const Slot& values) const {
+  const auto stream = RegistryAccess::stream(values, Policy::Kinds{}, "Registry::search().labels");
+  return searched(base_, "Registry::search().labels", [&](const auto& s) { return s.labels(stream); });
+}
+
+Registry RegistrySearchAccessor::span(const Slot& start, const Slot& stop) const {
+  const auto from = RegistryAccess::stream(start, Policy::Kinds{}, "Registry::search().span");
+  const auto to = RegistryAccess::stream(stop, Policy::Kinds{}, "Registry::search().span");
+  return searched(base_, "Registry::search().span", [&](const auto& s) { return s.span(from, to); });
+}
+
+Registry RegistrySearchAccessor::present(pluss::msharp::RangeView::Of<std::string_view> fields, bool all) const {
+  return searched(base_, "Registry::search().present", [&](const auto& s) { return s.present(fields, all); });
+}
+Registry RegistrySearchAccessor::present(std::initializer_list<std::string_view> fields, bool all) const {
+  return present(pluss::msharp::RangeView::Of<std::string_view>(fields), all);
+}
+Registry RegistrySearchAccessor::absent(pluss::msharp::RangeView::Of<std::string_view> fields, bool all) const {
+  return searched(base_, "Registry::search().absent", [&](const auto& s) { return s.absent(fields, all); });
+}
+Registry RegistrySearchAccessor::absent(std::initializer_list<std::string_view> fields, bool all) const {
+  return absent(pluss::msharp::RangeView::Of<std::string_view>(fields), all);
+}
+
+// The rows where the field has a cell of this kind: the rows it reaches, less those whose cell is another kind or null.
+Registry RegistrySearchAccessor::kind(std::string_view field, SlotKind wanted) const {
+  PLUSS_CHECK(base_.contains(field), "Registry::search().kind: unknown field '" + std::string(field) + "'", field,
+              base_.fields());
+  const auto reached = present({field});
+  return registry_drop(
+      reached, "Registry::search().kind",
+      [&](const Slot& slot) {
+        std::vector<bool> other(static_cast<std::size_t>(slot.size()));
+        for (std::int64_t i = 0; i < slot.size(); ++i) {
+          const SlotValue cell(detail::slot_at(slot, i));
+          other[static_cast<std::size_t>(i)] = cell.is_null() || cell.kind() != wanted;
+        }
+        return Slot(pluss::make_series(std::move(other)));
+      },
+      {std::string(field)}, true, -1, false);
+}
+

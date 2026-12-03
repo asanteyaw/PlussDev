@@ -1223,6 +1223,115 @@ void test_time_series() {
   expect(mixed.kinds(pluss::scribble::Policy::series_only).ts().diff().contains("m"), "a carried kinds policy does too");
 }
 
+// R11: the small gaps: loc, copy, split(options), the text expansions and tl().span.
+void test_small_gaps() {
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  // loc selects states by label.
+  const Catalog tagged(std::vector<std::pair<std::string, Stream>>{
+      {"a", labelled({1, 2, 3, 4}, {"w", "x", "y", "z"})}, {"b", labelled({10, 20, 30}, {"x", "y", "z"})}});
+  const auto rt = tagged.scribbelize();
+  same(rt.search().labels("y"), tagged.search().labels("y"), "loc one label");
+  same(rt.search().labels({"x", "z"}), tagged.search().labels({"x", "z"}), "loc several labels");
+  same(rt.search().span("x", "y"), tagged.search().span("x", "y"), "loc a range of labels");
+  same(rt.search().labels(Slot::from_shelf(text_shelf({"z", "w"}))), tagged.search().labels(Stream::from_shelf(text_shelf({"z", "w"}))), "loc labels from a slot");
+  expect_pluss_error([&] { (void)rt.search().span(std::int64_t{1}, std::int64_t{2}); }, "loc refuses a label the states do not have, as Catalog does");
+
+  // copy is a registry of its own with the same content.
+  const auto duplicate = rt.copy();
+  expect(duplicate.equals(rt) && duplicate.fields() == rt.fields(), "copy has the same fields and cells");
+  expect(duplicate.labels().has() == rt.labels().has(), "copy keeps the labels");
+
+  // split(options) is DataFrame's SplitOptions.
+  const Catalog flat(std::vector<std::pair<std::string, Stream>>{
+      {"p", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5}))}, {"q", Stream(pluss::make_series(std::vector<double>{6, 7, 8, 9, 10}))}});
+  const auto rf = flat.scribbelize();
+  pluss::table::DataFrame::SplitOptions rows;
+  const auto [a1, a2] = rf.split(0.6, rows);
+  const auto [b1, b2] = rf.split(0.6);
+  expect(a1.equals(b1) && a2.equals(b2), "split(options) with the defaults is split(frac)");
+  pluss::table::DataFrame::SplitOptions by_field;
+  by_field.axis = pluss::table::Axis::Feature;
+  const auto [f1, f2] = rf.split(0.5, by_field);
+  expect(f1.nfields() + f2.nfields() == 2, "split(options) along the fields splits the fields");
+  pluss::table::DataFrame::SplitOptions seeded;
+  seeded.shuffle = true;
+  seeded.random_state = 11;
+  const auto [s1, s2] = rf.split(0.6, seeded);
+  const auto [t1, t2] = rf.split(0.6, std::uint64_t{11});
+  expect(s1.equals(t1) && s2.equals(t2), "split(options) with a seed is the seeded split");
+
+  // The text expansions take one field and make new ones; they are Catalog's.
+  const Catalog words(std::vector<std::pair<std::string, Stream>>{
+      {"t", Stream::from_shelf(text_shelf({"a-b", "c-d", "e-f"}))}, {"n", Stream(pluss::make_series(std::vector<double>{1, 2, 3}))}});
+  const auto rw = words.scribbelize();
+  same(rw.fields({"t"}).nt().split("-"), words.keys({"t"}).nt().split("-"), "split");
+  same(rw.fields({"t"}).nt().partition("-"), words.keys({"t"}).nt().partition("-"), "partition");
+  same(rw.fields({"t"}).nt().extract("(\\w)-(\\w)", {"left", "right"}), words.keys({"t"}).nt().extract("(\\w)-(\\w)", {"left", "right"}), "extract");
+  same(rw.fields({"t"}).nt().indicate("-"), words.keys({"t"}).nt().indicate("-"), "indicate");
+  same(rw.fields({"t"}).nt().findall("[a-z]"), words.keys({"t"}).nt().findall("[a-z]"), "findall");
+  expect_pluss_error([&] { (void)rw.nt().split("-"); }, "an expansion takes exactly one field");
+  Registry mixed({{"t", Slot::mix({"a-b", 1.0, "c-d"})}});
+  expect_pluss_error([&] { (void)mixed.nt().split("-"); }, "an expansion of a field of mixed kinds raises");
+
+  // tl().span: the time from a timeline field to another instant.
+  const Catalog times(std::vector<std::pair<std::string, Stream>>{
+      {"when", Stream(pluss::make_timeline({"2024-01-01T00:00:00Z", "2024-01-03T00:00:00Z"}))}});
+  const auto target = pluss::make_timeline({"2024-01-10T00:00:00Z", "2024-01-10T00:00:00Z"});
+  same(times.scribbelize().fields({"when"}).tl().span(target, pluss::table::TimeUnit::Days),
+       times.keys({"when"}).tl().span(target, pluss::table::TimeUnit::Days), "span to a timeline");
+  same(times.scribbelize().tl().span(times.scribbelize(), pluss::table::TimeUnit::Seconds),
+       times.tl().span(times, pluss::table::TimeUnit::Seconds), "span to another registry");
+}
+
+// search(): row selection on a registry with ragged fields and mixed kinds.
+void test_search() {
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"a", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4, 5}))},
+      {"b", Stream(pluss::make_series(std::vector<double>{10, 20, 30}))}});
+  const auto rg = ragged.scribbelize();
+  const auto search = rg.search();
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  same(search.at(1), ragged.search().at(1), "at");
+  same(search.take({0, 2}), ragged.search().take({0, 2}), "take");
+  same(search.slice(1, 3), ragged.search().slice(1, 3), "slice");
+  same(search.present({"b"}), ragged.search().present({"b"}), "present");
+  same(search.absent({"b"}), ragged.search().absent({"b"}), "absent");
+  same(search.present({"a", "b"}, false), ragged.search().present({"a", "b"}, false), "present, any");
+  expect(search.at(4).fields("b").size() == 0 && search.at(4).fields("a").size() == 1, "a field that does not reach the row has none");
+
+  // Mixed kinds: the selection reads positions, labels and which cells exist, so it takes any kinds.
+  Registry mixed({{"m", Slot::mix({1.5, "two", 3.0, pluss::series::null, 5.0})},
+                  {"v", Slot(pluss::make_series(std::vector<double>{10, 20, 30, 40, 50}))}});
+  expect(mixed.search().at(1).fields("m").ptype() == "Note" && number_at(mixed.search().at(1).fields("v"), 0) == 20.0, "at on a mixed field");
+  expect(mixed.search().take({4, 0}).fields("m").size() == 2, "take on a mixed field");
+  const auto numbers_only = mixed.search().kind("m", pluss::scribble::SlotKind::Series);
+  expect(numbers_only.fields("m").size() == 3 && numbers(numbers_only.fields("v")) == std::vector<double>({10, 30, 50}),
+         "kind: the rows where m has a number; v follows");
+  const auto texts_only = mixed.search().kind("m", pluss::scribble::SlotKind::Note);
+  expect(texts_only.fields("m").size() == 1 && numbers(texts_only.fields("v")) == std::vector<double>({20}), "kind: the rows where m has text");
+  expect(mixed.search().kind("m", pluss::scribble::SlotKind::Duration).fields("m").size() == 0, "kind: no such cell, no rows");
+  expect_pluss_error([&] { (void)mixed.search().kind("zzz", pluss::scribble::SlotKind::Series); }, "kind: an unknown field raises");
+
+  // By label.
+  const Catalog tagged(std::vector<std::pair<std::string, Stream>>{
+      {"a", labelled({1, 2, 3, 4}, {"w", "x", "y", "z"})}, {"b", labelled({10, 20, 30}, {"x", "y", "z"})}});
+  const auto rt = tagged.scribbelize();
+  same(rt.search().labels("y"), tagged.search().labels("y"), "labels");
+  same(rt.search().labels({"x", "z"}), tagged.search().labels({"x", "z"}), "labels, several");
+  same(rt.search().span("x", "y"), tagged.search().span("x", "y"), "span");
+  same(rt.search().labels(Slot::from_shelf(text_shelf({"z", "w"}))), tagged.search().labels(Stream::from_shelf(text_shelf({"z", "w"}))), "labels from a slot");
+}
+
 }  // namespace
 
 int main() {
@@ -1242,6 +1351,8 @@ int main() {
     test_label_levels();
     test_sort_builder();
     test_time_series();
+    test_small_gaps();
+    test_search();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

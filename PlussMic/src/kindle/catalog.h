@@ -82,6 +82,7 @@ struct CatalogLevels {
 class CatalogKeyAccessor;
 class CatalogKeyAxisAccessor;
 class CatalogLabelAccessor;
+class CatalogSearchAccessor;
 class CatalogCastAccessor;
 class CatalogNoteAccessor;
 class CatalogTimelineAccessor;
@@ -504,34 +505,9 @@ public:
   Catalog head(std::int64_t n = 5) const;
   Catalog tail(std::int64_t n = 5) const;
   Catalog slice(std::int64_t start, std::int64_t stop) const;
-  // Entries by label (eloc is by position): the rows whose label is `value`
-  // or one of `values`, or the rows from label `start` to label `stop`
-  // (both included), as DataFrame selects cases by label. A row is an entry
-  // position across the keys (D2); each key keeps its own entries in it.
-  Catalog loc(std::string_view value) const;
-  Catalog loc(const char* value) const { return loc(std::string_view(value)); }
-  Catalog loc(std::int64_t value) const;
-  template <std::integral Integer>
-    requires(!std::same_as<std::remove_cv_t<Integer>, bool> && !std::same_as<std::remove_cv_t<Integer>, std::int64_t>)
-  Catalog loc(Integer value) const {
-    return loc(static_cast<std::int64_t>(value));
-  }
-  Catalog loc(double value) const;
-  Catalog loc(std::initializer_list<std::string_view> values) const;
-  Catalog loc(pluss::msharp::RangeView::Of<std::string_view> values) const;
-  Catalog loc(std::initializer_list<std::int64_t> values) const;
-  Catalog loc(pluss::msharp::RangeView::Of<std::int64_t> values) const;
-  Catalog loc(const Stream& values) const;
-  Catalog loc(std::string_view start, std::string_view stop) const;
-  Catalog loc(const char* start, const char* stop) const { return loc(std::string_view(start), std::string_view(stop)); }
-  Catalog loc(std::int64_t start, std::int64_t stop) const;
-  template <std::integral Start, std::integral Stop>
-    requires(!std::same_as<std::remove_cv_t<Start>, bool> && !std::same_as<std::remove_cv_t<Stop>, bool> &&
-             (!std::same_as<std::remove_cv_t<Start>, std::int64_t> || !std::same_as<std::remove_cv_t<Stop>, std::int64_t>))
-  Catalog loc(Start start, Stop stop) const {
-    return loc(static_cast<std::int64_t>(start), static_cast<std::int64_t>(stop));
-  }
-  Catalog loc(double start, double stop) const;
+  // Row selection (DataFrame's case_study, for ragged keys): by position, by label, by label range, by flags, or by
+  // whether keys reach a row. slice, take, filter and where below offer parts of what it offers.
+  CatalogSearchAccessor search() const;
   Catalog take(std::span<const std::int64_t> indices) const;
   Catalog sample(std::int64_t n, std::optional<std::uint64_t> random_state = std::nullopt) const;
   Catalog filter(const pluss::Series& condition) const;
@@ -1204,6 +1180,69 @@ private:
 
 // A statement prepared once on the tabelized Catalogs and run with new
 // parameters; every run returns a Catalog.
+// Row selection on a Catalog, as DataFrame's case_study() does on a frame, for keys that need not have the same rows. A
+// row is an entry position across the keys (by label when every key is labelled, by position from the head otherwise);
+// each key keeps only the entries it has in the rows chosen, and an absent entry is never turned into a null. slice,
+// take, filter and where on Catalog offer parts of what this offers (and this accessor calls them for its slice, take and
+// where).
+class CatalogSearchAccessor {
+public:
+  explicit CatalogSearchAccessor(Catalog base);
+
+  // By position.
+  Catalog at(std::int64_t row) const;
+  Catalog slice(std::int64_t start, std::int64_t stop) const;
+  Catalog take(std::span<const std::int64_t> rows) const;
+  Catalog take(std::initializer_list<std::int64_t> rows) const;
+  Catalog take(pluss::msharp::RangeView::Int rows) const;
+
+  // By label: the rows whose label is `value` or one of `values`.
+  Catalog labels(std::string_view value) const;
+  Catalog labels(const char* value) const { return labels(std::string_view(value)); }
+  Catalog labels(std::int64_t value) const;
+  template <std::integral Integer>
+    requires(!std::same_as<std::remove_cv_t<Integer>, bool> && !std::same_as<std::remove_cv_t<Integer>, std::int64_t>)
+  Catalog labels(Integer value) const {
+    return labels(static_cast<std::int64_t>(value));
+  }
+  Catalog labels(double value) const;
+  Catalog labels(std::initializer_list<std::string_view> values) const;
+  Catalog labels(pluss::msharp::RangeView::Of<std::string_view> values) const;
+  Catalog labels(std::initializer_list<std::int64_t> values) const;
+  Catalog labels(pluss::msharp::RangeView::Of<std::int64_t> values) const;
+  Catalog labels(const Stream& values) const;
+
+  // By label range: the rows from label `start` to label `stop`, both included.
+  Catalog span(std::string_view start, std::string_view stop) const;
+  Catalog span(const char* start, const char* stop) const { return span(std::string_view(start), std::string_view(stop)); }
+  Catalog span(std::int64_t start, std::int64_t stop) const;
+  template <std::integral Start, std::integral Stop>
+    requires(!std::same_as<std::remove_cv_t<Start>, bool> && !std::same_as<std::remove_cv_t<Stop>, bool> &&
+             (!std::same_as<std::remove_cv_t<Start>, std::int64_t> || !std::same_as<std::remove_cv_t<Stop>, std::int64_t>))
+  Catalog span(Start start, Stop stop) const {
+    return span(static_cast<std::int64_t>(start), static_cast<std::int64_t>(stop));
+  }
+  Catalog span(double start, double stop) const;
+  Catalog span(const Stream& start, const Stream& stop) const;
+
+  // By flags: the rows where `flags` is true (one flag per row).
+  Catalog where(const pluss::Series& flags) const;
+  Catalog where(const Stream& flags) const;
+
+  // DataFrame's composite selection.
+  Catalog pick(const pluss::table::DataFrame::CasePick& pick) const;
+
+  // What ragged keys add: the rows every named key reaches (`all`), or any of them; the rows none of them reaches
+  // (`all`), or at least one of them does not. An absent entry is not a null, and these tell the two apart.
+  Catalog present(pluss::msharp::RangeView::Of<std::string_view> keys, bool all = true) const;
+  Catalog present(std::initializer_list<std::string_view> keys, bool all = true) const;
+  Catalog absent(pluss::msharp::RangeView::Of<std::string_view> keys, bool all = true) const;
+  Catalog absent(std::initializer_list<std::string_view> keys, bool all = true) const;
+
+private:
+  Catalog base_{};
+};
+
 class CatalogSqlPrepared {
 public:
   CatalogSqlPrepared(pluss::table::DataFrameSqlPrepared prepared, bool labelled,

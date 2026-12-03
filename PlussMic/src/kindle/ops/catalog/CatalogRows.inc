@@ -557,57 +557,6 @@ Catalog Catalog::copy() const {
   return result;
 }
 
-// Entries by label (F11): DataFrame's case selection on the row frame.
-namespace {
-
-template <typename Select>
-Catalog catalog_loc(const Catalog& catalog, Select&& select) {
-  PLUSS_CHECK(catalog.defined(), "Catalog::loc: undefined handle");
-  if (catalog.empty()) return catalog;
-  const auto rf = catalog_row_frame(catalog);
-  const pluss::table::DataFrame out = select(rf.frame.case_study());
-  return catalog_from_rows(catalog, rf, out);
-}
-
-} // namespace
-
-Catalog Catalog::loc(std::string_view value) const {
-  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(value); });
-}
-Catalog Catalog::loc(std::int64_t value) const {
-  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(value); });
-}
-Catalog Catalog::loc(double value) const {
-  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(value); });
-}
-Catalog Catalog::loc(std::initializer_list<std::string_view> values) const {
-  return loc(pluss::msharp::RangeView::Of<std::string_view>(values));
-}
-Catalog Catalog::loc(pluss::msharp::RangeView::Of<std::string_view> values) const {
-  const std::vector<std::string_view> list(values.begin(), values.end());
-  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(pluss::RangeView<std::string_view>(list)); });
-}
-Catalog Catalog::loc(std::initializer_list<std::int64_t> values) const {
-  return loc(pluss::msharp::RangeView::Of<std::int64_t>(values));
-}
-Catalog Catalog::loc(pluss::msharp::RangeView::Of<std::int64_t> values) const {
-  const std::vector<std::int64_t> list(values.begin(), values.end());
-  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(pluss::RangeView<std::int64_t>(list)); });
-}
-Catalog Catalog::loc(const Stream& values) const {
-  const auto shelf = pluss::table::detail::clear_labels(values.to_shelf());
-  return catalog_loc(*this, [&](const auto& cs) { return cs.labels(shelf); });
-}
-Catalog Catalog::loc(std::string_view start, std::string_view stop) const {
-  return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
-}
-Catalog Catalog::loc(std::int64_t start, std::int64_t stop) const {
-  return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
-}
-Catalog Catalog::loc(double start, double stop) const {
-  return catalog_loc(*this, [&](const auto& cs) { return cs.span(start, stop); });
-}
-
 // Row selections of CatalogCoreOps.inc: each key cut directly when every key
 // has the same rows, else the selection on the row frame (D2).
 namespace {

@@ -259,6 +259,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R8 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R8 notes |
 | R9 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R9 notes |
 | R10 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R10 notes |
+| R11 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R11 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -468,4 +469,28 @@ classes and the plumbing are by hand.
 - **Tests.** `test_time_series`: returns, log_returns, diff, lag, lead, rolling, expanding, ewm, zscore_rolling, fill_gaps,
   ragged fields, `add`/`sub` by time labels, grouped window sum and mean, resample, selected fields, and mixed fields with and
   without a kinds policy agree with Catalog's accessor by fingerprint.
+
+### R11 notes (2026-12-03)
+
+The small gaps, and `search()`.
+
+- **`search()`** on Catalog (`CatalogSearchAccessor`, `ops/catalog/CatalogSearch.inc`) and Registry (`RegistrySearchAccessor`) is
+  DataFrame's `case_study()` for ragged fields and mixed kinds, and it replaces `loc` (removed from Catalog, never added to
+  Registry): `at(row)`, `slice`, `take` (span, list, range), `labels(value | values | slot)`, `span(start, stop)` (both ends
+  included), `where(flags)`, `pick(CasePick)`. It runs DataFrame's case selection on the row frame with the labels' named
+  levels rebuilt, so `pick` works on them and the result keeps the levels it has left. `slice`, `take`, `filter` and `where`
+  stay as they were; `search()`'s `slice`, `take` and `where` call them, and the docs say they offer parts of what
+  `search()` offers.
+- **What raggedness adds:** `present(keys, all = true)` and `absent(keys, all = true)` select the rows the named keys do or do not
+  reach (an absent entry is not a null; a null entry is reached).
+- **What mixed kinds add (Registry):** `kind(field, SlotKind)` selects the rows where the field has a cell of that kind (a null
+  cell has none).
+- **`nt()` expansions:** `findall split partition indicate extract` on Registry, one field each (as DataFrame's), through
+  Catalog's note accessor; a field of mixed kinds raises.
+- **`tl().span`:** six overloads (a slot, a timeline, another registry; options or a unit), through Catalog's timeline accessor.
+- **`copy()`** (a registry with its own copies of every field) and **`split(frac, SplitOptions)`** (DataFrame's options: axis,
+  shuffle, seed).
+- **Tests.** Catalog: `test_catalog_search` (at, take, slice, where, present, absent, nulls versus absence) and `pick` against
+  DataFrame's on named levels; the earlier `loc` tests run through `search().labels` and `search().span`. Registry:
+  `test_small_gaps` and `test_search` (parity with Catalog's accessor, mixed-kind `kind`, labels and spans).
 

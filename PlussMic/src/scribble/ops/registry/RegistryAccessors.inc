@@ -276,3 +276,90 @@ Registry RegistryTimelineAccessor::localize(const pluss::table::TimelineLocalize
   return registry_map_selected(base_, keys_, [&](const Slot& slot) { return slot.tl().localize(options); });
 }
 
+// ---- nt() expansions and tl().span: Catalog's accessors over the selected fields -----------------------------------
+
+namespace {
+
+// The selected fields as a Catalog (each of one kind; Catalog raises, naming a mixed one).
+pluss::kindle::Catalog selected_catalog(const Registry& base, const std::vector<std::string>& keys, std::string_view where) {
+  PLUSS_CHECK(base.defined(), std::string(where) + ": undefined handle");
+  PLUSS_CHECK(!keys.empty(), std::string(where) + ": at least one field is required");
+  for (const auto& key : keys)
+    PLUSS_CHECK(base.contains(key), std::string(where) + ": unknown field '" + key + "'", key, base.fields());
+  return detail::RegistryAccess::catalog(base.fields(keys), where);
+}
+
+// A text expansion makes new fields from one field.
+template <typename Fn>
+Registry expand_note(const Registry& base, const std::vector<std::string>& keys, std::string_view where, Fn&& fn) {
+  PLUSS_CHECK(keys.size() == 1, std::string(where) + ": takes exactly one field, as DataFrame's does (select it with fields({...}).nt())");
+  const auto catalog = selected_catalog(base, keys, where);
+  return detail::RegistryAccess::registry(fn(pluss::kindle::CatalogNoteAccessor(catalog, keys)), base);
+}
+
+template <typename Fn>
+Registry through_timeline(const Registry& base, const std::vector<std::string>& keys, std::string_view where, Fn&& fn) {
+  const auto catalog = selected_catalog(base, keys, where);
+  return detail::RegistryAccess::registry(fn(pluss::kindle::CatalogTimelineAccessor(catalog, keys)), base);
+}
+
+}  // namespace
+
+Registry RegistryNoteAccessor::findall(std::string_view pattern) const {
+  return expand_note(base_, keys_, "Registry::nt().findall", [&](const auto& a) { return a.findall(pattern); });
+}
+
+Registry RegistryNoteAccessor::findall(std::string_view pattern, const pluss::table::TextOptions& options) const {
+  return expand_note(base_, keys_, "Registry::nt().findall", [&](const auto& a) { return a.findall(pattern, options); });
+}
+
+Registry RegistryNoteAccessor::split(std::string_view delimiter, std::int64_t limit, std::string prefix) const {
+  return expand_note(base_, keys_, "Registry::nt().split",
+                     [&](const auto& a) { return a.split(delimiter, limit, std::move(prefix)); });
+}
+
+Registry RegistryNoteAccessor::split(std::string_view pattern, const pluss::table::TextOptions& options) const {
+  return expand_note(base_, keys_, "Registry::nt().split", [&](const auto& a) { return a.split(pattern, options); });
+}
+
+Registry RegistryNoteAccessor::partition(std::string_view separator, std::string prefix) const {
+  return expand_note(base_, keys_, "Registry::nt().partition",
+                     [&](const auto& a) { return a.partition(separator, std::move(prefix)); });
+}
+
+Registry RegistryNoteAccessor::indicate(std::string_view delimiter, std::string prefix) const {
+  return expand_note(base_, keys_, "Registry::nt().indicate",
+                     [&](const auto& a) { return a.indicate(delimiter, std::move(prefix)); });
+}
+
+Registry RegistryNoteAccessor::extract(std::string_view pattern, pluss::msharp::RangeView::Of<std::string_view> names) const {
+  return expand_note(base_, keys_, "Registry::nt().extract", [&](const auto& a) { return a.extract(pattern, names); });
+}
+
+Registry RegistryTimelineAccessor::span(const Slot& other, const pluss::table::TimelineSpanOptions& options) const {
+  const auto stream = detail::RegistryAccess::stream(other, Policy::Kinds{}, "Registry::tl().span");
+  return through_timeline(base_, keys_, "Registry::tl().span", [&](const auto& a) { return a.span(stream, options); });
+}
+
+Registry RegistryTimelineAccessor::span(const Slot& other, pluss::table::TimeUnit unit) const {
+  const auto stream = detail::RegistryAccess::stream(other, Policy::Kinds{}, "Registry::tl().span");
+  return through_timeline(base_, keys_, "Registry::tl().span", [&](const auto& a) { return a.span(stream, unit); });
+}
+
+Registry RegistryTimelineAccessor::span(const pluss::Timeline& other, const pluss::table::TimelineSpanOptions& options) const {
+  return through_timeline(base_, keys_, "Registry::tl().span", [&](const auto& a) { return a.span(other, options); });
+}
+
+Registry RegistryTimelineAccessor::span(const pluss::Timeline& other, pluss::table::TimeUnit unit) const {
+  return through_timeline(base_, keys_, "Registry::tl().span", [&](const auto& a) { return a.span(other, unit); });
+}
+
+Registry RegistryTimelineAccessor::span(const Registry& other, const pluss::table::TimelineSpanOptions& options) const {
+  const auto right = detail::RegistryAccess::catalog(other, "Registry::tl().span");
+  return through_timeline(base_, keys_, "Registry::tl().span", [&](const auto& a) { return a.span(right, options); });
+}
+
+Registry RegistryTimelineAccessor::span(const Registry& other, pluss::table::TimeUnit unit) const {
+  const auto right = detail::RegistryAccess::catalog(other, "Registry::tl().span");
+  return through_timeline(base_, keys_, "Registry::tl().span", [&](const auto& a) { return a.span(right, unit); });
+}
