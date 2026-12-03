@@ -275,6 +275,7 @@ public:
 #include "scribble/ops/registry/RegistryReshape.inc"
 #include "scribble/ops/registry/RegistrySql.inc"
 #include "scribble/ops/registry/RegistryGroup.inc"
+#include "scribble/ops/registry/RegistrySort.inc"
 #include "scribble/ops/registry/RegistryElementwise.inc"
 #include "scribble/ops/registry/RegistryReduce.inc"
 #include "scribble/ops/registry/RegistryBinary.inc"

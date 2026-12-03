@@ -257,6 +257,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R6 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R6 notes |
 | R7 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R7 notes |
 | R8 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R8 notes |
+| R9 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R9 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -429,4 +430,21 @@ passed or carried applies; `filter` takes one flag per group).
 - **Tests.** `test_grouping`: sum, count, mean, max, ndistinct, agg, transform, yield, filter, sorted groups and split agree
   with Catalog by fingerprint; mixed group keys (two groups, the null key dropped, each group's own sum, the key field
   still mixed); mixed value fields with and without a kinds policy; an unknown group field raises.
+
+### R9 notes (2026-12-03)
+
+The sort builder, in `ops/registry/RegistrySort.inc`: `registry.sort(ascending, nulls_last)` is DataFrame's builder
+(`by then within asc desc nulls_first nulls_last`, terminals `order yield head tail`), with two extra overloads taking the
+ragged policy and the kinds policy. The builder records its steps and a terminal replays them on Catalog's builder over
+the values of the fields they name (read through the router under the kinds policy), so every field's states move
+together and absence stays absent.
+
+- **`arrange(specs)`** is DataFrame's overload that Catalog lacked; it is on Catalog now (`sort().by(specs).yield()`) and on
+  Registry (with a kinds form). `arrange(fields, ascending, nulls_last)` (R5) agrees with the builder.
+- **A mixed sort field** is read under the kinds policy (passed to `sort`, to `arrange`, or carried with `kinds(policy)`):
+  the chosen kind sorts, the other cells count as missing (nulls, last by default), and the field stays whole. Under
+  Strict it raises, naming the field.
+- **Tests.** `test_sort_builder`: `by`, `desc`, `then`, descending default, `head`, `tail`, `order`, `arrange(specs)`,
+  `by(specs)`, nulls last and first agree with Catalog's builder by fingerprint; mixed sort fields under Strict, passed
+  and carried policies.
 

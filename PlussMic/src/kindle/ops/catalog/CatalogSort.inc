@@ -15,6 +15,10 @@ struct SortedRows {
 
 CatalogSortBuilder Catalog::sort() const { return CatalogSortBuilder(*this); }
 
+Catalog Catalog::arrange(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const {
+  return sort().by(specs).yield();
+}
+
 CatalogSortBuilder Catalog::sort(bool ascending, bool nulls_last) const {
   return CatalogSortBuilder(*this, ascending, nulls_last);
 }

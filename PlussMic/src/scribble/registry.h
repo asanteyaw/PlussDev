@@ -29,6 +29,7 @@ namespace pluss::kindle {
 class Catalog;
 class CatalogSqlPrepared;
 class CatalogGrouped;
+class CatalogSortBuilder;
 class Axel;
 struct PayloadValues;
 struct TabelizePolicy;
@@ -43,10 +44,12 @@ namespace pluss::scribble {
 namespace detail {
 class RegistryImpl;
 struct RegistryAccess;
+struct RowView;
 }
 
 class RegistrySqlAccessor;
 class RegistryGroupBuilder;
+class RegistrySortBuilder;
 class RegistryGrouped;
 class RegistrySqlPrepared;
 class RegistryFieldAxisAccessor;
@@ -255,6 +258,9 @@ public:
   Registry where(const Slot& condition) const { return filter(condition); }
   Registry where(const pluss::Series& condition) const { return filter(condition); }
   Registry query(const QueryFn& fn) const;
+  Registry arrange(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const;
+  Registry arrange(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs,
+                   const Policy::Kinds& kinds) const;
   Registry arrange(pluss::msharp::RangeView::Of<std::string_view> fields, bool ascending = true,
                    bool nulls_last = true) const;
   Registry arrange(pluss::msharp::RangeView::Of<std::string_view> fields, bool ascending, bool nulls_last,
@@ -587,6 +593,14 @@ public:
   Registry assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const;
   Registry assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const;
 
+  // R9, sorting: DataFrame's sort builder, run on Catalog's (see ops/registry/RegistrySort.inc). A sort field may be of
+  // mixed kinds: it is read under the kinds policy (passed here, or carried with kinds(policy)).
+  RegistrySortBuilder sort(bool ascending = true, bool nulls_last = true) const;
+  RegistrySortBuilder sort(const pluss::mic::Policy::Ragged& policy, bool ascending = true,
+                           bool nulls_last = true) const;
+  RegistrySortBuilder sort(const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds, bool ascending = true,
+                           bool nulls_last = true) const;
+
   // R8, grouping: DataFrame's group().by(...) with its grouped methods, on Catalog's grouping (see
   // ops/registry/RegistryGroup.inc). A group key may be of mixed kinds: the kind is part of the key, so the number 1
   // and the text "1" are two groups, and the key comes back with its cells as they were. A mixed value field is read
@@ -809,6 +823,57 @@ private:
   pluss::table::DataFrame::GroupOptions options_{};
   std::optional<pluss::mic::Policy::Ragged> policy_{};
   std::optional<Policy::Kinds> kinds_{};
+};
+
+// DataFrame's sort builder for a Registry: sort().by(...).desc().then(...).yield(). The steps are recorded and run on
+// Catalog's builder against the values of the fields they name.
+class RegistrySortBuilder {
+public:
+  explicit RegistrySortBuilder(Registry base, bool ascending = true, bool nulls_last = true,
+                               std::optional<pluss::mic::Policy::Ragged> policy = std::nullopt,
+                               std::optional<Policy::Kinds> kinds = std::nullopt);
+
+  RegistrySortBuilder by(std::string_view field) const;
+  RegistrySortBuilder by(std::initializer_list<std::string_view> fields) const;
+  RegistrySortBuilder by(pluss::msharp::RangeView::Of<std::string_view> fields) const;
+  RegistrySortBuilder by(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const;
+  RegistrySortBuilder then(std::string_view field) const;
+  RegistrySortBuilder then(std::initializer_list<std::string_view> fields) const;
+  RegistrySortBuilder then(pluss::msharp::RangeView::Of<std::string_view> fields) const;
+  RegistrySortBuilder then(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const;
+  RegistrySortBuilder within(std::string_view field) const;
+  RegistrySortBuilder within(std::initializer_list<std::string_view> fields) const;
+  RegistrySortBuilder within(pluss::msharp::RangeView::Of<std::string_view> fields) const;
+  RegistrySortBuilder asc() const;
+  RegistrySortBuilder desc() const;
+  RegistrySortBuilder nulls_first() const;
+  RegistrySortBuilder nulls_last() const;
+
+  // The states in sorted order, as state positions.
+  Slot order() const;
+  Registry yield() const;
+  Registry head(std::int64_t n) const;
+  Registry tail(std::int64_t n) const;
+
+private:
+  struct Step {
+    enum class Kind : std::uint8_t { By, Then, Within, Asc, Desc, NullsFirst, NullsLast };
+    Kind kind{Kind::By};
+    std::vector<std::string> names{};
+    std::vector<pluss::table::DataFrame::ArrangeSpec> specs{};
+    bool with_specs{false};
+  };
+  RegistrySortBuilder with_(Step step) const;
+  std::vector<std::string> named_() const;
+  pluss::kindle::CatalogSortBuilder start_(const pluss::kindle::Catalog& catalog) const;
+  pluss::kindle::CatalogSortBuilder replay_(pluss::kindle::CatalogSortBuilder builder, const detail::RowView& view) const;
+
+  Registry base_{};
+  bool ascending_{true};
+  bool nulls_last_{true};
+  std::optional<pluss::mic::Policy::Ragged> policy_{};
+  std::optional<Policy::Kinds> kinds_{};
+  std::vector<Step> steps_{};
 };
 
 class RegistryFieldAxisAccessor {

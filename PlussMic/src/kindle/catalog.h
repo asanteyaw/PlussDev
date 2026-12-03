@@ -681,6 +681,7 @@ public:
   // head otherwise). A rectangular catalog behaves exactly as DataFrame; on a
   // ragged one each key keeps only the entries it has, labelled by row so the
   // keys still line up.
+  Catalog arrange(pluss::msharp::RangeView::Of<pluss::table::DataFrame::ArrangeSpec> specs) const;
   Catalog arrange(pluss::msharp::RangeView::Of<std::string_view> keys, bool ascending = true,
                   bool nulls_last = true) const;
   Catalog top(std::string_view key, std::int64_t n) const;

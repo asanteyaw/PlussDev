@@ -1101,6 +1101,56 @@ void test_label_levels() {
   expect(rg.add(1.0).labels().names() == std::vector<std::string>({"region", "city"}), "an element-wise operation keeps them");
 }
 
+// R9: DataFrame's sort builder on a registry, run on Catalog's: the states of every field move together.
+void test_sort_builder() {
+  using pluss::table::DataFrame;
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({3.0, 1.0, 2.0, 1.0, 5.0})}, {"b", series({30.0, 10.0, 20.0, 10.0, 50.0})},
+      {"c", series({1.0, 2.0, 3.0, 4.0, 5.0})}});
+  const auto rg = ct.scribbelize();
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  same(rg.sort().by("a").yield(), ct.sort().by("a").yield(), "by");
+  same(rg.sort().by("a").desc().yield(), ct.sort().by("a").desc().yield(), "by desc");
+  same(rg.sort().by("a").then("c").desc().yield(), ct.sort().by("a").then("c").desc().yield(), "by then");
+  same(rg.sort(false).by({"a", "b"}).yield(), ct.sort(false).by({"a", "b"}).yield(), "descending default, two fields");
+  same(rg.sort().by("a").head(2), ct.sort().by("a").head(2), "head");
+  same(rg.sort().by("a").tail(2), ct.sort().by("a").tail(2), "tail");
+  expect(numbers(rg.sort().by("a").order()) == ct.sort().by("a").order().to_shelf().as_series().items<double>(), "order");
+  const DataFrame::ArrangeSpec down{"b", false, true};
+  const DataFrame::ArrangeSpec up{"a", true, true};
+  same(rg.arrange({down, up}), ct.arrange({down, up}), "arrange(specs)");
+  same(rg.sort().by({down, up}).yield(), ct.sort().by({down, up}).yield(), "by(specs)");
+  same(rg.arrange({"a"}), ct.arrange({"a"}), "arrange(fields) agrees with the builder");
+
+  // Nulls go last by default, first on request.
+  const Catalog holes(std::vector<std::pair<std::string, Stream>>{
+      {"x", Stream(pluss::make_series(std::vector<double>{3.0, 1.0, 2.0}), pluss::make_series(std::vector<bool>{true, false, true}))},
+      {"y", series({1.0, 2.0, 3.0})}});
+  same(holes.scribbelize().sort().by("x").yield(), holes.sort().by("x").yield(), "nulls last");
+  same(holes.scribbelize().sort().by("x").nulls_first().yield(), holes.sort().by("x").nulls_first().yield(), "nulls first");
+
+  // A sort field of mixed kinds is read under the kinds policy; the other fields' states move with it.
+  Registry mixed({{"k", Slot::mix({3.0, "two", 1.0, pluss::series::null})},
+                  {"v", Slot(pluss::make_series(std::vector<double>{10.0, 20.0, 30.0, 40.0}))}});
+  expect_pluss_error([&] { (void)mixed.sort().by("k").yield(); }, "a mixed sort field raises under Strict");
+  namespace K = pluss::scribble::Policy;
+  const auto by_number = mixed.sort(pluss::mic::Policy::Ragged::defaults(pluss::mic::Policy::Operation::Rows), K::series_only)
+                             .by("k").yield();
+  expect(numbers(by_number.fields("v")) == std::vector<double>({30.0, 10.0, 20.0, 40.0}) ||
+             numbers(by_number.fields("v")) == std::vector<double>({30.0, 10.0, 40.0, 20.0}),
+         "the numbers sort (1, then 3), the other cells count as missing, and the v states follow");
+  const auto carried = mixed.kinds(K::series_only).sort().by("k").yield();
+  expect(carried.fields("v").size() == 4 && carried.fields("k").ptype() == "Mixed", "a carried kinds policy works and the mixed field stays whole");
+  const DataFrame::ArrangeSpec by_k{"k", true, true};
+  expect(numbers(mixed.arrange({by_k}, K::series_only).fields("v")).front() == 30.0, "arrange(specs, kinds) reads the policy: the smallest number first");
+}
+
 }  // namespace
 
 int main() {
@@ -1118,6 +1168,7 @@ int main() {
     test_sql();
     test_grouping();
     test_label_levels();
+    test_sort_builder();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;
