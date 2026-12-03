@@ -1,4 +1,5 @@
 <!-- pluss-hand-authored -->
+<!-- pluss-signature-hash: 828891d2ef3f -->
 
 # Stream::nposinf
 

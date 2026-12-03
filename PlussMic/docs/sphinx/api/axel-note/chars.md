@@ -19,7 +19,7 @@ Slices each bound field's text by character position, in every registry
 frame — `text[start:stop:step]` semantics, including
 negative indices counting from the end. Applies
 [`RegistryNoteAccessor::chars`](../registry-note/chars.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

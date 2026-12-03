@@ -16,7 +16,7 @@ Axel AxelFieldAxisAccessor::like(std::string_view needle, bool case_sensitive = 
 Returns a new axel where every registry frame is narrowed to only the
 fields whose **name** contains `needle` as a substring — applies
 [`RegistryFieldAxisAccessor::like`](../registry-fieldaxis/like.md) to
-every frame independently via [`Axel::map`](../axel/map.md).
+every frame independently via [`Axel::map_registries`](../axel/map_registries.md).
 Matching is case-insensitive by default.
 
 ## Parameters

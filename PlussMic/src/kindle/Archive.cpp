@@ -1,6 +1,7 @@
 #include "kindle/Archive.h"
 
 #include <algorithm>
+#include <limits>
 #include <numeric>
 #include <ostream>
 #include <sstream>

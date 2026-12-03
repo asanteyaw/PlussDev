@@ -61,9 +61,9 @@ text_word_count -> Series([4, 3, 3])
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="end.html">
+  <a class="prev-link" href="factor.html">
     <span class="label">Previous</span>
-    <span class="title">end</span>
+    <span class="title">factor</span>
   </a>
   <a class="next-link" href="ffill.html">
     <span class="label">Next</span>

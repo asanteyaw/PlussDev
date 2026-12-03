@@ -68,9 +68,9 @@ The call completes and returns the contract described under Output.
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="query.html">
+  <a class="prev-link" href="rdiv.html">
     <span class="label">Previous</span>
-    <span class="title">query</span>
+    <span class="title">rdiv</span>
   </a>
   <a class="next-link" href="rename.html">
     <span class="label">Next</span>

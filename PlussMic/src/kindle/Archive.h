@@ -38,6 +38,7 @@ class ArchiveCastAccessor;
 class ArchivePlotAccessor;   
 class ArchiveTimelineAccessor;
 class ArchiveTimeSeriesAccessor;
+class ArchiveTsResampler;
 
 // How entries in different dates identify the same observation.
 enum class ArchiveDepthMatching : std::uint8_t { Auto, Position, Label };
@@ -101,6 +102,14 @@ struct ArchiveTriplotPlotOptions {
 // selection every key-selecting plot (depth_compare, depth_facet, triplot) falls back to when it is not
 // given its own.
 struct ArchivePlotOptions {
+  // Align entries within each Catalog before drawing; depth remains ragged.
+  // The default keeps every positional or labeled entry and pads absence
+  // with null, without modifying the Archive itself.
+  TabelizePolicy catalog_alignment{};
+  // How surface/wireframe match entries between Catalogs after each Catalog
+  // has been rectangularized. Auto uses labels when every selected Catalog
+  // has them, otherwise positions; the default grid is the outer domain.
+  pluss::mic::Policy::PlotDepthAlignment depth_alignment{};
   pluss::table::DataFramePlotOptions figure{};
   pluss::table::AtlasFramesPlotOptions frames{};
   pluss::table::AtlasDepthAxisOptions depth_axis{};
@@ -253,11 +262,21 @@ public:
   bool has() const;
   Stream values() const;
   Archive set(const Stream& labels) const;
+  Archive range() const;
   Archive reset() const;
   Archive sort(bool ascending = true, bool nulls_last = true) const;
   Archive align(const Stream& labels) const;
+  Stream unite(const Stream& other) const;
+  Stream intersect(const Stream& other) const;
+  Stream diff(const Stream& other) const;
+  Stream symdiff(const Stream& other) const;
+  Stream find(const Stream& targets) const;
+  Stream pos(double value) const;
+  Stream pos(std::string_view value) const;
+  Stream slice(std::string_view start, std::string_view stop) const;
 
 private:
+  pluss::table::Shelf label_index_() const;
   Archive archive_{};
 };
 
@@ -366,6 +385,10 @@ public:
   Archive tz(std::string_view name) const;
   Archive localize(const pluss::table::TimelineLocalizeOptions& options = {}) const;
   Archive utc() const;
+  Archive span(const Stream& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Archive span(const Stream& other, pluss::table::TimeUnit unit) const;
+  Archive span(const pluss::Timeline& other, const pluss::table::TimelineSpanOptions& options = {}) const;
+  Archive span(const pluss::Timeline& other, pluss::table::TimeUnit unit) const;
 
 private:
   ArchiveKeyAccessor keysel_;
@@ -383,9 +406,55 @@ public:
   Archive rolling(std::int64_t window,
                   pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
                   const pluss::table::WindowOptions& options = {}) const;
+  Archive rolling(std::string_view duration,
+                  pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                  const pluss::table::StatisticOptions& options = {},
+                  pluss::table::WindowClosure closure = pluss::table::WindowClosure::Right) const;
+  Archive expanding(pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+                    const pluss::table::StatisticOptions& options = {}) const;
+  Archive ewm(double alpha,
+              pluss::table::WindowStatistic statistic = pluss::table::WindowStatistic::Mean,
+              bool adjusted = true, bool bias_corrected = true,
+              std::int64_t min_count = 1, bool ignore_nulls = false) const;
+  Archive fill_gaps(pluss::subsp::stats::ts::GapFillMode mode =
+                        pluss::subsp::stats::ts::GapFillMode::Forward,
+                    std::optional<double> constant = std::nullopt) const;
+  Archive sort(bool ascending = true, bool nulls_last = true) const;
+  ArchiveTsResampler resample(std::string_view freq, std::int64_t step = 1) const;
+  Archive asfreq(std::string_view freq, std::int64_t step = 1,
+                 pluss::subsp::stats::ts::GapFillMode fill_mode =
+                     pluss::subsp::stats::ts::GapFillMode::Forward,
+                 std::optional<double> constant = std::nullopt,
+                 pluss::subsp::stats::ts::ResampleOp op =
+                     pluss::subsp::stats::ts::ResampleOp::Last) const;
 
 private:
   ArchiveKeyAccessor keysel_;
+};
+
+class ArchiveTsResampler {
+public:
+  ArchiveTsResampler(Archive archive, std::vector<std::string> keys,
+                     std::string freq, std::int64_t step);
+
+  Archive mean() const;
+  Archive sum() const;
+  Archive min() const;
+  Archive max() const;
+  Archive first() const;
+  Archive last() const;
+  Archive count() const;
+  Archive asfreq(std::optional<double> fill_value = std::nullopt) const;
+  Archive ffill() const;
+  Archive bfill() const;
+  Archive nearest() const;
+
+private:
+  Archive aggregate_(pluss::subsp::stats::ts::ResampleOp op) const;
+  Archive archive_{};
+  std::vector<std::string> keys_{};
+  std::string freq_{};
+  std::int64_t step_{1};
 };
 
 // Structural 3D plotting for a *stack* of catalogs -- the kindle-layer

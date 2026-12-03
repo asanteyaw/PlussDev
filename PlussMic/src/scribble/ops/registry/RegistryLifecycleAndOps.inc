@@ -217,7 +217,7 @@ RegistryTimelineAccessor Registry::tl() const {
 
 bool Registry::contains(std::string_view key) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
-  return impl_ref_().name_to_pos_.find(std::string(key)) != impl_ref_().name_to_pos_.end();
+  return impl_ref_().name_to_pos_.find(key) != impl_ref_().name_to_pos_.end();
 }
 
 bool Registry::has_slot(std::string_view key) const {
@@ -250,14 +250,14 @@ bool Registry::contains_any(std::initializer_list<std::string_view> keys_probe) 
 
 Slot Registry::slot(std::string_view key) const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
-  auto it = impl_ref_().name_to_pos_.find(std::string(key));
+  auto it = impl_ref_().name_to_pos_.find(key);
   PLUSS_CHECK(it != impl_ref_().name_to_pos_.end(), "Registry: field '" + std::string(key) + "' not found", key, fields());
   return impl_ref_().slots_[static_cast<std::size_t>(it->second)];
 }
 
 std::optional<Slot> Registry::get(std::string_view key) const {
   if (!defined()) return std::nullopt;
-  auto it = impl_ref_().name_to_pos_.find(std::string(key));
+  auto it = impl_ref_().name_to_pos_.find(key);
   if (it == impl_ref_().name_to_pos_.end()) return std::nullopt;
   return impl_ref_().slots_[static_cast<std::size_t>(it->second)];
 }
@@ -324,14 +324,6 @@ Registry Registry::tail(std::int64_t n) const {
 
 Registry Registry::slice(std::int64_t start, std::int64_t stop) const {
   return detail::RegistryAccess::rows(*this, [&](const detail::RowView& v) { return v.catalog.slice(start, stop); }, "Registry::slice");
-}
-
-Registry Registry::sloc(std::int64_t state) const {
-  return slice(state, state + 1);
-}
-
-Registry Registry::sloc(std::int64_t start, std::int64_t stop) const {
-  return slice(start, stop);
 }
 
 Registry Registry::take(std::span<const std::int64_t> indices) const {
@@ -432,20 +424,6 @@ Registry Registry::map(const std::function<Slot(const Slot&)>& fn) const {
 Registry& Registry::map_(const std::function<Slot(const Slot&)>& fn) {
   *this = map(fn);
   return *this;
-}
-
-std::unordered_map<std::string, std::int64_t> Registry::slot_sizes() const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  std::unordered_map<std::string, std::int64_t> out;
-  out.reserve(static_cast<std::size_t>(nslots()) * 2);
-  for (std::size_t i = 0; i < impl_ref_().keys_.size(); ++i) {
-    out.emplace(impl_ref_().keys_[i], impl_ref_().slots_[i].size());
-  }
-  return out;
-}
-
-std::unordered_map<std::string, std::int64_t> Registry::sizes() const {
-  return slot_sizes();
 }
 
 std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> Registry::profiles() const {

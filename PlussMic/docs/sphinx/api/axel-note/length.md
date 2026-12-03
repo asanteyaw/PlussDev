@@ -17,7 +17,7 @@ Measures the character length of each bound field's text, in every
 registry frame, replacing each `Note` field with an `Int64` `Series`
 field of lengths. Applies
 [`RegistryNoteAccessor::length`](../registry-note/length.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

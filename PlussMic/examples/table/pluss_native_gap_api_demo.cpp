@@ -165,7 +165,7 @@ int main() {
   });
   auto product = left.matmul(right);
 
-  auto prepared = df.prep_sql("SELECT account, score FROM df WHERE score > {min_score}");
+  auto prepared = df.sql().prepare("SELECT account, score FROM df WHERE score > {min_score}");
   auto sql_result = prepared.execute({{"min_score", 15.0}});
 
   auto atlas = Atlas({numeric, numeric});

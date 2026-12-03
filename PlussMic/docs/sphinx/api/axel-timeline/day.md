@@ -17,7 +17,7 @@ Extracts the day-of-month (`1`-`31`) of each bound field's timestamp,
 in every registry frame, replacing each `Timeline` field with an
 `Int64` `Series` field. Applies
 [`RegistryTimelineAccessor::day`](../registry-timeline/day.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

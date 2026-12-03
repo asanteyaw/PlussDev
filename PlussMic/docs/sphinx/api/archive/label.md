@@ -7,8 +7,8 @@
 
 ## Signature
 
-```cpp
-ArchiveLabelAccessor Archive::label() const
+```pluss-reference
+ArchiveLabelAccessor Archive::label() const;
 ```
 
 ## What It Does
@@ -24,16 +24,17 @@ binds the current archive and hands back an `ArchiveLabelAccessor`:
 | `has` | Method | `bool has() const` |
 | `values` | Method | `Stream values() const` |
 | `set` | Method | `Archive set(const Stream& labels) const` |
+| `range` | Method | Install positional `0..depth-1` labels. |
 | `reset` | Method | `Archive reset() const` |
 | `sort` | Method | `Archive sort(bool ascending = true, bool nulls_last = true) const` |
 | `align` | Method | `Archive align(const Stream& labels) const` |
+| `unite`, `intersect`, `diff`, `symdiff` | Methods | Combine depth-label values with another Stream. |
+| `find`, `pos`, `slice` | Methods | Locate or select depth-label values. |
 
-```{important} values() throws when no depth labels are set — unlike Stream::lbl().values()
-Unlike [`Stream::lbl()`](../stream/lbl.md)`.values()` (which synthesizes a positional
-`0..n-1` range when unlabeled), `Archive::label().values()` throws `"Archive::label().values:
-depth labels are not set"` if no depth labels have been set. Always check
-[`has()`](label.md) first, or catch the throw, before calling `values()`.
-```
+When no depth labels are set, `values()` returns positional labels from `0` to
+`depth-1`. `has()` still reports `false`, so callers can distinguish implicit
+positions from labels supplied by the user. `range()` installs those positions
+as explicit labels.
 
 ```{important} align() throws on any unmatched target label — it does not fill with NULL
 `align(target_labels)` requires every label in `target_labels` to exist among the
@@ -65,18 +66,15 @@ auto c1 = pluss::kindle::Catalog({ "id"_k = pluss::kindle::Stream(pluss::make_se
 auto archive = pluss::kindle::Archive({c0, c1});
 
 std::cout << "has(): " << archive.label().has() << "\n";
-try {
-  archive.label().values();
-} catch (const pluss::Error& e) {
-  std::cout << e.message();
-}
+const auto positions = archive.label().values().as_series().host<std::int64_t>();
+std::cout << "positions: " << positions[0] << ", " << positions[1] << "\n";
 ```
 
 ### Output
 
 ```text
 has(): 0
-Archive::label().values: depth labels are not set
+positions: 0, 1
 ```
 
 Example 2. Set depth labels via the accessor and read them back.

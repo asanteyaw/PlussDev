@@ -26,8 +26,8 @@ shapes now work without PlussMic having to special-case each clause itself.
 `sql()` itself still does no work beyond binding the frame and options; the real work
 happens on `.execute(statement)`.
 
-[`prep_sql(statement)`](prep_sql.md) is the sibling entry point for a statement
-that will run many times with different bound parameter values.
+[`sql().prepare(statement)`](../dataframe-sql/prepare.md) readies a statement that
+will run many times with different bound parameter values.
 
 See the [DataFrameSqlAccessor API Reference](../../dataframe_sql_accessor_api_reference)
 for `.execute()`'s full parameter and behavior details.
@@ -145,7 +145,7 @@ than as a long sequence of C++ table verbs, you can just write the query.
 
 ## See Also
 
-- [`DataFrame::prep_sql`](prep_sql.md): the reusable, parse-once counterpart for a
+- [`DataFrameSqlAccessor::prepare`](../dataframe-sql/prepare.md): the reusable counterpart for a
   statement executed many times with changing parameters.
 - [`DataFrame::query`](query.md): a lighter-weight boolean-expression filter, for
   when a full SQL statement is more machinery than the task needs.

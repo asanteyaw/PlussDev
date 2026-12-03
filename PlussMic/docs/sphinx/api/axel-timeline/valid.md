@@ -18,7 +18,7 @@ Flags whether each bound field's timestamp is a real, present timestamp
 with a `Bool` `Series` field. Exactly the logical inverse of
 [`isnat()`](isnat.md). Applies
 [`RegistryTimelineAccessor::valid`](../registry-timeline/valid.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

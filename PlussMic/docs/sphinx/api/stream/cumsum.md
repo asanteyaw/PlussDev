@@ -1,4 +1,5 @@
 <!-- pluss-hand-authored -->
+<!-- pluss-signature-hash: 59f60fb6476b -->
 
 # Stream::cumsum
 

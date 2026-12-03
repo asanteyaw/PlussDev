@@ -31,8 +31,10 @@ here, all three requested keys are tabelized together (not just one).
 
 **x_key**, **y_key**, **z_key** (`std::string_view`)
 
-The three numeric keys forming each point's 3D position. Must all exist and be numeric
-in every catalog in the stack.
+The three numeric keys forming each point's 3D position. Each must exist in
+at least one Catalog and be numeric wherever present. By default all three
+must exist in every Catalog; the explicit missing-key `Gap` policy leaves
+points empty in a Catalog that lacks any one of them.
 
 **options** (`const Scatter3DPlotOptions&`)
 

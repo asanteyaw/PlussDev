@@ -65,6 +65,7 @@ api/atlas/label
 api/atlas/loc
 api/atlas/map
 api/atlas/map_frames
+api/atlas/mean_depth
 api/atlas/ncases
 api/atlas/nfeatures
 api/atlas/notinf
@@ -77,6 +78,7 @@ api/atlas/show
 api/atlas/slice_frames
 api/atlas/sort_depth
 api/atlas/squeeze
+api/atlas/sum_depth
 api/atlas/tail
 api/atlas/tl
 api/atlas/to_string

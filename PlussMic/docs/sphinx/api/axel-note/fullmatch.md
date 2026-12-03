@@ -17,7 +17,7 @@ Tests whether each bound field's *entire* text matches `pattern` as a
 regular expression, in every registry frame, replacing each `Note`
 field with a `Bool` `Series` field. Applies
 [`RegistryNoteAccessor::fullmatch`](../registry-note/fullmatch.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 Unlike [`matches()`](matches.md), there's no `full` toggle here —
 `fullmatch()` always anchors the pattern to both ends of the text

@@ -53,8 +53,8 @@ The call completes and returns the contract described under Output.
     <span class="label">Previous</span>
     <span class="title">from_shelf</span>
   </a>
-  <a class="next-link" href="has_label.html">
+  <a class="next-link" href="ge.html">
     <span class="label">Next</span>
-    <span class="title">has_label</span>
+    <span class="title">ge</span>
   </a>
 </div>

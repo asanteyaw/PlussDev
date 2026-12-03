@@ -80,12 +80,12 @@ The call completes and returns the contract described under Output.
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="map_.html">
+  <a class="prev-link" href="mask.html">
     <span class="label">Previous</span>
-    <span class="title">map_</span>
+    <span class="title">mask</span>
   </a>
-  <a class="next-link" href="max.html">
+  <a class="next-link" href="matmul.html">
     <span class="label">Next</span>
-    <span class="title">max</span>
+    <span class="title">matmul</span>
   </a>
 </div>

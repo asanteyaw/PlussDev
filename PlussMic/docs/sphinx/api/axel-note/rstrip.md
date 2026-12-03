@@ -21,7 +21,7 @@ The no-argument overload trims whitespace; the `chars`-argument
 overload trims any of the given characters, in any order, repeated as
 many times as they appear at the end. Applies
 [`RegistryNoteAccessor::rstrip`](../registry-note/rstrip.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

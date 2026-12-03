@@ -17,7 +17,7 @@ Strips the time-of-day from each bound field's timestamp (dropped to
 midnight), in every registry frame, replacing each `Timeline` field's
 values in place. Equivalent to [`floor("D")`](floor.md). Applies
 [`RegistryTimelineAccessor::date`](../registry-timeline/date.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

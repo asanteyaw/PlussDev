@@ -17,7 +17,7 @@ Extracts the calendar year of each bound field's timestamp, in every
 registry frame, replacing each `Timeline` field with an `Int64`
 `Series` field. Applies
 [`RegistryTimelineAccessor::year`](../registry-timeline/year.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

@@ -17,7 +17,7 @@ Rounds each bound field's timestamp to the *nearest* `unit` boundary,
 in every registry frame, replacing each `Timeline` field's values in
 place. Applies
 [`RegistryTimelineAccessor::round`](../registry-timeline/round.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

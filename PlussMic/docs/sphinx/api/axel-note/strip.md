@@ -21,7 +21,7 @@ The no-argument overload trims whitespace; the `chars`-argument
 overload trims any of the given characters, in any order, from either
 end. Applies
 [`RegistryNoteAccessor::strip`](../registry-note/strip.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ```{important} AxelNoteAccessor requires every bound field, in every frame, to be Note-kind
 Every method on this accessor — not just `strip()` — routes through

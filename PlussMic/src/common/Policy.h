@@ -31,6 +31,20 @@ enum class Nulls : std::uint8_t { Skip, Propagate };
 enum class Materialize : std::uint8_t { Preserve, Pad };
 enum class Loss : std::uint8_t { Report, Error };
 
+// A depth plot that draws one grid from several 2D slices needs an entry
+// domain across slices, independently of the alignment within each slice.
+enum class PlotDepthMatching : std::uint8_t { Auto, Label, Position };
+enum class PlotDepthDomain : std::uint8_t { Outer, Inner, Left, Right, Strict };
+enum class PlotMissingKey : std::uint8_t { Error, Gap };
+
+struct PlotDepthAlignment {
+  PlotDepthMatching matching{PlotDepthMatching::Auto};
+  PlotDepthDomain domain{PlotDepthDomain::Outer};
+  // Gap preserves a Catalog's depth position and leaves the absent key's
+  // plotted values empty. A key absent from every Catalog is still an error.
+  PlotMissingKey missing_key{PlotMissingKey::Error};
+};
+
 struct Ragged {
   Domain domain{Domain::Longest};
   Matching alignment{Matching::Head};

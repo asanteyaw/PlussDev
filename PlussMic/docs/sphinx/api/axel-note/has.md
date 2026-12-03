@@ -21,7 +21,7 @@ this accessor — where [`starts()`](starts.md) and [`ends()`](ends.md)
 only check the two ends, `has()` looks everywhere, and can be switched
 between a literal search and a regex search via `options`. Applies
 [`RegistryNoteAccessor::has`](../registry-note/has.md) to every frame
-via [`Axel::map`](../axel/map.md).
+via [`Axel::map_registries`](../axel/map_registries.md).
 
 `TextOptions` has four fields, though only two matter to `has()`:
 

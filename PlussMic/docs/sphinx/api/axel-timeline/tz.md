@@ -20,7 +20,7 @@ same operation as
 [`DataFrame::tl().tz()`](../dataframe-timeline/tz.md) at the table
 layer. Applies
 [`RegistryTimelineAccessor::tz`](../registry-timeline/tz.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 The relabeling survives being read back through any further `.tl()`
 call (`fmt()`, `hour()`, another `tz()`, anything) — see Example 1.

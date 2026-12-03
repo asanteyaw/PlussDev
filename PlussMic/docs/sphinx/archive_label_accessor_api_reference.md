@@ -17,9 +17,17 @@ The sidebar lists methods alphabetically. You can also use the search box to jum
 :maxdepth: 1
 
 api/archive-label/align
+api/archive-label/diff
+api/archive-label/find
 api/archive-label/has
+api/archive-label/intersect
+api/archive-label/pos
+api/archive-label/range
 api/archive-label/reset
 api/archive-label/set
+api/archive-label/slice
 api/archive-label/sort
+api/archive-label/symdiff
+api/archive-label/unite
 api/archive-label/values
 ```

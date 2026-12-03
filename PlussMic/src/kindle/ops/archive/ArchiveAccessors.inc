@@ -41,13 +41,21 @@ bool ArchiveLabelAccessor::has() const {
 
 Stream ArchiveLabelAccessor::values() const {
   PLUSS_CHECK(archive_.defined(), "Archive::label: undefined handle");
-  PLUSS_CHECK(archive_.impl_ref_().depth_labels_.has_value(), "Archive::label().values: depth labels are not set");
-  return *archive_.impl_ref_().depth_labels_;
+  if (archive_.impl_ref_().depth_labels_.has_value()) return *archive_.impl_ref_().depth_labels_;
+  std::vector<std::int64_t> positions(static_cast<std::size_t>(archive_.depth()));
+  std::iota(positions.begin(), positions.end(), 0);
+  return Stream(pluss::make_series(std::move(positions), {archive_.depth()}));
 }
 
 Archive ArchiveLabelAccessor::set(const Stream& labels) const {
   PLUSS_CHECK(archive_.defined(), "Archive::label: undefined handle");
   return Archive(archive_.impl_ref_().catalogs_, labels);
+}
+
+Archive ArchiveLabelAccessor::range() const {
+  std::vector<std::int64_t> positions(static_cast<std::size_t>(archive_.depth()));
+  std::iota(positions.begin(), positions.end(), 0);
+  return set(Stream(pluss::make_series(std::move(positions), {archive_.depth()})));
 }
 
 Archive ArchiveLabelAccessor::reset() const {
@@ -91,8 +99,10 @@ Archive ArchiveLabelAccessor::align(const Stream& labels) const {
   pos.reserve(static_cast<std::size_t>(archive_.depth()));
   for (std::int64_t i = 0; i < archive_.depth(); ++i) {
     const auto key = label_string_at(*archive_.impl_ref_().depth_labels_, i);
-    const auto inserted = pos.emplace(key, i).second;
-    PLUSS_CHECK(inserted, "Archive::label().align: duplicate current depth label '" + key + "'");
+    // Match Atlas::align_depth: duplicate source labels resolve to their
+    // first occurrence. Retaining emplace's existing value also avoids an
+    // extra lookup during the depth alignment plan.
+    pos.emplace(key, i);
   }
 
   std::vector<Catalog> out;
@@ -104,6 +114,43 @@ Archive ArchiveLabelAccessor::align(const Stream& labels) const {
     out.push_back(archive_.impl_ref_().catalogs_[static_cast<std::size_t>(it->second)]);
   }
   return Archive(std::move(out), labels);
+}
+
+pluss::table::Shelf ArchiveLabelAccessor::label_index_() const {
+  const auto labels = values().to_shelf();
+  return labels.label().set(labels);
+}
+
+Stream ArchiveLabelAccessor::unite(const Stream& other) const {
+  return Stream::from_shelf(label_index_().label().unite(other.to_shelf()));
+}
+
+Stream ArchiveLabelAccessor::intersect(const Stream& other) const {
+  return Stream::from_shelf(label_index_().label().intersect(other.to_shelf()));
+}
+
+Stream ArchiveLabelAccessor::diff(const Stream& other) const {
+  return Stream::from_shelf(label_index_().label().diff(other.to_shelf()));
+}
+
+Stream ArchiveLabelAccessor::symdiff(const Stream& other) const {
+  return Stream::from_shelf(label_index_().label().symdiff(other.to_shelf()));
+}
+
+Stream ArchiveLabelAccessor::find(const Stream& targets) const {
+  return Stream::from_shelf(label_index_().label().find(targets.to_shelf()));
+}
+
+Stream ArchiveLabelAccessor::pos(double value) const {
+  return Stream::from_shelf(label_index_().label().pos(value));
+}
+
+Stream ArchiveLabelAccessor::pos(std::string_view value) const {
+  return Stream::from_shelf(label_index_().label().pos(value));
+}
+
+Stream ArchiveLabelAccessor::slice(std::string_view start, std::string_view stop) const {
+  return Stream::from_shelf(label_index_().label().slice(start, stop));
 }
 
 ArchiveKeyAxisAccessor::ArchiveKeyAxisAccessor(Archive archive) : archive_(std::move(archive)) {}
@@ -310,6 +357,32 @@ Archive ArchiveTimelineAccessor::localize(const pluss::table::TimelineLocalizeOp
       [&](const Catalog& catalog) { return catalog.keys(keysel_.keys_).tl().localize(options); });
 }
 
+Archive ArchiveTimelineAccessor::span(const Stream& other,
+                                      const pluss::table::TimelineSpanOptions& options) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).tl().span(other, options);
+  });
+}
+
+Archive ArchiveTimelineAccessor::span(const Stream& other, pluss::table::TimeUnit unit) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).tl().span(other, unit);
+  });
+}
+
+Archive ArchiveTimelineAccessor::span(const pluss::Timeline& other,
+                                      const pluss::table::TimelineSpanOptions& options) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).tl().span(other, options);
+  });
+}
+
+Archive ArchiveTimelineAccessor::span(const pluss::Timeline& other, pluss::table::TimeUnit unit) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).tl().span(other, unit);
+  });
+}
+
 
 ArchiveTimeSeriesAccessor::ArchiveTimeSeriesAccessor(Archive archive, std::vector<std::string> keys)
     : keysel_(std::move(archive), std::move(keys)) {}
@@ -332,6 +405,105 @@ Archive ArchiveTimeSeriesAccessor::rolling(std::int64_t window,
                                            const pluss::table::WindowOptions& options) const {
   return keysel_.map_selected_(
       [&](const Catalog& catalog) { return catalog.keys(keysel_.keys_).ts().rolling(window, statistic, options); });
+}
+
+Archive ArchiveTimeSeriesAccessor::rolling(std::string_view duration,
+                                           pluss::table::WindowStatistic statistic,
+                                           const pluss::table::StatisticOptions& options,
+                                           pluss::table::WindowClosure closure) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).ts().rolling(duration, statistic, options, closure);
+  });
+}
+
+Archive ArchiveTimeSeriesAccessor::expanding(pluss::table::WindowStatistic statistic,
+                                             const pluss::table::StatisticOptions& options) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).ts().expanding(statistic, options);
+  });
+}
+
+Archive ArchiveTimeSeriesAccessor::ewm(double alpha,
+                                       pluss::table::WindowStatistic statistic,
+                                       bool adjusted, bool bias_corrected,
+                                       std::int64_t min_count, bool ignore_nulls) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).ts().ewm(
+        alpha, statistic, adjusted, bias_corrected, min_count, ignore_nulls);
+  });
+}
+
+Archive ArchiveTimeSeriesAccessor::fill_gaps(pluss::subsp::stats::ts::GapFillMode mode,
+                                             std::optional<double> constant) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).ts().fill_gaps(mode, constant);
+  });
+}
+
+Archive ArchiveTimeSeriesAccessor::sort(bool ascending, bool nulls_last) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).ts().sort(ascending, nulls_last);
+  });
+}
+
+ArchiveTsResampler ArchiveTimeSeriesAccessor::resample(std::string_view freq, std::int64_t step) const {
+  return ArchiveTsResampler(keysel_.archive_, keysel_.keys_, std::string(freq), step);
+}
+
+Archive ArchiveTimeSeriesAccessor::asfreq(
+    std::string_view freq, std::int64_t step,
+    pluss::subsp::stats::ts::GapFillMode fill_mode,
+    std::optional<double> constant, pluss::subsp::stats::ts::ResampleOp op) const {
+  return keysel_.map_selected_([&](const Catalog& catalog) {
+    return catalog.keys(keysel_.keys_).ts().asfreq(freq, step, fill_mode, constant, op);
+  });
+}
+
+ArchiveTsResampler::ArchiveTsResampler(Archive archive, std::vector<std::string> keys,
+                                       std::string freq, std::int64_t step)
+    : archive_(std::move(archive)), keys_(std::move(keys)),
+      freq_(std::move(freq)), step_(step) {
+  PLUSS_CHECK(archive_.defined(), "Archive::ts().resample: archive is undefined");
+  PLUSS_CHECK(!freq_.empty(), "Archive::ts().resample: freq cannot be empty");
+  PLUSS_CHECK(step_ > 0, "Archive::ts().resample: step must be positive");
+}
+
+Archive ArchiveTsResampler::aggregate_(pluss::subsp::stats::ts::ResampleOp op) const {
+  return archive_.map_catalogs([&](const Catalog& catalog) {
+    return catalog.keys(keys_).ts().resample(freq_, op, step_);
+  });
+}
+
+Archive ArchiveTsResampler::mean() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::Mean); }
+Archive ArchiveTsResampler::sum() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::Sum); }
+Archive ArchiveTsResampler::min() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::Min); }
+Archive ArchiveTsResampler::max() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::Max); }
+Archive ArchiveTsResampler::first() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::First); }
+Archive ArchiveTsResampler::last() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::Last); }
+Archive ArchiveTsResampler::count() const { return aggregate_(pluss::subsp::stats::ts::ResampleOp::Count); }
+
+Archive ArchiveTsResampler::asfreq(std::optional<double> fill_value) const {
+  return archive_.map_catalogs([&](const Catalog& catalog) {
+    return catalog.keys(keys_).ts().resample(freq_, step_).asfreq(fill_value);
+  });
+}
+
+Archive ArchiveTsResampler::ffill() const {
+  return archive_.map_catalogs([&](const Catalog& catalog) {
+    return catalog.keys(keys_).ts().resample(freq_, step_).ffill();
+  });
+}
+
+Archive ArchiveTsResampler::bfill() const {
+  return archive_.map_catalogs([&](const Catalog& catalog) {
+    return catalog.keys(keys_).ts().resample(freq_, step_).bfill();
+  });
+}
+
+Archive ArchiveTsResampler::nearest() const {
+  return archive_.map_catalogs([&](const Catalog& catalog) {
+    return catalog.keys(keys_).ts().resample(freq_, step_).nearest();
+  });
 }
 
 ArchivePlotAccessor Archive::plot() const {
@@ -377,6 +549,17 @@ std::vector<std::string> archive_available_keys(const Archive& archive) {
   std::vector<std::string> out;
   for (const auto& key : archive.catalog(0).keys()) {
     if (archive.has(key)) out.push_back(key);
+  }
+  return out;
+}
+
+std::vector<std::string> archive_any_keys(const Archive& archive) {
+  std::vector<std::string> out;
+  std::unordered_set<std::string> seen;
+  for (const auto& catalog : archive.catalogs()) {
+    for (const auto& key : catalog.keys()) {
+      if (seen.insert(key).second) out.push_back(key);
+    }
   }
   return out;
 }
@@ -455,6 +638,7 @@ pluss::table::AtlasPlotOptions archive_to_atlas(const ArchivePlotOptions& o) {
   out.figure.exclude_features = o.keys.exclude_keys;
   out.frames = o.frames;
   out.depth_axis = o.depth_axis;
+  out.depth_alignment = o.depth_alignment;
   out.surface = o.surface;
   out.wireframe = o.wireframe;
   out.cloud3 = o.cloud3;
@@ -476,14 +660,15 @@ pluss::table::AtlasPlotOptions archive_to_atlas(const ArchivePlotOptions& o) {
 // and now supports ragged frame lengths for surface/wireframe/cloud3/depth*
 // style operations. The accessor is given the Archive's own words, so every
 // message it raises speaks of keys and catalogs.
-std::vector<pluss::table::DataFrame> archive_tabelized_frames(const Archive& archive) {
+std::vector<pluss::table::DataFrame> archive_tabelized_frames(
+    const Archive& archive, const TabelizePolicy& alignment) {
   const auto& catalogs = archive.catalogs();
   std::vector<pluss::table::DataFrame> frames(catalogs.size());
   std::transform(
       catalogs.begin(),
       catalogs.end(),
       frames.begin(),
-      [](const Catalog& catalog) { return catalog.tabelize(TabelizePolicy{.align = Align::Outer}); });  // for drawing only
+      [&](const Catalog& catalog) { return catalog.tabelize(alignment); });
   return frames;
 }
 
@@ -493,7 +678,77 @@ std::optional<pluss::table::Shelf> archive_depth_labels_as_shelf(const Archive& 
 }
 
 pluss::table::AtlasPlotAccessor archive_plot_accessor(const Archive& archive, const ArchivePlotOptions& options) {
-  auto frames = archive_tabelized_frames(archive);
+  auto frames = archive_tabelized_frames(archive, options.catalog_alignment);
+  return pluss::table::AtlasPlotAccessor(std::move(frames), archive_depth_labels_as_shelf(archive),
+                                         archive_to_atlas(options), archive_plot_words());
+}
+
+// A missing whole key is different from an absent entry within a Catalog.
+// The explicit Gap policy preserves the depth slice and supplies a numeric
+// nonfinite column only to the temporary plotting frames; the Archive is not
+// changed. Every plot kernel then sees the same depth axis and an empty mark
+// where that key did not exist.
+pluss::table::AtlasPlotAccessor archive_plot_accessor_with_gaps(
+    const Archive& archive, std::span<const std::string_view> requested,
+    const ArchivePlotOptions& options, std::string_view method) {
+  const std::string where = std::string("Archive::plot().") + std::string(method);
+  PLUSS_CHECK(!archive.empty(), where + ": the archive has no catalogs to draw");
+  std::vector<std::string> available;
+  for (const auto key : requested) {
+    const bool present = std::any_of(archive.catalogs().begin(), archive.catalogs().end(),
+                                     [&](const auto& catalog) { return catalog.get(key).has_value(); });
+    if (present) continue;
+    if (available.empty()) available = archive_any_keys(archive);
+    PLUSS_FAIL(where + ": unknown key '" + std::string(key) + "'." +
+               pluss::pl::flash::detail::closest_name_hint(std::string(key), available) + " Available keys = " +
+               pluss::pl::flash::detail::column_name_list(available) + ".");
+  }
+  std::vector<pluss::table::DataFrame> frames;
+  frames.reserve(archive.catalogs().size());
+  for (const auto& catalog : archive.catalogs()) {
+    if (requested.empty()) {
+      frames.push_back(catalog.tabelize(options.catalog_alignment));
+      continue;
+    }
+    std::vector<std::string_view> present;
+    present.reserve(requested.size());
+    for (const auto key : requested) {
+      if (catalog.get(key).has_value()) present.push_back(key);
+    }
+    // If none of the named keys exist here, the Catalog's own entry domain
+    // determines the length and labels of the empty plot slice.
+    frames.push_back(present.empty() ? catalog.tabelize(options.catalog_alignment)
+                                     : catalog.keys(present).tabelize(options.catalog_alignment));
+  }
+  std::vector<std::string> wanted;
+  if (!requested.empty()) {
+    wanted.reserve(requested.size());
+    for (const auto key : requested) wanted.emplace_back(key);
+  } else {
+    std::unordered_set<std::string> seen;
+    for (const auto& frame : frames) {
+      for (const auto& key : frame.feataxis().series().features()) {
+        if (seen.insert(key).second) wanted.push_back(key);
+      }
+    }
+  }
+
+  for (const auto& key : wanted) {
+    const bool present = std::any_of(frames.begin(), frames.end(),
+                                     [&](const auto& frame) { return frame.get(key).has_value(); });
+    if (!present) {
+      if (available.empty()) available = archive_any_keys(archive);
+      PLUSS_FAIL(where + ": unknown key '" + key + "'." +
+                 pluss::pl::flash::detail::closest_name_hint(key, available) + " Available keys = " +
+                 pluss::pl::flash::detail::column_name_list(available) + ".");
+    }
+    for (auto& frame : frames) {
+      if (frame.get(key).has_value()) continue;
+      const auto count = static_cast<std::size_t>(frame.ncases());
+      const auto nan = std::numeric_limits<double>::quiet_NaN();
+      frame = frame.assign(key, pluss::table::Shelf(pluss::make_series(std::vector<double>(count, nan))));
+    }
+  }
   return pluss::table::AtlasPlotAccessor(std::move(frames), archive_depth_labels_as_shelf(archive),
                                          archive_to_atlas(options), archive_plot_words());
 }
@@ -502,6 +757,8 @@ pluss::table::AtlasPlotAccessor archive_plot_accessor_scoped(const Archive& arch
                                                              std::span<const std::string_view> keys,
                                                              const ArchivePlotOptions& options,
                                                              std::string_view method) {
+  if (options.depth_alignment.missing_key == pluss::mic::Policy::PlotMissingKey::Gap)
+    return archive_plot_accessor_with_gaps(archive, keys, options, method);
   archive_require_keys(archive, keys, method);
   return archive_plot_accessor(archive.keys(keys), options);
 }
@@ -520,6 +777,8 @@ pluss::table::AtlasPlotAccessor archive_plot_accessor_for(const Archive& archive
                                                           std::string_view method) {
   if (keys.size() == 0) {
     PLUSS_CHECK(!archive.empty(), std::string("Archive::plot().") + std::string(method) + ": the archive has no catalogs to draw");
+    if (options.depth_alignment.missing_key == pluss::mic::Policy::PlotMissingKey::Gap)
+      return archive_plot_accessor_with_gaps(archive, {}, options, method);
     return archive_plot_accessor(archive, options);
   }
   return archive_plot_accessor_scoped(archive, std::span<const std::string_view>(keys.data(), keys.size()), options, method);

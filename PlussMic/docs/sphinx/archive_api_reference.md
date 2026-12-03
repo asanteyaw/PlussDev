@@ -58,6 +58,7 @@ api/archive/fillnan
 api/archive/fillneginf
 api/archive/fillnull
 api/archive/fillposinf
+api/archive/flow
 api/archive/freq
 api/archive/has
 api/archive/head
@@ -71,14 +72,15 @@ api/archive/keyaxis
 api/archive/keys
 api/archive/label
 api/archive/loc
+api/archive/map
 api/archive/map_catalogs
 api/archive/max_depth
 api/archive/maxkeys
 api/archive/maxrecords
 api/archive/mean_depth
+api/archive/min_depth
 api/archive/minkeys
 api/archive/minrecords
-api/archive/min_depth
 api/archive/ndistinct
 api/archive/nkeys
 api/archive/notinf
@@ -91,9 +93,10 @@ api/archive/scribbelize
 api/archive/shape
 api/archive/show
 api/archive/size
+api/archive/slice_depth
+api/archive/squeeze
 api/archive/std_depth
 api/archive/sum_depth
-api/archive/slice_depth
 api/archive/tabelize
 api/archive/tail
 api/archive/tl

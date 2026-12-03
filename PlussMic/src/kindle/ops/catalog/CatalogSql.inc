@@ -142,12 +142,6 @@ CatalogSqlAccessor Catalog::sql() const { return CatalogSqlAccessor(*this); }
 
 CatalogSqlAccessor Catalog::sql(CatalogSqlOptions options) const { return CatalogSqlAccessor(*this, std::move(options)); }
 
-CatalogSqlPrepared Catalog::prep_sql(std::string_view statement) const { return sql().prepare(statement); }
-
-CatalogSqlPrepared Catalog::prep_sql(std::string_view statement, CatalogSqlOptions options) const {
-  return sql(std::move(options)).prepare(statement);
-}
-
 CatalogSqlAccessor::CatalogSqlAccessor(Catalog base, CatalogSqlOptions options)
     : base_(std::move(base)), options_(std::move(options)) {}
 

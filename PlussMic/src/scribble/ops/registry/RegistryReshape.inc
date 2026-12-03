@@ -217,7 +217,7 @@ Slot Registry::fold(const std::function<Slot(const Registry&)>& fn, pluss::table
   if (shape == pluss::table::ResultShape::Reduce) {
     PLUSS_CHECK(result.size() == 1, "Registry::fold: Reduce requires one value");
   } else if (shape == pluss::table::ResultShape::Preserve) {
-    PLUSS_CHECK(result.size() == height(), "Registry::fold: Preserve requires one value per state");
+    PLUSS_CHECK(result.size() == maxstate(), "Registry::fold: Preserve requires one value per state");
   }
   return result;
 }

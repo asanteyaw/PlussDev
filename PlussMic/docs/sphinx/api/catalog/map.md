@@ -60,9 +60,9 @@ city   -> Note(["Accra", "Tema", "Kumasi"])
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="load_txt.html">
+  <a class="prev-link" href="lxor.html">
     <span class="label">Previous</span>
-    <span class="title">load_txt</span>
+    <span class="title">lxor</span>
   </a>
   <a class="next-link" href="map_.html">
     <span class="label">Next</span>

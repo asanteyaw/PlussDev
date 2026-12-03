@@ -43,9 +43,9 @@ The call completes and returns the contract described under Output.
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="head.html">
+  <a class="prev-link" href="height.html">
     <span class="label">Previous</span>
-    <span class="title">head</span>
+    <span class="title">height</span>
   </a>
   <a class="next-link" href="info.html">
     <span class="label">Next</span>

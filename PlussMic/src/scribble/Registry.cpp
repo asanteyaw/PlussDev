@@ -227,6 +227,13 @@ Registry registry_from_raw_batch(const pluss::loader::CsvRawBatch& raw,
 } // namespace
 
 namespace detail {
+struct RegistryKeyHash {
+  using is_transparent = void;
+  std::size_t operator()(std::string_view key) const noexcept {
+    return std::hash<std::string_view>{}(key);
+  }
+};
+
 class RegistryImpl final : public pluss::msharp::RefCounted {
 public:
   RegistryImpl() = default;
@@ -249,7 +256,7 @@ public:
   std::vector<std::optional<pluss::table::Shelf>> labels_{};
   std::vector<std::string> keys_{};
   std::vector<Slot> slots_{};
-  std::unordered_map<std::string, std::int64_t> name_to_pos_{};
+  std::unordered_map<std::string, std::int64_t, RegistryKeyHash, std::equal_to<>> name_to_pos_{};
   // The policies the registry carries (rg.ragged(p), rg.kinds(k)); every result carries them on.
   std::optional<pluss::mic::Policy::Ragged> ragged_{};
   std::optional<Policy::Kinds> kinds_{};

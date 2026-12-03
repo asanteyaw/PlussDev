@@ -21,6 +21,7 @@ api/catalog-note/chars
 api/catalog-note/count
 api/catalog-note/encode
 api/catalog-note/ends
+api/catalog-note/extract
 api/catalog-note/findall
 api/catalog-note/fullmatch
 api/catalog-note/has

@@ -25,7 +25,10 @@ behavior shared by every single/pairwise-key method on this accessor.
 
 **key** (`std::string_view`)
 
-The numeric key to reduce per depth level. Must exist and be numeric in every catalog.
+The numeric key to reduce per depth level. It must exist in at least one
+Catalog and be numeric wherever present. By default it must exist in every
+Catalog; the explicit missing-key `Gap` policy retains a depth level with no
+value where it is absent.
 
 **options** (`const AtlasDepthPlotOptions&`)
 

@@ -17,7 +17,7 @@ Flags whether each bound field's timestamp's calendar year is a leap
 year, in every registry frame, replacing each `Timeline` field with a
 `Bool` `Series` field. Applies
 [`RegistryTimelineAccessor::leap`](../registry-timeline/leap.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ```{important} Reflects the row's YEAR, not whether the date is February 29th
 `leap()` answers "is this row's *year* a leap year," not "is this row

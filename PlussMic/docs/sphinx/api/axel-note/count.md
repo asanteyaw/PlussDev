@@ -20,7 +20,7 @@ Counts non-overlapping occurrences of `pattern` in each bound field's
 text, in every registry frame, replacing each `Note` field with an
 `Int64` `Series` field of counts. Applies
 [`RegistryNoteAccessor::count`](../registry-note/count.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ```{danger} The single-argument overload defaults to REGEX mode, not literal
 `count(pattern)` with no `options` is **not** a literal-text search — it

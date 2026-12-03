@@ -17,7 +17,7 @@ Keeps only the time-of-day portion of each bound field's timestamp —
 the date is reset to the Unix epoch day (`1970-01-01`) — in every
 registry frame, replacing each `Timeline` field's values in place.
 Applies [`RegistryTimelineAccessor::time`](../registry-timeline/time.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

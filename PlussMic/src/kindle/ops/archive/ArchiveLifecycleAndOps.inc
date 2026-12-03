@@ -295,10 +295,10 @@ Catalog reduce_archive_depth_(const Archive& archive, const ArchiveDepthReduceOp
     observations.reserve(slices.size());
     std::size_t labeled = 0;
     for (std::size_t i = 0; i < slices.size(); ++i) {
-      if (!slices[i].contains(key)) continue;
-      auto stream = slices[i].keys(key);
-      if (stream.has_label()) ++labeled;
-      observations.emplace_back("depth_" + std::to_string(i), std::move(stream));
+      auto stream = slices[i].get(key);
+      if (!stream) continue;
+      if (stream->has_label()) ++labeled;
+      observations.emplace_back("depth_" + std::to_string(i), std::move(*stream));
     }
     PLUSS_CHECK(!observations.empty(), "Archive depth reduction: selected key has no observations");
     auto reduce = options.entries;
@@ -569,10 +569,11 @@ pluss::table::Atlas Archive::tabelize(const TabelizePolicy& policy) const {
 
 pluss::scribble::Axel Archive::scribbelize() const {
   PLUSS_CHECK(defined(), "Archive::scribbelize: archive undefined");
+  const auto& source = catalogs();
   std::vector<pluss::scribble::Registry> out;
-  out.reserve(static_cast<std::size_t>(depth()));
-  for (std::int64_t i = 0; i < depth(); ++i) {
-    out.push_back(catalog(i).scribbelize());
+  out.reserve(source.size());
+  for (const auto& catalog : source) {
+    out.push_back(catalog.scribbelize());
   }
   std::optional<pluss::scribble::Slot> labels = std::nullopt;
   if (label().has()) {

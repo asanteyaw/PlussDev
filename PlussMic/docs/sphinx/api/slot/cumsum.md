@@ -1,4 +1,5 @@
 <!-- pluss-hand-authored -->
+<!-- pluss-signature-hash: 2d788b3b88e5 -->
 
 # Slot::cumsum
 

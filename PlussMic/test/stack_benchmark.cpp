@@ -49,6 +49,7 @@ int main(int argc, char** argv) {
   }
   const pluss::table::Atlas atlas(frames);
   const auto archive = atlas.kindelize();
+  const auto axel = atlas.scribbelize();
   pluss::kindle::TabelizePolicy strict;
   strict.align = pluss::kindle::Align::Strict;
   strict.align_by = pluss::kindle::AlignBy::Pos;
@@ -98,11 +99,44 @@ int main(int argc, char** argv) {
     const auto result = archive.sum_depth();
     sink = sink + result.keys("f0").sum().to_dbl();
   }, reps);
+  const auto axel_depth_sum = median_ms([&] {
+    const auto result = axel.sum_depth();
+    sink = sink + result.fields("f0").tabelize().as_series().sum().item<double>();
+  }, reps);
   pluss::kindle::ArchiveDepthReduceOptions positional_depth;
   positional_depth.matching = pluss::kindle::ArchiveDepthMatching::Position;
   const auto archive_positional_sum = median_ms([&] {
     const auto result = archive.sum_depth(positional_depth);
     sink = sink + result.keys("f0").sum().to_dbl();
+  }, reps);
+  std::vector<pluss::kindle::Catalog> sparse_slices;
+  sparse_slices.reserve(static_cast<std::size_t>(depth));
+  for (int d = 0; d < depth; ++d) {
+    const auto key = "f" + std::to_string(d % columns);
+    sparse_slices.emplace_back(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+        {key, archive.catalog(d).keys(key)}});
+  }
+  const pluss::kindle::Archive sparse_archive(std::move(sparse_slices));
+  const auto sparse_archive_depth_sum = median_ms([&] {
+    const auto result = sparse_archive.sum_depth();
+    sink = sink + result.keys("f0").sum().to_dbl();
+  }, reps);
+  // Reference cost of probing every key at every depth on the same sparse
+  // panel. Both paths delegate each gathered key to Catalog::sum.
+  const auto sparse_depth_probe_sum = median_ms([&] {
+    for (int c = 0; c < columns; ++c) {
+      const auto key = "f" + std::to_string(c);
+      std::vector<std::pair<std::string, pluss::kindle::Stream>> gathered;
+      for (std::size_t d = 0; d < sparse_archive.catalogs().size(); ++d) {
+        auto stream = sparse_archive.catalogs()[d].get(key);
+        if (stream) gathered.emplace_back("depth_" + std::to_string(d), std::move(*stream));
+      }
+      if (gathered.empty()) continue;
+      pluss::kindle::CatalogReduceOptions options;
+      options.axis = pluss::kindle::Axis::Key;
+      const auto result = pluss::kindle::Catalog(std::move(gathered)).sum(options);
+      if (c == 0) sink = sink + result.sum().to_dbl();
+    }
   }, reps);
   std::vector<std::pair<std::string, pluss::kindle::Stream>> one_key_depth;
   one_key_depth.reserve(static_cast<std::size_t>(depth));
@@ -165,7 +199,10 @@ int main(int argc, char** argv) {
             << ",\"archive_scan_ms\":" << archive_scan
             << ",\"atlas_depth_sum_ms\":" << atlas_depth_sum
             << ",\"archive_depth_sum_ms\":" << archive_depth_sum
+            << ",\"axel_depth_sum_ms\":" << axel_depth_sum
             << ",\"archive_positional_sum_ms\":" << archive_positional_sum
+            << ",\"sparse_archive_depth_sum_ms\":" << sparse_archive_depth_sum
+            << ",\"sparse_depth_probe_sum_ms\":" << sparse_depth_probe_sum
             << ",\"catalog_depth_sum_ms\":" << catalog_depth_sum
             << ",\"archive_coord_construct_ms\":" << archive_coord_construct
             << ",\"archive_to_atlas_ms\":" << archive_to_atlas

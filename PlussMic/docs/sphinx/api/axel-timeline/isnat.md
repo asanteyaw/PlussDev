@@ -17,7 +17,7 @@ Flags whether each bound field's timestamp is `NaT` (missing/"Not a
 Time"), in every registry frame, replacing each `Timeline` field with a
 `Bool` `Series` field. Applies
 [`RegistryTimelineAccessor::isnat`](../registry-timeline/isnat.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ```{important} AxelTimelineAccessor requires every bound field, in every frame, to be Timeline-kind
 Every method on this accessor — not just `isnat()` — routes through

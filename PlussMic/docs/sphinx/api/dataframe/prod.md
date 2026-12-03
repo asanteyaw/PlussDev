@@ -147,9 +147,9 @@ missing price should invalidate the whole row's total instead.
   reductions in this family.
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="prep_sql.html">
+  <a class="prev-link" href="pow.html">
     <span class="label">Previous</span>
-    <span class="title">prep_sql</span>
+    <span class="title">pow</span>
   </a>
   <a class="next-link" href="ptypes.html">
     <span class="label">Next</span>

@@ -17,7 +17,7 @@ Extracts the weekday number (`0` = Monday through `6` = Sunday) of each
 bound field's timestamp, in every registry frame, replacing each
 `Timeline` field with an `Int64` `Series` field. Applies
 [`RegistryTimelineAccessor::weekday`](../registry-timeline/weekday.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

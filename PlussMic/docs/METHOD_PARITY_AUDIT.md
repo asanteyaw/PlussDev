@@ -158,4 +158,8 @@ they are outside this rule's reach (not Catalog or Registry) and are left as the
    The field-local Registry methods `keep`, `morph`, `take(field, ...)`, `prune`, `clear`, `push`, `concat` are deleted
    (`extend` is the row append). `set_` is private on both types; `set(name) = ...` delegates to it.
 
-Still open from the list: DR10 (in-type aliases) and `height()`/`length()` on the 2D types.
+5. **DR10 (applied to Catalog and Registry).** `height()`, `length()` (and `size()`/`width()` before them) are gone from both
+   types, as are `eloc` (Catalog), `sloc` and `sizes` (Registry). Use `slice(start, stop)` for a position range, `slice(i,
+   i + 1)` for one position, `shape()`, `nentries`/`maxentries`/`minentries`/`nkeys` and `nstate`/`maxstate`/`minstate`/
+   `nfields` for the counts, and `fields(name).size()` for one field's length. Aliases that are DataFrame's own names
+   (`where`, `compare`, `view`, `sort` on the 1D types) stay.

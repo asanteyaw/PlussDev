@@ -19,7 +19,7 @@ Axel Axel::drop(const NameRange& fields) const
 Removes the named field(s) from every registry frame in the depth
 stack, returning a new `Axel`. The complementary operation to
 [`fields()`](fields.md), which keeps only the named fields instead of
-removing them. Implemented as [`map()`](map.md) applying
+removing them. Implemented as [`map_registries()`](map_registries.md) applying
 `Registry::drop(fields)` per frame.
 
 ## Parameters
@@ -61,12 +61,12 @@ std::cout << out.registry(0).nfields();
   given frame propagates the same way here — every frame the drop is
   applied to must actually contain each named field.
 - Requires `defined()` — an undefined handle throws
-  `"Axel: undefined handle"` (via the underlying `map()` call).
+  `"Axel: undefined handle"` (via the underlying `map_registries()` call).
 
 ## See Also
 
 - [`Axel::fields`](fields.md): the complementary keep-only operation.
-- [`Axel::map`](map.md): the general mechanism `drop()` is built on.
+- [`Axel::map_registries`](map_registries.md): the general mechanism `drop()` is built on.
 
 <div class="pluss-inline-prev-next">
   <a class="prev-link" href="distinct.html">

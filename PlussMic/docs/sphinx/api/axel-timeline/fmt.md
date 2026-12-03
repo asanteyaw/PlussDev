@@ -17,7 +17,7 @@ Renders each bound field's timestamp as custom text built from
 `pattern`, in every registry frame, replacing each `Timeline` field
 with a `Note` (text) `Series` field. Applies
 [`RegistryTimelineAccessor::fmt`](../registry-timeline/fmt.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

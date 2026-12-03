@@ -35,8 +35,8 @@ std::string Axel::to_string() const {
     const auto reg = registry(idx);
     const auto& field_vec = reg.fields();
     std::vector<std::string> fields(field_vec.begin(), field_vec.end());
-    auto sizes = reg.sizes();
-    std::vector<std::pair<std::string, std::int64_t>> size_items(sizes.begin(), sizes.end());
+    std::vector<std::pair<std::string, std::int64_t>> size_items;
+    for (const auto& name : fields) size_items.emplace_back(name, reg.fields(name).size());
     std::sort(size_items.begin(), size_items.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 
     oss << "    {\n";

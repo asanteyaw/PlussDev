@@ -19,7 +19,7 @@ Pads every bound field's text out to at least `width` characters, in
 every registry frame, using `fill` and the alignment given by `align`.
 Returns a new axel with those fields replaced. Applies
 [`RegistryNoteAccessor::pad`](../registry-note/pad.md) to every frame
-via [`Axel::map`](../axel/map.md).
+via [`Axel::map_registries`](../axel/map_registries.md).
 
 ### `TextAlign` values
 

@@ -46,6 +46,28 @@ int main() {
     require(dense.kindelize().sum_depth().keys("value").to_shelf().as_series().host<double>()[0] == 4,
             "Archive strict-cube depth sum diverged from Atlas");
     const auto archive = dense.kindelize();
+    const pluss::kindle::Archive unlabeled_archive({first.kindelize(), second.kindelize()});
+    const auto default_depth_labels = unlabeled_archive.label().values().as_series().host<std::int64_t>();
+    require(!unlabeled_archive.label().has() && default_depth_labels == std::vector<std::int64_t>({0, 1}),
+            "Archive did not expose positional depth labels when none were set");
+    require(unlabeled_archive.label().range().label().has(),
+            "Archive::label().range did not install positional depth labels");
+    const auto other_depth = pluss::kindle::Stream(pluss::make_note({"day two", "day three"}));
+    require(archive.label().unite(other_depth).size() == 3 &&
+                archive.label().intersect(other_depth).size() == 1 &&
+                archive.label().diff(other_depth).size() == 1,
+            "Archive depth-label set operations diverged from Atlas");
+    require(archive.label().unite(other_depth).to_shelf()
+                .eq(dense.label().unite(other_depth.to_shelf())).all().to_int() != 0,
+            "Archive and Atlas depth-label union returned different values");
+    const auto repeated_depth = Shelf(pluss::make_note({"same", "same"}));
+    const auto target_depth = Shelf(pluss::make_note({"same"}));
+    const auto repeated_atlas = dense.relabel_depth(repeated_depth);
+    const auto repeated_archive = repeated_atlas.kindelize();
+    require(repeated_archive.label().align(pluss::kindle::Stream::from_shelf(target_depth))
+                .catalog(0).keys("value").to_shelf().as_series().host<double>()[0] ==
+                repeated_atlas.align_depth(target_depth).frame(0).features("value").as_series().host<double>()[0],
+            "Archive and Atlas chose different occurrences of a repeated depth label");
     require(archive.slice_depth(0, 1).squeeze().keys("value").size() == 2,
             "Archive::squeeze did not return its only Catalog");
     require_pluss_error([&] { (void)archive.squeeze(); },
@@ -65,6 +87,15 @@ int main() {
             "Atlas depth sum did not propagate a null");
     require(nullable.mean_depth().features("value").as_series().host<double>()[1] == 4,
             "Atlas depth mean used nulls in its divisor");
+    const auto nullable_archive = nullable.kindelize();
+    require(nullable_archive.sum_depth().keys("value").to_shelf().as_series().host<double>()[1] ==
+                nullable.sum_depth().features("value").as_series().host<double>()[1],
+            "Archive and Atlas skipped nulls differently in depth sum");
+    pluss::kindle::ArchiveDepthReduceOptions propagate;
+    propagate.entries.skipnull = false;
+    require(nullable_archive.sum_depth(propagate).keys("value").to_shelf().isnull().as_series().host<bool>()[1] ==
+                nullable.sum_depth(false).features("value").isnull().as_series().host<bool>()[1],
+            "Archive and Atlas propagated nulls differently in depth sum");
     require_pluss_error([&] { (void)Atlas({DataFrame({{"text", Shelf(pluss::make_note({"a"}))}})}).sum_depth(); },
                         "Atlas numeric depth sum accepted text");
     require_pluss_error([&] { (void)dense.relabel_depth(Shelf(pluss::make_note({"only one"}))); },
@@ -84,16 +115,59 @@ int main() {
     }, "Atlas accepted mismatched case identities");
 
     const auto direct_axel = dense.scribbelize();
+    int atlas_map_calls = 0;
+    int axel_map_calls = 0;
+    const auto atlas_mapped = nullable.map([&](const pluss::table::ShelfValue& value) {
+      ++atlas_map_calls;
+      return value;
+    });
+    const auto axel_mapped = nullable.scribbelize().map([&](const pluss::scribble::SlotValue& value) {
+      ++axel_map_calls;
+      return value;
+    });
+    require(atlas_map_calls == 3 && axel_map_calls == atlas_map_calls,
+            "Axel::map visited a different set of values than Atlas::map");
+    require(axel_mapped.tabelize().frame(0).features("value").isnull().as_series().host<bool>()[1] ==
+                atlas_mapped.frame(0).features("value").isnull().as_series().host<bool>()[1],
+            "Axel::map changed null handling on a strict cube");
     const auto via_archive = dense.kindelize().scribbelize();
     require(direct_axel.depth() == via_archive.depth(), "direct Atlas to Axel changed depth");
     require(direct_axel.labels().has_value(), "direct Atlas to Axel lost depth labels");
     require(direct_axel.registry(1).fields("value").size() == 2,
             "direct Atlas to Axel changed a field");
+    require(direct_axel.dloc(1).fields("value").size() == 2,
+            "Axel::dloc did not select the requested registry");
+    require(direct_axel.slice(0, 1).squeeze().fields("value").size() == 2,
+            "Axel::squeeze did not return its only registry");
+    require_pluss_error([&] { (void)direct_axel.squeeze(); },
+                        "Axel::squeeze accepted more than one registry");
+    require(direct_axel.flow([](const pluss::scribble::Axel& value) { return value.head(1); }).depth() == 1,
+            "Axel::flow did not return the callback's Axel");
+    require(direct_axel.sum_depth().fields("value").tabelize().as_series().host<double>()[0] ==
+                dense.sum_depth().features("value").as_series().host<double>()[0],
+            "Axel strict-cube depth sum diverged from Atlas");
+    require(direct_axel.mean_depth().fields("value").tabelize().as_series().host<double>()[1] ==
+                dense.mean_depth().features("value").as_series().host<double>()[1],
+            "Axel strict-cube depth mean diverged from Atlas");
     const auto roundtrip = direct_axel.tabelize();
     require(roundtrip.depth() == 2 && roundtrip.axis0_labels()->size() == 2,
             "direct Axel to Atlas lost depth labels");
     require(roundtrip.frame(1).features("value").as_series().host<double>()[1] == 4,
             "direct Axel to Atlas changed a cell");
+
+    const pluss::scribble::Axel mixed_axel({
+        pluss::scribble::Registry({{"value", pluss::scribble::Slot({
+            pluss::make_series(1.0), pluss::make_note("text")})}}),
+        pluss::scribble::Registry({{"value", pluss::scribble::Slot({
+            pluss::make_series(3.0), pluss::make_series(4.0)})}}),
+    });
+    require_pluss_error([&] { (void)mixed_axel.sum_depth(); },
+                        "Axel depth sum silently accepted mixed kinds");
+    pluss::scribble::AxelDepthReduceOptions numeric_only;
+    numeric_only.states.kinds = pluss::scribble::Policy::series_only;
+    require(mixed_axel.sum_depth(numeric_only).fields("value").tabelize()
+                .as_series().host<double>() == std::vector<double>({4.0, 4.0}),
+            "Axel depth sum did not select numeric cells from mixed Slots");
 
     // A panel can have a rectangular cross-section on each date and still
     // change its contract universe or available fields between dates.
@@ -155,6 +229,34 @@ int main() {
                 volumes.size() == 2 && volumes[0] == 30 && volumes[1] == 30 &&
                 ragged_sum.keys("open_interest").size() == 1,
             "Archive depth sum did not align both kinds of raggedness");
+    const auto ragged_axel = doubly_ragged.scribbelize();
+    const auto axel_sum = ragged_axel.sum_depth();
+    require(axel_sum.fields("price").tabelize().as_series().host<double>() == prices &&
+                axel_sum.fields("volume").tabelize().as_series().host<double>() == volumes &&
+                axel_sum.fields("open_interest").size() == 1,
+            "Axel depth sum diverged from Archive on two-dimensional raggedness");
+    pluss::scribble::AxelDepthReduceOptions inner_axel;
+    inner_axel.fields = pluss::scribble::AxelFieldDomain::Inner;
+    require(ragged_axel.sum_depth(inner_axel).nfields() == 2,
+            "Axel inner depth reduction kept a field absent from one Registry");
+    pluss::scribble::AxelDepthReduceOptions strict_axel;
+    strict_axel.fields = pluss::scribble::AxelFieldDomain::Strict;
+    require_pluss_error([&] { (void)ragged_axel.sum_depth(strict_axel); },
+                        "Axel strict depth reduction accepted different field sets");
+    const pluss::kindle::Archive sparse_panel({
+        pluss::kindle::Catalog({{"a", pluss::kindle::Stream(pluss::make_series({1.0}))}}),
+        pluss::kindle::Catalog({{"b", pluss::kindle::Stream(pluss::make_series({2.0}))}}),
+        pluss::kindle::Catalog({{"c", pluss::kindle::Stream(pluss::make_series({3.0}))}}),
+        pluss::kindle::Catalog({{"d", pluss::kindle::Stream(pluss::make_series({4.0}))}}),
+    });
+    const auto sparse_sum = sparse_panel.sum_depth();
+    require(sparse_sum.nkeys() == 4 && sparse_sum.keys("d").sum().to_dbl() == 4,
+            "Archive sparse depth coordination lost a key");
+    pluss::kindle::ArchiveDepthReduceOptions left_sparse;
+    left_sparse.keys = pluss::kindle::Align::Left;
+    require(sparse_panel.sum_depth(left_sparse).nkeys() == 1 &&
+                sparse_panel.sum_depth(left_sparse).keys("a").sum().to_dbl() == 1,
+            "Archive sparse depth coordination ignored the selected key domain");
     const auto ragged_mean = doubly_ragged.mean_depth().keys("price").to_shelf().as_series().host<double>();
     const auto ragged_min = doubly_ragged.min_depth().keys("price").to_shelf().as_series().host<double>();
     const auto ragged_max = doubly_ragged.max_depth().keys("price").to_shelf().as_series().host<double>();

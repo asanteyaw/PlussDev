@@ -16,7 +16,7 @@ Axel Axel::rename(std::string_view from, std::string_view to) const
 
 Renames one field (the two-argument overload) or several fields at once
 (the mapping overload) in every registry frame of the depth stack,
-returning a new `Axel`. Implemented as [`map()`](map.md) applying the
+returning a new `Axel`. Implemented as [`map_registries()`](map_registries.md) applying the
 matching `Registry::rename()` overload per frame.
 
 ## Parameters
@@ -78,13 +78,13 @@ true true
 - Whatever `Registry::rename()` throws for a missing `from` name in a
   given frame propagates the same way here.
 - Requires `defined()` — an undefined handle throws
-  `"Axel: undefined handle"` (via the underlying `map()` call).
+  `"Axel: undefined handle"` (via the underlying `map_registries()` call).
 
 ## See Also
 
 - [`Axel::drop`](drop.md): removes fields outright instead of renaming
   them.
-- [`Axel::map`](map.md): the general mechanism `rename()` is built on.
+- [`Axel::map_registries`](map_registries.md): the general mechanism `rename()` is built on.
 
 <div class="pluss-inline-prev-next">
   <a class="prev-link" href="registry.html">

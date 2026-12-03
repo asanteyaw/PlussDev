@@ -108,6 +108,39 @@ dense domain. A mixed Slot additionally has per-cell kind information.
   work to Archive; otherwise it
   coordinates Registry operations. Share depth alignment and observation
   policies instead of making a separate ragged-panel engine for each family.
+  Plot grids use two distinct alignment stages: Catalog rectangularization
+  within each depth slice, then `pluss::mic::Policy::PlotDepthAlignment` across
+  the selected slices. The latter chooses label or positional matching and an
+  outer, inner, anchored, or strict entry domain. The separate missing-key
+  choice defaults to an error; its explicit gap mode keeps the depth position
+  and supplies only temporary nonfinite plot values for a missing whole key.
+  Entry alignment must not invent a key in the stored Archive.
+
+3D parity is behavioral, not a spelling exercise. For an operation shared with
+Atlas, Archive and Axel must preserve Atlas's selection, ordering, output rank,
+labels, null and nonfinite handling, and error contract on inputs Atlas can
+represent. Archive extends that behavior to ragged key and entry domains;
+Axel extends it to mixed kinds through explicit bookkeeping and policy. A
+different family name such as `keys` versus `features` counts as the same
+operation when it has the same meaning. Verify shared behavior with
+differential tests on equivalent strict-cube inputs, then add tests for each
+family's extra domains. Do not add duplicate aliases solely to match names.
+For example, `map` is value-wise in all three families; Archive's
+`map_catalogs` and Axel's `map_registries` are separate whole-slice operations.
+Archive should batch Catalog work by key and reuse each depth alignment plan
+across compatible operations; Axel should group compatible field kinds and
+batch Registry or Archive work before reassembly. Benchmark repeated scans,
+reductions, conversion, and memory use on strict and ragged panels. Optimize
+coordination overhead without replacing delegation with per-cell 3D loops.
+The current Archive reducer gathers Streams by key and delegates the aligned
+reduction to Catalog. This is one shared path for sum, mean, minimum, maximum,
+variance, and standard deviation. Registry field lookup uses `string_view`
+without allocating a temporary string, and Axel's frame traversal reads
+Registry handles by reference. A sparse key-first gather was measured and
+rejected because it was slower on an eight-key panel and no faster on a
+128-key panel. The labeled depth reduction remains slower than Atlas on a
+strict cube; further alignment-plan reuse needs measurement before claiming
+parity in throughput.
 
 Delegation does not require a public `tabelize()`/`kindelize()` round trip.
 Use the shared domain plan and existing typed payload handles directly when

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "MSharp/RangeView.h"
+#include "common/Policy.h"
 #include "table/DataFrame.h"
 #include "pluss/pl.h"
 
@@ -97,6 +98,7 @@ struct AtlasPlotOptions {
   DataFramePlotOptions figure{};
   AtlasFramesPlotOptions frames{};
   AtlasDepthAxisOptions depth_axis{};
+  pluss::mic::Policy::PlotDepthAlignment depth_alignment{};
   Surface3DPlotOptions surface{};
   Wireframe3DPlotOptions wireframe{};
   Scatter3DPlotOptions cloud3{};

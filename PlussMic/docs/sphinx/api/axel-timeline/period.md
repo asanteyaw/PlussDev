@@ -20,7 +20,7 @@ this is equivalent to [`floor(freq)`](floor.md); for the calendar units
 it accepts, it snaps to the start of that calendar period (e.g. the
 first of the month). Applies
 [`RegistryTimelineAccessor::period`](../registry-timeline/period.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

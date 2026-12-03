@@ -221,19 +221,19 @@ const std::vector<std::string>& Catalog::keys() const {
 
 bool Catalog::contains(std::string_view key) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  return impl_ref_().key_to_pos_.find(std::string(key)) != impl_ref_().key_to_pos_.end();
+  return impl_ref_().key_to_pos_.find(key) != impl_ref_().key_to_pos_.end();
 }
 
 Stream Catalog::at(std::string_view key) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  auto it = impl_ref_().key_to_pos_.find(std::string(key));
+  auto it = impl_ref_().key_to_pos_.find(key);
   PLUSS_CHECK(it != impl_ref_().key_to_pos_.end(), "Catalog: key '" + std::string(key) + "' not found", key, keys());
   return impl_ref_().streams_[static_cast<std::size_t>(it->second)];
 }
 
 std::optional<Stream> Catalog::get(std::string_view key) const {
   if (!defined()) return std::nullopt;
-  auto it = impl_ref_().key_to_pos_.find(std::string(key));
+  auto it = impl_ref_().key_to_pos_.find(key);
   if (it == impl_ref_().key_to_pos_.end()) return std::nullopt;
   return impl_ref_().streams_[static_cast<std::size_t>(it->second)];
 }

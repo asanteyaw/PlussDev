@@ -24,8 +24,10 @@ behavior shared by every single/pairwise-key method on this accessor.
 
 **key** (`std::string_view`)
 
-The numeric key forming the mesh's z-axis. Must exist and be numeric in every catalog
-in the stack.
+The numeric key forming the mesh's z-axis. It must be numeric wherever present
+and exist in at least one Catalog. It must exist in every Catalog by default;
+`ArchivePlotOptions::depth_alignment.missing_key =
+pluss::mic::Policy::PlotMissingKey::Gap` leaves an empty slice where it is absent.
 
 **options** (`const Wireframe3DPlotOptions&`)
 

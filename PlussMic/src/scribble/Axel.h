@@ -35,6 +35,15 @@ class AxelCastAccessor;
 class AxelNoteAccessor;
 class AxelTimelineAccessor;
 
+enum class AxelFieldDomain : std::uint8_t { Outer, Inner, Left, Right, Strict };
+enum class AxelDepthMatching : std::uint8_t { Auto, Position, Label };
+
+struct AxelDepthReduceOptions {
+  AxelFieldDomain fields{AxelFieldDomain::Outer};
+  AxelDepthMatching matching{AxelDepthMatching::Auto};
+  RegistryReduceOptions states{.axis = Axis::Field};
+};
+
 class Axel {
 public:
   Axel();
@@ -60,14 +69,24 @@ public:
   AxelNoteAccessor nt() const;
   AxelTimelineAccessor tl() const;
   Registry registry(std::int64_t i) const;
+  Registry dloc(std::int64_t i) const;
+  Registry squeeze() const;
   const std::vector<Registry>& registries() const;
   const std::optional<Slot>& labels() const;
 
   Axel head(std::int64_t n = 5) const;
   Axel tail(std::int64_t n = 5) const;
   Axel slice(std::int64_t start, std::int64_t stop) const;
-  Axel map(const std::function<Registry(const Registry&)>& fn) const;
+  Axel map(const std::function<SlotValue(const SlotValue&)>& fn) const;
+  Axel map_registries(const std::function<Registry(const Registry&)>& fn) const;
+  Axel flow(const std::function<Axel(const Axel&)>& fn) const;
   Registry aggregate_depth(const std::function<Registry(const std::vector<Registry>&)>& fn) const;
+  Registry sum_depth(const AxelDepthReduceOptions& options = {}) const;
+  Registry mean_depth(const AxelDepthReduceOptions& options = {}) const;
+  Registry min_depth(const AxelDepthReduceOptions& options = {}) const;
+  Registry max_depth(const AxelDepthReduceOptions& options = {}) const;
+  Registry var_depth(const AxelDepthReduceOptions& options = {}) const;
+  Registry std_depth(const AxelDepthReduceOptions& options = {}) const;
   Axel drop(std::span<const std::string_view> fields) const;
   Axel drop(std::initializer_list<std::string_view> fields) const;
   template <pluss::detail::StringViewNameRange NameRange>

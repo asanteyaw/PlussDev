@@ -360,14 +360,26 @@ Decisions: SQL over ragged and heterogeneous frames (probably through
 
 ## Level 3: Atlas vs Archive vs Axel
 
-Atlas has 53 pages. Missing in Archive: `align_depth axis0_labels column_names
-features flow frame frames kindelize map map_frames ncases nfeatures
-relabel_depth slice_frames sort_depth squeeze`. Missing in Axel: those plus
-`aggregate_depth dloc label loc plot scribbelize ts`.
+Audit by behavior, not the spelling of family-specific names. A strict cube
+that all three families can represent must give the same selection, ordering,
+rank, labels, null handling, and error behavior. Archive extends depth
+reductions to ragged Catalog slices; Axel additionally handles mixed Slot
+values. `Atlas::map`, `Archive::map`, and `Axel::map` are value-wise;
+`map_frames`, `map_catalogs`, and `map_registries` are the separate whole-slice
+operations. Differential checks cover value mapping, depth-label alignment,
+and numeric depth sums on representable cubes.
 
-Archive and Axel additions (nature, keep): Archive `catalog catalogs keys
-nkeys nrecords minrecords maxrecords minkeys maxkeys slice_depth map_catalogs`;
-Axel `registry registries fields fieldaxis labels concat_depth`.
+Archive has coordinated sum, mean, min, max, variance, and standard deviation
+across depth, plus explicit conversion to Atlas. Axel now has named numeric
+depth reducers with mixed-kind field bookkeeping; its broader selection and
+persistence contracts remain open. Archive plotting now separates each
+Catalog's entry alignment from cross-depth label or positional grid alignment
+for surface and wireframe plots. Named keys must be present in every Catalog by
+default; an explicit gap policy preserves depth slices where a key is absent,
+provided it exists in at least one Catalog. Atlas remains the specialized strict-cube path;
+the current labeled Archive depth reduction is measurably slower. The stack
+benchmark records strict and sparse panel baselines so a future optimization
+must show a real gain before it is retained.
 
 ## Next steps
 

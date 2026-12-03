@@ -16,7 +16,7 @@ Axel AxelNoteAccessor::lower() const
 Lowercases every bound field's text, in every registry frame, and
 returns a new axel with those fields replaced. Applies
 [`RegistryNoteAccessor::lower`](../registry-note/lower.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

@@ -17,7 +17,7 @@ Extracts the hour-of-day (`0`-`23`) of each bound field's timestamp, in
 every registry frame, replacing each `Timeline` field with an `Int64`
 `Series` field. Applies
 [`RegistryTimelineAccessor::hour`](../registry-timeline/hour.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

@@ -454,11 +454,8 @@ public:
   std::int64_t minentries() const;
   std::int64_t maxentries() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
-  // DataFrame's size words for a Catalog: height is the longest key's entry
-  // count (as shape(); the number of keys is nkeys()), length the number of
-  // entries the keys hold (no padding).
-  std::int64_t height() const;
-  std::int64_t length() const;
+  // shape() is (the longest key's entry count, the number of keys); nentries, minentries, maxentries and nkeys say
+  // what each counts.
   bool empty() const;
 
   const std::vector<std::string>& keys() const;
@@ -492,8 +489,6 @@ public:
   Catalog head(std::int64_t n = 5) const;
   Catalog tail(std::int64_t n = 5) const;
   Catalog slice(std::int64_t start, std::int64_t stop) const;
-  Catalog eloc(std::int64_t entry) const;
-  Catalog eloc(std::int64_t start, std::int64_t stop) const;
   // Entries by label (eloc is by position): the rows whose label is `value`
   // or one of `values`, or the rows from label `start` to label `stop`
   // (both included), as DataFrame selects cases by label. A row is an entry
@@ -766,8 +761,6 @@ public:
   // F7: SQL (D5). Results are Catalogs.
   CatalogSqlAccessor sql() const;
   CatalogSqlAccessor sql(CatalogSqlOptions options) const;
-  CatalogSqlPrepared prep_sql(std::string_view statement) const;
-  CatalogSqlPrepared prep_sql(std::string_view statement, CatalogSqlOptions options) const;
   // Matrix product; both catalogs must be rectangular.
   Catalog matmul(const Catalog& other) const;
   // Replace (overwrite) or fill nulls of (no overwrite) this catalog's entries

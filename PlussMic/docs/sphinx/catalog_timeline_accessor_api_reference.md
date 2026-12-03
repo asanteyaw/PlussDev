@@ -37,6 +37,7 @@ api/catalog-timeline/quarter
 api/catalog-timeline/round
 api/catalog-timeline/second
 api/catalog-timeline/shift
+api/catalog-timeline/span
 api/catalog-timeline/time
 api/catalog-timeline/tz
 api/catalog-timeline/utc

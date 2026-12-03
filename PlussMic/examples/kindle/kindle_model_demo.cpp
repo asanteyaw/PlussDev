@@ -142,7 +142,7 @@ void demo_catalog_methods(const pluss::kindle::Catalog& base_catalog) {
   const auto grouped = catalog.group().by("city").split();
   const auto filtered = catalog.filter(row_mask);
   const auto sliced = catalog.slice(1, 4);
-  const auto iloced = catalog.eloc(0, 3);
+  const auto iloced = catalog.slice(0, 3);
 
   std::cout << "selected keys: " << selected.nkeys()
             << ", dropped keys: " << dropped.nkeys()

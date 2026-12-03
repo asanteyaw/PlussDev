@@ -21,7 +21,7 @@ behind the seven named shorthand methods
 [`empty()`](empty.md)) — each is a one-line wrapper calling `kind()`
 with a fixed `SlotKind` value. Applies
 [`RegistryFieldAxisAccessor::kind`](../registry-fieldaxis/kind.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

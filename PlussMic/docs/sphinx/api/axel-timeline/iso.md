@@ -18,7 +18,7 @@ text representation, in every registry frame, replacing each
 `Timeline` field with a `Note` (text) `Series` field. Equivalent to
 [`fmt("%Y-%m-%dT%H:%M:%S.%f%z")`](fmt.md). Applies
 [`RegistryTimelineAccessor::iso`](../registry-timeline/iso.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

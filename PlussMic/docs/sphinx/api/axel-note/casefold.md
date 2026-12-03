@@ -17,7 +17,7 @@ Applies aggressive, locale-independent case folding to every bound
 field's text, in every registry frame, and returns a new axel with
 those fields replaced. Applies
 [`RegistryNoteAccessor::casefold`](../registry-note/casefold.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ```{important} casefold() is not just lower() with a different name
 `casefold()` and [`lower()`](lower.md) look similar and often produce

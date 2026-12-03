@@ -57,12 +57,12 @@ The call completes and returns the contract described under Output.
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="ptype.html">
+  <a class="prev-link" href="rdiv.html">
     <span class="label">Previous</span>
-    <span class="title">ptype</span>
+    <span class="title">rdiv</span>
   </a>
-  <a class="next-link" href="scribbelize.html">
+  <a class="next-link" href="repeated.html">
     <span class="label">Next</span>
-    <span class="title">scribbelize</span>
+    <span class="title">repeated</span>
   </a>
 </div>

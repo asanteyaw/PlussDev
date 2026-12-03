@@ -17,7 +17,7 @@ Extracts each bound field's timestamp as a Unix epoch value in `unit`,
 in every registry frame, replacing each `Timeline` field with an
 `Int64` `Series` field. Applies
 [`RegistryTimelineAccessor::epoch`](../registry-timeline/epoch.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ```{important} The default unit is Nanos, not Seconds
 A bare `epoch()` call reports nanoseconds since the Unix epoch, not

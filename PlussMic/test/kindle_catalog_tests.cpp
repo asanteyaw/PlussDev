@@ -1536,7 +1536,7 @@ void test_catalog_construction_and_selection() {
   const auto h = base.head(2);
   const auto t = base.tail(2);
   const auto s = base.slice(1, 4);
-  const auto i = base.eloc(0, 3);
+  const auto i = base.slice(0, 3);
   expect(h.nentries() == 2, "head row count mismatch");
   expect(t.nentries() == 2, "tail row count mismatch");
   expect(s.nentries() == 3, "slice row count mismatch");
@@ -2230,8 +2230,56 @@ void test_archive_plot_accessor() {
 
   expect_no_throw([&]() {
     auto fig = ragged_labeled.plot().surface("metric");
-    (void)fig;
+    expect(fig.panes().front().x_axis().ticks->labels ==
+               std::vector<std::string>({"a", "b", "c", "d", "e"}),
+           "outer cross-depth alignment should preserve the union of entry labels");
   }, "Archive::plot().surface should reconcile ragged labeled frames over depth");
+
+  pluss::kindle::ArchivePlotOptions depth_inner;
+  depth_inner.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Inner;
+  expect_pluss_error([&] { (void)ragged_labeled.plot(depth_inner).surface("metric"); },
+                     "cross-depth inner alignment should reject an empty common label domain");
+  expect_no_throw([&] {
+    const auto fig = ragged_labeled.slice_depth(0, 2).plot(depth_inner).surface("metric");
+    expect(fig.panes().front().x_axis().ticks->labels == std::vector<std::string>({"a", "c"}),
+           "inner cross-depth alignment should retain only shared labels");
+  },
+                  "cross-depth inner alignment should retain labels shared by selected catalogs");
+
+  pluss::kindle::ArchivePlotOptions depth_left;
+  depth_left.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Left;
+  expect_no_throw([&] {
+    const auto fig = ragged_labeled.plot(depth_left).wireframe("metric");
+    expect(fig.panes().front().x_axis().ticks->labels ==
+               std::vector<std::string>({"a", "b", "c", "d"}),
+           "left cross-depth alignment should use the first Catalog's entry labels");
+  },
+                  "cross-depth left alignment should use the first catalog's label domain");
+  depth_left.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Right;
+  expect_no_throw([&] { (void)ragged_labeled.plot(depth_left).surface("metric"); },
+                  "cross-depth right alignment should use the last catalog's label domain");
+  depth_left.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Strict;
+  expect_pluss_error([&] { (void)ragged_labeled.plot(depth_left).surface("metric"); },
+                     "cross-depth strict alignment should reject differing labels");
+
+  pluss::kindle::ArchivePlotOptions depth_position;
+  depth_position.depth_alignment.matching = pluss::mic::Policy::PlotDepthMatching::Position;
+  depth_position.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Inner;
+  expect_no_throw([&] { (void)ragged_labeled.plot(depth_position).surface("metric"); },
+                  "cross-depth positional inner alignment should use the shortest catalog");
+  depth_position.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Strict;
+  expect_pluss_error([&] { (void)ragged_labeled.plot(depth_position).surface("metric"); },
+                     "cross-depth positional strict alignment should reject differing entry counts");
+
+  pluss::kindle::ArchivePlotOptions strict_catalogs;
+  strict_catalogs.catalog_alignment.align = pluss::kindle::Align::Strict;
+  expect_pluss_error([&] { (void)ragged_labeled.plot(strict_catalogs).depth_compare({"metric", "unrelated"}); },
+                     "Archive plotting ignored strict within-Catalog alignment");
+
+  pluss::kindle::ArchivePlotOptions inner_catalogs;
+  inner_catalogs.catalog_alignment.align = pluss::kindle::Align::Inner;
+  expect_no_throw([&] { (void)ragged_labeled.plot(inner_catalogs).depth_compare({"metric", "unrelated"}); },
+                  "Archive plotting rejected explicit inner within-Catalog alignment");
 
   expect_no_throw([&]() {
     auto fig = ragged_labeled.plot().wireframe("metric");
@@ -2290,10 +2338,85 @@ void test_archive_plot_accessor() {
     (void)fig;
   }, "Archive::plot().surface should fall back to positional outer alignment when case labels are unavailable");
 
+  pluss::kindle::ArchivePlotOptions require_depth_labels;
+  require_depth_labels.depth_alignment.matching = pluss::mic::Policy::PlotDepthMatching::Label;
+  expect_pluss_error([&] { (void)ragged_positional.plot(require_depth_labels).surface("metric"); },
+                     "explicit cross-depth label matching requires labels on every Catalog");
+
   expect_no_throw([&]() {
     auto fig = ragged_positional.plot().wireframe("metric");
     (void)fig;
   }, "Archive::plot().wireframe should fall back to positional outer alignment when case labels are unavailable");
+
+  const auto sparse_keys = pluss::kindle::Archive(
+      {
+          Catalog(std::vector<std::pair<std::string, Stream>>{
+              {"x", labeled_series({1.0, 2.0}, {"a", "b"})},
+              {"y", labeled_series({3.0, 4.0}, {"a", "b"})},
+              {"z", labeled_series({5.0, 6.0}, {"a", "b"})},
+              {"metric", labeled_series({7.0, 8.0}, {"a", "b"})},
+          }),
+          Catalog(std::vector<std::pair<std::string, Stream>>{
+              {"x", labeled_series({2.0}, {"a"})},
+              {"y", labeled_series({4.0}, {"a"})},
+          }),
+          Catalog(std::vector<std::pair<std::string, Stream>>{
+              {"x", labeled_series({3.0, 4.0}, {"a", "b"})},
+              {"y", labeled_series({5.0, 6.0}, {"a", "b"})},
+              {"z", labeled_series({7.0, 8.0}, {"a", "b"})},
+              {"metric", labeled_series({9.0, 10.0}, {"a", "b"})},
+          }),
+      }, depth_labels);
+  expect_pluss_error([&] { (void)sparse_keys.plot().surface("metric"); },
+                     "missing whole keys must remain an error by default");
+
+  pluss::kindle::ArchivePlotOptions key_gaps;
+  key_gaps.depth_alignment.missing_key = pluss::mic::Policy::PlotMissingKey::Gap;
+  expect_no_throw([&] {
+    const auto fig = sparse_keys.plot(key_gaps).surface("metric");
+    const auto& grid = std::get<pluss::pl::SurfaceData>(fig.panes().front().traces().front().payload());
+    const auto values = grid.z.to(pluss::codem::ScalarType::Float64).host<double>();
+    expect(std::vector<std::int64_t>(grid.z.sizes().begin(), grid.z.sizes().end()) ==
+               std::vector<std::int64_t>({3, 2}) &&
+               std::isnan(values[2]) && std::isnan(values[3]),
+           "missing-key gaps must preserve the middle depth slice with empty plot values");
+    expect(fig.panes().front().y_axis().ticks->labels == std::vector<std::string>({"d0", "d1", "d2"}),
+           "missing-key gaps must preserve depth labels");
+    expect(!fig.to_svg().empty(), "surface with a missing key must render");
+  }, "surface should draw a gap for a key absent from one Catalog");
+  expect_no_throw([&] { (void)sparse_keys.plot(key_gaps).wireframe("metric"); },
+                  "wireframe should draw a gap for a missing key");
+  expect_no_throw([&] {
+    const auto fig = sparse_keys.plot(key_gaps).frames({0, 1, 2}, "metric");
+    const auto middle = std::get<pluss::pl::TrendData>(fig.panes().front().traces()[1].payload()).y.host<double>();
+    expect(middle.size() == 1 && std::isnan(middle[0]),
+           "frames should leave an empty mark for the missing key");
+  }, "frames should preserve original Catalog indices with a missing-key gap");
+  expect_no_throw([&] {
+    const auto fig = sparse_keys.plot(key_gaps).cloud3("x", "y", "z");
+    const auto middle = std::get<pluss::pl::Cloud3Data>(fig.panes().front().traces()[1].payload()).z.host<double>();
+    expect(middle.size() == 1 && std::isnan(middle[0]),
+           "cloud3 should leave an empty mark for the missing z key");
+    expect(!fig.to_svg().empty(), "cloud3 with a missing key must render");
+  }, "cloud3 should leave out points with a missing z key");
+  expect_no_throw([&] {
+    const auto fig = sparse_keys.plot(key_gaps).depth("metric");
+    const auto values = std::get<pluss::pl::TrendData>(fig.panes().front().traces().back().payload()).y.host<double>();
+    expect(values.size() == 3 && values[0] == 7.5 && std::isnan(values[1]) && values[2] == 9.5,
+           "depth should retain measured summaries on both sides of the gap");
+    expect(!fig.to_svg().empty(), "depth summary with a missing key must render");
+  }, "depth should preserve a gap in its series");
+  expect_no_throw([&] { (void)sparse_keys.plot(key_gaps).depth_compare({"metric", "x"}); },
+                  "depth_compare should preserve a missing-key gap");
+  expect_no_throw([&] { (void)sparse_keys.plot(key_gaps).depth_facet({"metric", "x"}); },
+                  "depth_facet should preserve a missing-key gap");
+  expect_no_throw([&] { (void)sparse_keys.plot(key_gaps).depth_rolling("metric"); },
+                  "depth_rolling should preserve a missing-key gap");
+  expect_no_throw([&] { expect(!sparse_keys.plot(key_gaps).triplot({"x", "y", "z"}).to_svg().empty(),
+                               "triplot with a missing key must render"); },
+                  "triplot should skip nonfinite points from a missing-key gap");
+  expect_pluss_error([&] { (void)sparse_keys.plot(key_gaps).surface("unknown"); },
+                     "a key absent from every Catalog must still be an error");
 }
 
 void test_archive_plot_key_selection() {
@@ -2470,6 +2593,15 @@ void test_archive_time_accessors() {
          "Archive::keys(...).ts().rolling should preserve first ragged catalog length");
   expect(rolled.catalog(1).keys("metric").size() == 5,
          "Archive::keys(...).ts().rolling should preserve second ragged catalog length");
+
+  const auto expanded = archive.keys({"metric"}).ts().expanding();
+  expect(expanded.catalog(0).keys("metric").size() == 3 &&
+             expanded.catalog(1).keys("metric").size() == 5,
+         "Archive::ts().expanding should retain each catalog's row domain");
+  const auto weighted = archive.keys({"metric"}).ts().ewm(0.5);
+  expect(weighted.catalog(0).keys("metric").size() == 3 &&
+             weighted.catalog(1).keys("metric").size() == 5,
+         "Archive::ts().ewm should retain each catalog's row domain");
 }
 
 
@@ -2943,7 +3075,7 @@ void test_catalog_elementwise_parity() {
   auto filled = ct;
   filled.fillnull_(0.0);
   same(filled, df.fillnull(0.0), "fillnull_");
-  expect(ct.nkeys() == 3 && ct.height() == 5 && ct.length() == 15, "size words");
+  expect(ct.nkeys() == 3 && ct.maxentries() == 5, "size words");
   expect_pluss_error([&] { (void)ct.replace(1.0, 2.0, {"t"}); }, "replace refuses a text key by name");
   expect_pluss_error([&] { (void)ct.interp({"nope"}); }, "unknown key raises");
 
@@ -2951,7 +3083,9 @@ void test_catalog_elementwise_parity() {
   auto ragged = ct.assign("y", ct.keys("y").head(3));
   const auto shifted = ragged.shift(1);
   expect(shifted.keys("y").size() == 3 && shifted.keys("x").size() == 5, "shift keeps each key's length");
-  expect(ragged.length() == 13 && ragged.height() == 5, "length counts present entries only");
+  std::int64_t present = 0;
+  for (const auto& key : ragged.keys()) present += ragged.keys(key).size();
+  expect(present == 13 && ragged.maxentries() == 5, "only present entries are counted");
   const auto ranked = ragged.rank();
   expect(ranked.keys("y").size() == 3, "rank per key on a ragged catalog");
 }
@@ -3505,9 +3639,9 @@ void test_catalog_sql() {
   const std::string q4 = "SELECT city, sales FROM df WHERE sales >= {low} ORDER BY sales";
   pluss::kindle::CatalogSqlPrepared prepared = [&] {
     const auto temporary = df.kindelize();
-    return temporary.prep_sql(q4);  // outlives the Catalog it was prepared from
+    return temporary.sql().prepare(q4);  // outlives the Catalog it was prepared from
   }();
-  const auto df_prepared = df.prep_sql(q4);
+  const auto df_prepared = df.sql().prepare(q4);
   same(prepared.execute({{"low", 25.0}}), df_prepared.execute({{"low", 25.0}}), "prepared, first run");
   same(prepared.execute({{"low", 15.0}}), df_prepared.execute({{"low", 15.0}}), "prepared, second run");
 
@@ -3551,7 +3685,7 @@ void test_catalog_sql() {
   blueprint.ragged->absent = pluss::mic::Policy::Absent::Null;  // padding is opt-in
   expect(ragged.sql(blueprint).execute("SELECT a, b FROM df").keys("a").size() == 3,
          "the blueprint's ragged policy builds the one-table view");
-  const auto prepared_keys = ragged.prep_sql("SELECT COUNT(*) AS n FROM {@key}");
+  const auto prepared_keys = ragged.sql().prepare("SELECT COUNT(*) AS n FROM {@key}");
   expect(prepared_keys.execute({}, {{"key", "b"}}).keys("n").as_series().to(pluss::codem::ScalarType::Int64).items<std::int64_t>()[0] == 2,
          "a prepared statement can name a key through an identifier parameter");
   pluss::kindle::CatalogSqlOptions outer;
@@ -3919,7 +4053,7 @@ void test_catalog_row_selection_audit() {
   const auto ragged = Catalog(std::vector<std::pair<std::string, Stream>>{
       {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4})).with_label(Shelf(text_note({"p", "q", "r", "s"})))},
       {"w", Stream(pluss::make_series(std::vector<double>{20, 40})).with_label(Shelf(text_note({"q", "s"})))}});
-  const auto first = ragged.eloc(0);
+  const auto first = ragged.slice(0, 0 + 1);
   expect(values(first, "v") == std::vector<double>({1}) && first.keys("w").size() == 0,
          "eloc(0) is row p: w has no entry there (it used to give w's first entry, q)");
   const auto rows13 = ragged.take(std::vector<std::int64_t>{1, 3});
@@ -3939,7 +4073,7 @@ void test_catalog_row_selection_audit() {
       {"b", Stream(pluss::make_series(std::vector<double>{10, 20}))}});
   expect(heads.tail(2).keys("b").size() == 0 && values(heads.tail(2), "a") == std::vector<double>({3, 4}),
          "tail(2) is rows 2 and 3, which b does not reach");
-  expect(values(heads.eloc(1), "b") == std::vector<double>({20}), "eloc on positional rows is unchanged");
+  expect(values(heads.slice(1, 1 + 1), "b") == std::vector<double>({20}), "eloc on positional rows is unchanged");
 
   // Text expansions return a Catalog for one key and keep its raggedness.
   const auto text = Catalog(std::vector<std::pair<std::string, Stream>>{{"s", Stream(text_note({"a1b22", "c333"}))}});
@@ -4301,6 +4435,14 @@ int main(int argc, char** argv) {
       test_catalog_jagged_reductions();
       test_catalog_fused_reductions();
       std::cout << "[kindle_catalog_tests] reduction checks passed\n";
+      return 0;
+    }
+    if (argc > 1 && std::string_view(argv[1]) == "archive") {
+      test_archive_to_table_bridge();
+      test_archive_plot_accessor();
+      test_archive_plot_key_selection();
+      test_archive_time_accessors();
+      std::cout << "[kindle_catalog_tests] archive checks passed\n";
       return 0;
     }
     test_stream_methods();

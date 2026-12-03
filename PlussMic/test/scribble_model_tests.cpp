@@ -984,8 +984,7 @@ void test_registry_methods() {
   });
   expect(to_string_value(slot_cell(upper.fields("city"), 0)) == "ACCRA", "Registry::map mismatch");
 
-  const auto sizes = reg.sizes();
-  expect(sizes.at("ids") == 5, "Registry::sizes mismatch");
+  expect(reg.fields("ids").size() == 5, "Registry field size mismatch");
 
   const auto nullable = Registry({
       {"score", Slot({as_series_f64(1.0), pluss::series::null, as_series_f64(3.0)})},
@@ -1249,10 +1248,10 @@ void test_axel_methods() {
   expect(axel.tail(1).depth() == 1, "Axel::tail depth mismatch");
   expect(axel.slice(0, 2).depth() == 2, "Axel::slice depth mismatch");
 
-  const auto mapped = axel.map([](const Registry& reg) {
+  const auto mapped = axel.map_registries([](const Registry& reg) {
     return reg.assign("flag", Slot({as_series_bool(true), as_series_bool(false), as_series_bool(true)}));
   });
-  expect(mapped.registry(0).contains("flag"), "Axel::map should transform registries");
+  expect(mapped.registry(0).contains("flag"), "Axel::map_registries should transform registries");
   expect(axel.has("ids"), "Axel::has should scan registries");
   expect(!axel.has("missing"), "Axel::has should return false for absent fields");
 
@@ -1263,14 +1262,20 @@ void test_axel_methods() {
   const auto renamed = axel.rename("city", "town");
   expect(renamed.registry(0).contains("town"), "Axel::rename should delegate to Registry");
 
-  const auto applied = axel.map([](const Registry& reg) {
+  const auto applied = axel.map_registries([](const Registry& reg) {
     if (!reg.contains("ids")) return reg;
     return reg.assign("ids", reg.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 2);
       return v;
     }));
   });
-  expect(to_i64(slot_cell(applied.registry(0).fields("ids"), 0)) == 2, "Axel::map(set) mismatch");
+  expect(to_i64(slot_cell(applied.registry(0).fields("ids"), 0)) == 2, "Axel::map_registries(set) mismatch");
+  const auto value_mapped = axel.map([](const pluss::scribble::SlotValue& value) {
+    if (is_series(value)) return as_series_i64(to_i64(value) * 2);
+    return value;
+  });
+  expect(to_i64(slot_cell(value_mapped.registry(0).fields("ids"), 0)) == 2,
+         "Axel::map did not apply the callback to values");
 
   const auto nullable_axel = Axel({
       Registry({

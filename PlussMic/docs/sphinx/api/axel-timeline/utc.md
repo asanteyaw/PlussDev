@@ -17,7 +17,7 @@ Shorthand for [`tz("UTC")`](tz.md) — relabels each bound field's
 display timezone back to `"UTC"`, in every registry frame, without
 changing the underlying instant. Applies
 [`RegistryTimelineAccessor::utc`](../registry-timeline/utc.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

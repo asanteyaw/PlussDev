@@ -17,7 +17,7 @@ Checks whether each bound field's text ends with `suffix`, in every
 registry frame, replacing each `Note` field with a `Bool` `Series`
 field. Applies
 [`RegistryNoteAccessor::ends`](../registry-note/ends.md) to every frame
-via [`Axel::map`](../axel/map.md).
+via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

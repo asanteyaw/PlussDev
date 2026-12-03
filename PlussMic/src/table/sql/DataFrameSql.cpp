@@ -1741,12 +1741,4 @@ DataFrameSqlAccessor DataFrame::sql() const {
   return DataFrameSqlAccessor(*this, SqlOptions{});
 }
 
-DataFrameSqlPrepared DataFrame::prep_sql(std::string_view statement) const {
-  return sql().prepare(statement);
-}
-
-DataFrameSqlPrepared DataFrame::prep_sql(std::string_view statement, SqlOptions options) const {
-  return sql(std::move(options)).prepare(statement);
-}
-
 } // namespace pluss::table

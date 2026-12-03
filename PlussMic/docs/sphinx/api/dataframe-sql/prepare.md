@@ -89,7 +89,6 @@ DataFrame::sql().execute: sqlite prepare failed: no such column: nope
 
 ## Notes
 
-- `DataFrame::prep_sql(statement)` is the same call without the intermediate `sql()`.
 - Only the bound values change between executions. The statement text is fixed.
 
 ## See Also

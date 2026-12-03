@@ -16,14 +16,6 @@ std::string field_dtype(const Slot& slot) {
 
 }  // namespace
 
-std::int64_t Registry::height() const { return maxstate(); }
-std::int64_t Registry::length() const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  std::int64_t total = 0;
-  for (const auto& slot : impl_ref_().slots_) total += slot.size();
-  return total;
-}
-
 Slot Registry::ptypes() const { return detail::RegistryAccess::per_field(*this, field_ptype); }
 Slot Registry::dtypes() const { return detail::RegistryAccess::per_field(*this, field_dtype); }
 

@@ -16,7 +16,7 @@ Axel AxelCastAccessor::timeline() const
 Casts every bound field's values, in every registry frame, to
 `Timeline`-kind and returns a new axel with those fields replaced.
 Applies [`RegistryCastAccessor::timeline`](../registry-cast/timeline.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

@@ -37,6 +37,7 @@ api/archive-timeline/quarter
 api/archive-timeline/round
 api/archive-timeline/second
 api/archive-timeline/shift
+api/archive-timeline/span
 api/archive-timeline/time
 api/archive-timeline/tz
 api/archive-timeline/utc

@@ -44,14 +44,6 @@ Catalog Catalog::slice(std::int64_t start, std::int64_t stop) const {
                      [&](const pluss::table::DataFrame& f) { return f.slice(start, stop); });
 }
 
-Catalog Catalog::eloc(std::int64_t entry) const {
-  return slice(entry, entry + 1);
-}
-
-Catalog Catalog::eloc(std::int64_t start, std::int64_t stop) const {
-  return slice(start, stop);
-}
-
 Catalog Catalog::take(std::span<const std::int64_t> indices) const {
   const std::vector<std::int64_t> rows(indices.begin(), indices.end());
   return select_rows(*this, [&](const Stream& s) { return s.take(rows); },
@@ -65,7 +57,7 @@ Catalog Catalog::sample(std::int64_t n, std::optional<std::uint64_t> random_stat
   if (empty()) {
     return *this;
   }
-  const auto nrows = same_rows(*this) ? impl_ref_().streams_.front().size() : height();
+  const auto nrows = same_rows(*this) ? impl_ref_().streams_.front().size() : maxentries();
   const auto clipped = std::clamp<std::int64_t>(n, 0, nrows);
   std::vector<std::int64_t> idx(static_cast<std::size_t>(nrows));
   std::iota(idx.begin(), idx.end(), static_cast<std::int64_t>(0));
@@ -867,14 +859,6 @@ Catalog Catalog::kindelize() const {
 // Each key runs independently through Stream (and so Shelf); the entry domain
 // of every key is preserved, and keys the operation does not apply to pass
 // through unchanged, as DataFrame does with its columns.
-
-std::int64_t Catalog::height() const { return maxentries(); }
-std::int64_t Catalog::length() const {
-  PLUSS_CHECK(defined(), "Catalog: undefined handle");
-  std::int64_t total = 0;
-  for (const auto& stream : impl_ref_().streams_) total += stream.size();
-  return total;
-}
 
 Catalog Catalog::truediv(double other) const {
   return transform(numeric_stream_operation([=](const Stream& s) { return s.truediv(other); }));

@@ -17,7 +17,7 @@ Renders each bound field's timestamp as its full English weekday name,
 in every registry frame, replacing each `Timeline` field with a `Note`
 (text) `Series` field. Applies
 [`RegistryTimelineAccessor::weekday_name`](../registry-timeline/weekday_name.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

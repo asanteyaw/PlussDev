@@ -17,7 +17,7 @@ Flags whether each bound field's timestamp falls on the first day of
 its calendar month, in every registry frame, replacing each `Timeline`
 field with a `Bool` `Series` field. Applies
 [`RegistryTimelineAccessor::month_start`](../registry-timeline/month_start.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

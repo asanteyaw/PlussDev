@@ -16,17 +16,15 @@ pluss::pl::Studio ArchivePlotAccessor::surface(std::string_view key, const Surfa
 
 Builds a 3D surface (case × depth × `key`) across the archive's catalog stack — the same
 grid [`AtlasPlotAccessor::surface`](../atlas-plot/surface.md) builds across a frame stack,
-one layer up. `key`'s value at every record, in every catalog, forms a continuous filled
-sheet over a record-position/depth-position grid.
+one layer up. `key`'s value at each available record forms a filled sheet over
+an entry/depth grid. A missing value leaves a gap in the sheet.
 
 ```{important} Only the requested key is tabelized, not the whole archive
-This method (and every other single/pairwise-key method on this accessor except
-[`triplot()`](triplot.md) with an empty selection) tabelizes **only** the catalogs projected
-down to `key` first (`archive.keys({key})`), not the whole archive. This matters for
-performance and correctness: `Catalog::tabelize()`'s default policy inner-joins by label
-across every key in a catalog, so an unrelated ragged or mismatched key elsewhere in the
-stack never affects this method's result — only `key` itself needs to line up across
-catalogs.
+With the default missing-key error, this method projects each Catalog down to
+`key` before tabelizing it. With the explicit missing-key gap option, it still
+projects the Catalogs where `key` exists; a Catalog without `key` uses its own
+entry domain to place the gap. Other keys do not affect the plotted values.
+The default `catalog_alignment` is outer alignment within each Catalog.
 ```
 
 ```{important} Returns a Studio, not printable output
@@ -39,8 +37,10 @@ does not compile.
 
 **key** (`std::string_view`)
 
-The numeric key forming the surface's z-axis. Must exist and be numeric in every
-catalog in the (possibly depth-selected) stack.
+The numeric key forming the surface's z-axis. It must exist in at least one
+Catalog and be numeric wherever it exists. By default it must exist in every
+Catalog; `ArchivePlotOptions::depth_alignment.missing_key =
+pluss::mic::Policy::PlotMissingKey::Gap` leaves an empty mesh slice when it is absent.
 
 **options** (`const Surface3DPlotOptions&`)
 
@@ -108,8 +108,7 @@ chart.show();
 
 ## Notes
 
-- Only tabelizes the requested `key`, not the whole archive — see the important callout
-  above.
+- Projects to the requested `key` wherever it exists; see the callout above.
 - Ragged (unequal-length) catalogs are accepted, the same as [`frames()`](frames.md)'s
   multi-index overloads — see that page's important callout.
 - Delegates to [`AtlasPlotAccessor::surface`](../atlas-plot/surface.md) for the actual grid

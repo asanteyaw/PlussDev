@@ -44,7 +44,7 @@ PER_METHOD_CLASSES = {
     'StreamCastAccessor', 'StreamNoteAccessor', 'StreamTimelineAccessor',
     'StreamTimeSeriesAccessor', 'StreamLabelAccessor',
     'ArchiveLabelAccessor', 'ArchiveKeyAxisAccessor', 'ArchiveCastAccessor',
-    'ArchiveTimelineAccessor', 'ArchiveTimeSeriesAccessor',
+    'ArchiveTimelineAccessor', 'ArchiveTimeSeriesAccessor', 'ArchiveTsResampler',
 }
 GENERIC_CSV_PATH = "path/to/data.csv"
 GENERIC_XLSX_PATH = "path/to/data.xlsx"
@@ -197,8 +197,8 @@ CLASS_CONFIG = {
         'output': DOCS / 'dataframe_sql_prepared_api_reference.md',
         'title': 'DataFrameSqlPrepared API Reference',
         'subtitle': 'Practical DataFrameSqlPrepared API Reference',
-        'intro': 'This page documents the public prepared-statement helper returned by `DataFrame::prep_sql()` or `DataFrameSqlAccessor::prepare()`.',
-        'binder': 'prep_sql()',
+        'intro': 'This page documents the public prepared-statement helper returned by `DataFrameSqlAccessor::prepare()`.',
+        'binder': 'sql().prepare(...)',
     },
     'DataFrameNoteAccessor': {
         'header': ROOT / 'PlussMic/src/table/DataFrame.h',
@@ -680,6 +680,14 @@ CLASS_CONFIG = {
         'intro': 'This page documents the public time-series accessor returned by `Archive::ts()`, applied across every depth level.',
         'binder': 'ts()',
     },
+    'ArchiveTsResampler': {
+        'header': ROOT / 'PlussMic/src/kindle/Archive.h',
+        'output': DOCS / 'archive_ts_resampler_api_reference.md',
+        'title': 'ArchiveTsResampler API Reference',
+        'subtitle': 'Practical ArchiveTsResampler API Reference',
+        'intro': 'This page documents the resampling operations returned by `Archive::ts().resample()`.',
+        'binder': 'resample("1D")',
+    },
 }
 
 METHOD_PAGE_DIR = {
@@ -746,6 +754,7 @@ METHOD_PAGE_DIR = {
     'ArchiveCastAccessor': 'archive-cast',
     'ArchiveTimelineAccessor': 'archive-timeline',
     'ArchiveTimeSeriesAccessor': 'archive-ts',
+    'ArchiveTsResampler': 'archive-ts-resampler',
 }
 
 # Maps a class to the accessor classes it exposes, so their landing pages can
@@ -814,6 +823,9 @@ ACCESSOR_CHILDREN: dict[str, list[str]] = {
         'ArchiveCastAccessor',
         'ArchiveTimelineAccessor',
         'ArchiveTimeSeriesAccessor',
+    ],
+    'ArchiveTimeSeriesAccessor': [
+        'ArchiveTsResampler',
     ],
     'Slot': [
         'SlotCastAccessor',
@@ -2755,7 +2767,7 @@ def generic_note(class_name: str, method: Method) -> str:
         return 'Use this when you need to merge compatible objects or extend the current one with another input.'
     if name in {'assign', 'transform', 'apply', 'apply_', 'map', 'map_', 'map_frames', 'map_catalogs', 'apply_slot', 'set', 'set_', 'set_stream', 'set_stream_', 'set_streams', 'set_streams_', 'set_slot', 'set_slot_', 'set_slots', 'set_slots_', 'set_features', 'set_features_', 'with_cases', 'with_cases_', 'with_meta', 'with_meta_', 'push', 'push_', 'clear', 'clear_', 'clean', 'featurize', 'keep', 'keep_', 'morph', 'morph_', 'prune', 'prune_', 'take_', 'concat_'}:
         return 'Adds, replaces, filters, or rewrites part of the current object while preserving the surrounding alignment model. Methods ending with `_` perform the change in place.'
-    if name in {'sql', 'prep_sql'}:
+    if name in {'sql'}:
         return 'Use this when the transformation is easier to express as SQL than as a chained sequence of table verbs.'
     if name in {'plot'}:
         return 'This opens the plotting accessor for the current data object.'
@@ -3067,10 +3079,6 @@ def example_caption(class_name: str, method: Method) -> str:
             if 'SqlOptions options' in sig:
                 return 'Create the SQL accessor with an explicit SQL options object before running a query.'
             return 'Create the SQL accessor with default options and run a query immediately.'
-        if n == 'prep_sql':
-            if 'SqlOptions options' in sig:
-                return 'Prepare a parameterized SQL statement with an explicit SQL options object.'
-            return 'Prepare a parameterized SQL statement with default SQL options.'
         if n == 'ts':
             if 'std::string_view feature' in sig:
                 return 'Bind the time-series accessor to one feature.'
@@ -5903,8 +5911,6 @@ id  sales  city
             return """id  sales
 1   100.0
 2   120.0"""
-        if n == 'prep_sql':
-            return 'SQL accessor / prepared statement created'
         if n == 'unstack':
             return """score_mid  score_final
 88.0       91.0
@@ -6592,7 +6598,7 @@ def sql_accessor_base() -> str:
 
 
 def sql_prepared_base() -> str:
-    return df_base() + '\n' + 'auto stmt = df.prep_sql("SELECT id, sales FROM self WHERE sales > {min_sales}");'
+    return df_base() + '\n' + 'auto stmt = df.sql().prepare("SELECT id, sales FROM self WHERE sales > {min_sales}");'
 
 
 def plot_accessor_base() -> str:
@@ -6974,6 +6980,10 @@ def archive_ts_accessor_base() -> str:
     return archive_base() + '\n' + 'auto ts = archive.ts();'
 
 
+def archive_ts_resampler_base() -> str:
+    return archive_ts_accessor_base() + '\n' + 'auto resampler = ts.resample("1D");'
+
+
 ACCESSOR_STUB_BASE: dict[str, Callable[[], str]] = {
     'DataFrameCaseStudyAccessor': case_study_accessor_base,
     'DataFrameNoteAccessor': note_accessor_base,
@@ -7023,6 +7033,7 @@ ACCESSOR_STUB_BASE: dict[str, Callable[[], str]] = {
     'ArchiveCastAccessor': archive_cast_accessor_base,
     'ArchiveTimelineAccessor': archive_timeline_accessor_base,
     'ArchiveTimeSeriesAccessor': archive_ts_accessor_base,
+    'ArchiveTsResampler': archive_ts_resampler_base,
 }
 
 ACCESSOR_STUB_VAR: dict[str, str] = {
@@ -7074,6 +7085,7 @@ ACCESSOR_STUB_VAR: dict[str, str] = {
     'ArchiveCastAccessor': 'cast',
     'ArchiveTimelineAccessor': 'timelines',
     'ArchiveTimeSeriesAccessor': 'ts',
+    'ArchiveTsResampler': 'resampler',
 }
 
 
@@ -7713,15 +7725,6 @@ def example_for(class_name: str, method: Method) -> str:
                     + 'auto out = sql.execute("SELECT id, sales FROM self WHERE sales > 95");'
                 )
             return df_base() + '\n\nauto out = df.sql().execute("SELECT id, sales FROM self WHERE sales > 95");'
-        if n == 'prep_sql':
-            if 'SqlOptions options' in sig:
-                return (
-                    df_base()
-                    + '\n\n'
-                    + 'pluss::table::DataFrame::SqlOptions options;\n'
-                    + 'auto stmt = df.prep_sql("SELECT id, sales FROM self WHERE sales > {min_sales}", options);'
-                )
-            return df_base() + '\n\nauto stmt = df.prep_sql("SELECT id, sales FROM self WHERE sales > {min_sales}");'
         if n == 'select_like':
             return df_named_metrics() + '\n\nauto out = df.feataxis().like("midterm");'
         if n == 'unstack':
@@ -8494,7 +8497,7 @@ def example_for(class_name: str, method: Method) -> str:
                 '    {"sales", pluss::table::Shelf(pluss::make_series({100.0, 120.0, 90.0}))},\n'
                 '    {"city", pluss::table::Shelf(pluss::make_note({"Accra", "Tema", "Kumasi"}))},\n'
                 '});\n'
-                'auto stmt = df.prep_sql("SELECT id, sales FROM self WHERE sales > 95");\n\n'
+                'auto stmt = df.sql().prepare("SELECT id, sales FROM self WHERE sales > 95");\n\n'
                 'auto out = stmt.execute();'
             )
         return base + f'\n\nauto out = stmt.{n}();'
@@ -9018,12 +9021,13 @@ def example_for(class_name: str, method: Method) -> str:
         base = axel_base()
         if n in {'defined','unique','depth','empty','registries','labels','to_string','to_json'}:
             return base + f'\n\nauto out = axel.{n}();'
-        if n in {'registry','head','tail','slice','map','select','apply_slot','concat_depth','kindelize','show'}:
+        if n in {'registry','head','tail','slice','map','map_registries','select','apply_slot','concat_depth','kindelize','show'}:
             if n == 'registry': return base + '\n\nauto out = axel.registry(0);'
             if n == 'head': return base + '\n\nauto out = axel.head(1);'
             if n == 'tail': return base + '\n\nauto out = axel.tail(1);'
             if n == 'slice': return base + '\n\nauto out = axel.slice(0, 1);'
-            if n == 'map': return base + '\n\nauto out = axel.map([](const pluss::scribble::Registry& registry) { return registry; });'
+            if n == 'map': return base + '\n\nauto out = axel.map([](const pluss::scribble::SlotValue& value) { return value; });'
+            if n == 'map_registries': return base + '\n\nauto out = axel.map_registries([](const pluss::scribble::Registry& registry) { return registry; });'
             if n == 'select': return base + '\n\nauto out = axel.select({"ids"});'
             if n == 'apply_slot': return base + '\n\nauto out = axel.apply_slot("ids", [](const pluss::scribble::Slot& slot) { return slot; });'
             if n == 'concat_depth': return base + '\n\nauto out = axel.concat_depth(axel);'

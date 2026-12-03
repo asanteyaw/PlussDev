@@ -183,7 +183,7 @@ void test_metadata_and_labels() {
       {"b", labelled({20, 30}, {"y", "z"})},
   });
   const auto rg = ct.scribbelize();
-  expect(rg.height() == ct.height() && rg.nfields() == ct.nkeys() && rg.length() == ct.length(),
+  expect(rg.maxstate() == ct.maxentries() && rg.nfields() == ct.nkeys(),
          "height, width and length match Catalog");
   expect(rg.title("t").title() == "t" && rg.title().empty(), "title is kept by copies, not shared");
 

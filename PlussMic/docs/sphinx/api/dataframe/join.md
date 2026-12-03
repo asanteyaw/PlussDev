@@ -22,8 +22,7 @@ This is the most important thing to know before reaching for `join()`: it is a
 **positional** attach, appropriate for two frames that already line up case-for-case —
 conceptually a horizontal concatenation of features, not a relational join. If you need
 to combine two frames by matching values in a key column (an `order_id`, a `customer_id`,
-and so on) rather than by position, look at [`DataFrame::sql()`](sql.md) /
-[`prep_sql()`](prep_sql.md) for a key-based join expressed as SQL, since `join()` itself
+and so on) rather than by position, look at [`DataFrame::sql()`](sql.md) for a key-based join expressed as SQL, since `join()` itself
 performs no key matching or row reordering at all.
 
 Both frames must have a compatible number of cases for the result to make sense — `join`
@@ -150,7 +149,7 @@ frame you are attaching.
 
 ## See Also
 
-- [`DataFrame::sql`](sql.md) / [`DataFrame::prep_sql`](prep_sql.md): key-based joins
+- [`DataFrame::sql`](sql.md): key-based joins
   expressed as SQL, when rows need to be matched by value rather than by position.
 - [`DataFrame::assign`](assign.md): add one or a few computed features instead of
   attaching an entire second frame.

@@ -17,7 +17,7 @@ Extracts the second-of-minute (`0`-`59`) of each bound field's
 timestamp, in every registry frame, replacing each `Timeline` field
 with an `Int64` `Series` field. Applies
 [`RegistryTimelineAccessor::second`](../registry-timeline/second.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

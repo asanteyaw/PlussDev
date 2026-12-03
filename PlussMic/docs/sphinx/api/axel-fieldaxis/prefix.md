@@ -16,7 +16,7 @@ Axel AxelFieldAxisAccessor::prefix(std::string_view token) const
 Returns a new axel where every registry frame is narrowed to only the
 fields whose **name starts with** `token`. Applies
 [`RegistryFieldAxisAccessor::prefix`](../registry-fieldaxis/prefix.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

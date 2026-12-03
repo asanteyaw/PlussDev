@@ -19,7 +19,7 @@ expression (`std::regex_search`, so the pattern needs to match
 somewhere in the name, not the whole name — anchor with `^`/`$` if you
 need a full match). Applies
 [`RegistryFieldAxisAccessor::match`](../registry-fieldaxis/match.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

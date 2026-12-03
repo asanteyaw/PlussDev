@@ -813,6 +813,13 @@ Catalog catalog_from_batch(pluss::loader::CsvBatch batch, const KindelizePolicy&
 } // namespace
 
 namespace detail {
+struct CatalogKeyHash {
+  using is_transparent = void;
+  std::size_t operator()(std::string_view key) const noexcept {
+    return std::hash<std::string_view>{}(key);
+  }
+};
+
 class CatalogImpl final : public pluss::msharp::RefCounted {
 public:
   CatalogImpl() = default;
@@ -833,7 +840,7 @@ public:
 
   std::vector<std::string> keys_{};
   std::vector<Stream> streams_{};
-  std::unordered_map<std::string, std::int64_t> key_to_pos_{};
+  std::unordered_map<std::string, std::int64_t, CatalogKeyHash, std::equal_to<>> key_to_pos_{};
   std::string title_{};
   std::optional<RaggedPolicy> policy_{};  // the ragged policy the Catalog carries
 };

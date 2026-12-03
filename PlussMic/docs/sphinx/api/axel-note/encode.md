@@ -17,7 +17,7 @@ Encodes each bound field's text bytes using the named encoding, in
 every registry frame, replacing each field's `Note` values with their
 encoded text form. Applies
 [`RegistryNoteAccessor::encode`](../registry-note/encode.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

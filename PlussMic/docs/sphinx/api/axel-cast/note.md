@@ -16,7 +16,7 @@ Axel AxelCastAccessor::note() const
 Casts every bound field's values, in every registry frame, to
 `Note`-kind (text) and returns a new axel with those fields replaced.
 Applies [`RegistryCastAccessor::note`](../registry-cast/note.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

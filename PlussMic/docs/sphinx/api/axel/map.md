@@ -1,5 +1,5 @@
 <!-- pluss-hand-authored -->
-<!-- pluss-signature-hash: 8443b83887ff -->
+<!-- pluss-signature-hash: a37f73d8ae7a -->
 
 # Axel::map
 
@@ -7,102 +7,61 @@
 
 ## Signature
 
-```cpp
-Axel Axel::map(const std::function<Registry(const Registry&)>& fn) const
+```pluss-reference
+Axel Axel::map(const std::function<SlotValue(const SlotValue&)>& fn) const;
 ```
 
 ## What It Does
 
-Applies `fn` to each registry frame independently, returning a new
-`Axel` built from the results. Every field-selection, null-handling,
-and row-op method on `Axel` ([`fields()`](fields.md),
-[`drop()`](drop.md), [`isnull()`](isnull.md), etc.) is itself
-implemented as a call to `map()` with a specific per-frame `Registry`
-operation — `map()` is the escape hatch for anything not already
-covered by a dedicated method.
+Applies a callback to each non-null value in every field of every registry,
+then returns a new Axel. The depth order, field names, state labels, and
+depth labels are retained. Null cells remain null without invoking the
+callback. This is the value-wise counterpart of `Atlas::map` and
+`Archive::map`.
+
+To transform whole registries, use [`map_registries()`](map_registries.md).
 
 ## Parameters
 
-**fn** (`const std::function<Registry(const Registry&)>&`)
-
-Called once per frame, in depth order. Must be non-empty. Must
-return a *defined* `Registry` for every frame — an undefined result
-throws.
+| Parameter | Meaning |
+| --- | --- |
+| `fn` | Called once for each non-null value. It must return a defined `SlotValue`. |
 
 ## Returns
 
-`Axel`
-    A new axel with the same depth and labels as the original, each
-    frame replaced by `fn`'s result for it.
+An `Axel` with the same structure and the mapped values.
 
 ## Examples
 
-Example 1. Narrow every frame down to just the `"ids"` field using
-`map()` directly (the same operation [`fields()`](fields.md) performs
-internally).
+Example 1. Visit each non-null value without changing it.
 
 ```cpp
 auto axel = pluss::scribble::Axel({
     pluss::scribble::Registry({
-        {"ids", pluss::scribble::Slot({pluss::make_series(1)})},
-        {"city", pluss::scribble::Slot({pluss::make_note("Accra")})},
+        {"value", pluss::scribble::Slot({pluss::make_series(1.0), pluss::make_series(2.0)})},
     }),
 });
-auto out = axel.map([](const pluss::scribble::Registry& reg) { return reg.fields({"ids"}); });
-std::cout << out.registry(0).nfields();
-```
-
-### Output
-
-```text
-1
-```
-
-Example 2. An empty `fn` throws.
-
-```cpp
-auto axel = pluss::scribble::Axel({
-    pluss::scribble::Registry({{"ids", pluss::scribble::Slot({pluss::make_series(1)})}}),
+int visited = 0;
+auto same = axel.map([&](const pluss::scribble::SlotValue& value) {
+    ++visited;
+    return value;
 });
-try {
-  std::function<pluss::scribble::Registry(const pluss::scribble::Registry&)> fn;
-  axel.map(fn);
-} catch (const pluss::Error& e) {
-  std::string msg(e.message());
-  std::cout << msg.substr(0, msg.find('\n'));
-}
+std::cout << visited;
 ```
 
 ### Output
 
 ```text
-Axel::map: fn is empty
+2
 ```
-
-## Notes
-
-- `fn` must be non-empty (`"Axel::map: fn is empty"`) and must return a
-  defined `Registry` for every frame
-  (`"Axel::map: function returned undefined Registry"`) — returning a
-  default-constructed `Registry{}` from `fn` throws.
-- Requires `defined()` — an undefined handle throws
-  `"Axel: undefined handle"`.
-- Labels are carried through unchanged — `map()` never touches
-  [`labels()`](labels.md), only the registry frames themselves.
-
-## See Also
-
-- [`Axel::fields`](fields.md), [`Axel::drop`](drop.md),
-  [`Axel::isnull`](isnull.md): dedicated methods built on top of
-  `map()` for common per-frame `Registry` operations.
 
 <div class="pluss-inline-prev-next">
   <a class="prev-link" href="labels.html">
     <span class="label">Previous</span>
     <span class="title">labels</span>
   </a>
-  <a class="next-link" href="ndistinct.html">
+  <a class="next-link" href="map_registries.html">
     <span class="label">Next</span>
-    <span class="title">ndistinct</span>
+    <span class="title">map_registries</span>
   </a>
 </div>

@@ -39,9 +39,9 @@ The call completes and returns the contract described under Output.
 
 
 <div class="pluss-inline-prev-next">
-  <a class="prev-link" href="add.html">
+  <a class="prev-link" href="arrange.html">
     <span class="label">Previous</span>
-    <span class="title">add</span>
+    <span class="title">arrange</span>
   </a>
   <a class="next-link" href="as_note.html">
     <span class="label">Next</span>

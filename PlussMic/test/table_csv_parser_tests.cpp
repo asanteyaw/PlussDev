@@ -1700,7 +1700,7 @@ void test_dataframe_sql_accessor() {
               },
               "sql(options).execute: reject_unused_params should validate unused bindings");
 
-  const auto prepared = df.prep_sql(
+  const auto prepared = df.sql().prepare(
       "SELECT age FROM df WHERE age >= {min_age} ORDER BY age DESC LIMIT {limit_n}");
   const auto prepared_out = prepared.execute(
       {{"min_age", std::int64_t{40}}, {"limit_n", std::int64_t{3}}});

@@ -17,7 +17,7 @@ Checks whether each bound field's text starts with `prefix`, in every
 registry frame, replacing each `Note` field with a `Bool` `Series`
 field. Applies
 [`RegistryNoteAccessor::starts`](../registry-note/starts.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

@@ -19,7 +19,7 @@ each `Timeline` field's values in place. Month/year shifts are
 calendar-aware: a day-of-month that doesn't exist in the target month
 is clamped down to that month's last valid day. Applies
 [`RegistryTimelineAccessor::shift`](../registry-timeline/shift.md) to
-every frame via [`Axel::map`](../axel/map.md).
+every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

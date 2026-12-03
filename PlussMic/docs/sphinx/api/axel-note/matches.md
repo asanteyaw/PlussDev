@@ -19,7 +19,7 @@ expression, in every registry frame, replacing each `Note` field with a
 *always* treated as a regex — there's no `TextOptions` overload to
 switch to a literal search. Applies
 [`RegistryNoteAccessor::matches`](../registry-note/matches.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 `full` controls the anchoring:
 - `full = false` (the default): `std::regex_search` semantics — the

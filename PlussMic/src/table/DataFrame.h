@@ -1007,8 +1007,6 @@ public:
   DataFramePlot3DAccessor plot3d(const DataFramePlotOptions& options) const;
   DataFrameSqlAccessor sql(SqlOptions options) const;
   DataFrameSqlAccessor sql() const;
-  DataFrameSqlPrepared prep_sql(std::string_view statement) const;
-  DataFrameSqlPrepared prep_sql(std::string_view statement, SqlOptions options) const;
   DataFrameTsAccessor ts() const;
   DataFrameTsAccessor ts(const TsOptions& options) const;
   DataFrameCastAccessor cast() const;

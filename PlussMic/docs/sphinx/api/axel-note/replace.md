@@ -23,7 +23,7 @@ fields replaced. `replace(from, to)` and `replace(from, to, {})` are
 byte-identical — the two-argument overload is a fast path to the same
 underlying primitive with a default-constructed `TextOptions`. Applies
 [`RegistryNoteAccessor::replace`](../registry-note/replace.md) to every
-frame via [`Axel::map`](../axel/map.md).
+frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

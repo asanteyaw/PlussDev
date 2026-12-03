@@ -175,9 +175,8 @@ void demo_registry_methods() {
             << ", with_status has(status): " << with_status.contains("status")
             << ", has(city_copy): " << registry.contains("city_copy") << "\n";
 
-  const auto sizes = registry.sizes();
-  for (const auto& [k, n] : sizes) {
-    std::cout << "sizes[" << k << "] = " << n << "\n";
+  for (const auto& k : registry.fields()) {
+    std::cout << "sizes[" << k << "] = " << registry.fields(k).size() << "\n";
   }
 
   const auto catalog = Registry({
@@ -208,11 +207,11 @@ void demo_axel_methods() {
   const auto head = axel.head(1);
   const auto tail = axel.tail(1);
   const auto slice = axel.slice(0, 2);
-  const auto mapped = axel.map([](const Registry& r) {
+  const auto mapped = axel.map_registries([](const Registry& r) {
     return r.assign("source", Slot({as_note("demo"), as_note("demo"), as_note("demo")}));
   });
   const auto selected = axel.fields({"ids"});
-  const auto applied_slot = axel.map([](const Registry& r) {
+  const auto applied_slot = axel.map_registries([](const Registry& r) {
     if (!r.contains("ids")) return r;
     return r.assign("ids", r.fields("ids").transform([](const pluss::scribble::SlotValue& v) -> pluss::scribble::SlotValue {
       if (is_series(v)) return as_series_i64(to_i64(v) * 3);

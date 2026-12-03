@@ -21,7 +21,7 @@ only relabels display). The `options.tz` label attached by
 `localize()` also survives being read back through any further `.tl()`
 call — see Example 1. Applies
 [`RegistryTimelineAccessor::localize`](../registry-timeline/localize.md)
-to every frame via [`Axel::map`](../axel/map.md).
+to every frame via [`Axel::map_registries`](../axel/map_registries.md).
 
 ## Parameters
 

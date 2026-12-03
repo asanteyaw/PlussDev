@@ -39,6 +39,8 @@ The settings each plot of the accessor starts from.
 
 | Field | Type |
 |---|---|
+| `catalog_alignment` | `TabelizePolicy` for aligning entries within each Catalog before a multi-catalog plot; defaults to outer alignment with nulls for absent entries |
+| `depth_alignment` | `pluss::mic::Policy::PlotDepthAlignment` for matching entries between Catalogs in `surface()` and `wireframe()` grids, and for handling keys absent from individual Catalogs. Matching defaults to labels when every Catalog has labels, otherwise positions; the entry domain defaults to outer; a missing whole key is an error by default. |
 | `figure` | `pluss::table::DataFramePlotOptions` |
 | `frames` | `pluss::table::AtlasFramesPlotOptions` |
 | `depth_axis` | `pluss::table::AtlasDepthAxisOptions` |
@@ -104,6 +106,37 @@ try { archive.plot(bad); } catch (const pluss::Error& e) { std::cout << e.messag
 Archive::plot: an Archive selects keys, not features. Use all_keys, include_keys or exclude_keys (options.keys) instead of all_features, include_features or exclude_features.
 ```
 
+Example 3. To draw only entry positions shared by every Catalog in a surface grid,
+choose positional matching with the inner domain. This uses the `archive` from Example 1.
+
+```cpp
+pluss::kindle::ArchivePlotOptions grid_options;
+grid_options.depth_alignment.matching = pluss::mic::Policy::PlotDepthMatching::Position;
+grid_options.depth_alignment.domain = pluss::mic::Policy::PlotDepthDomain::Inner;
+auto surface = archive.plot(grid_options).surface("metric");
+```
+
+Example 4. If a measured key is absent from one Catalog, leave a visible gap
+at that depth while retaining its date label. The key must exist in at least
+one Catalog; this option never invents data.
+
+```cpp
+using namespace pluss::kindle::literals;
+
+auto measured = pluss::kindle::Catalog({
+    "metric"_k = pluss::kindle::Stream(pluss::make_series({10.0, 20.0})),
+});
+auto unmeasured = pluss::kindle::Catalog({
+    "other"_k = pluss::kindle::Stream(pluss::make_series({1.0, 2.0})),
+});
+auto panel = pluss::kindle::Archive(
+    {measured, unmeasured}, pluss::kindle::Stream(pluss::make_note({"Mon", "Tue"})));
+
+pluss::kindle::ArchivePlotOptions gap_options;
+gap_options.depth_alignment.missing_key = pluss::mic::Policy::PlotMissingKey::Gap;
+auto chart = panel.plot(gap_options).depth("metric");
+```
+
 ## Notes
 
 - `plot()` alone does no work — it only binds the archive; call one of the returned
@@ -112,6 +145,24 @@ Archive::plot: an Archive selects keys, not features. Use all_keys, include_keys
   to share the same row count — see
   [`ArchivePlotAccessor::frames`](../archive-plot/frames.md)'s important callout on ragged
   catalogs.
+- Multi-catalog plots apply `catalog_alignment` separately to each Catalog. This handles
+  unequal field lengths within a Catalog. The resulting rectangular drawings may still
+  have different row counts across depth. `frames(index)` uses that Catalog's own plot
+  accessor directly.
+- `surface()` and `wireframe()` then apply `depth_alignment` across the selected Catalogs.
+  `matching` can be `Auto`, `Label`, or `Position`. `domain` can be `Outer`, `Inner`,
+  `Left`, `Right`, or `Strict`. An outer grid leaves absent plot positions empty;
+  an inner grid keeps only shared labels or positions. Strict requires identical labels
+  in the same order, or equal entry counts for positional matching. An empty common
+  domain and duplicate labels raise `pluss::Error`. Other plot forms keep each
+  Catalog's entries or summarize them before drawing, so this grid setting does not
+  apply to them.
+- A named plotted key must exist in at least one Catalog. By default, it must
+  exist in every Catalog. Set `depth_alignment.missing_key` to `Gap` to retain
+  Catalogs where it is absent and leave their plotted values empty. This applies
+  to the multi-Catalog plot methods, including `frames(indices)`, depth charts,
+  3D plots, and `triplot()`. The original Archive is unchanged. A misspelled
+  key absent from all Catalogs still raises `pluss::Error`.
 - Every method except [`triplot()`](../archive-plot/triplot.md) respects
   `options.depth_axis`, selecting and ordering which catalogs participate —
   `triplot()` always pools every catalog's records together instead.

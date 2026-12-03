@@ -16,10 +16,19 @@ The sidebar lists methods alphabetically. You can also use the search box to jum
 :hidden:
 :maxdepth: 1
 
+api/stream-plot/act
+api/stream-plot/area
 api/stream-plot/auto_plot
 api/stream-plot/bar
+api/stream-plot/bootstrap
+api/stream-plot/box
+api/stream-plot/brief
 api/stream-plot/density
 api/stream-plot/hist
+api/stream-plot/lag
 api/stream-plot/line
+api/stream-plot/pie
 api/stream-plot/scatter
+api/stream-plot/step
+api/stream-plot/violin
 ```

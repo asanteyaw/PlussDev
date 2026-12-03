@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -507,6 +508,7 @@ AtlasGrid3D build_depth_case_grid(const std::vector<DataFrame>& frames,
                                   std::span<const std::int64_t> positions,
                                   std::string_view feature,
                                   std::string_view where,
+                                  const pluss::mic::Policy::PlotDepthAlignment& alignment,
                                   const AtlasPlotWords& w = {}) {
   PLUSS_CHECK(!positions.empty(), std::string(where) + ": empty depth selection");
 
@@ -527,51 +529,89 @@ AtlasGrid3D build_depth_case_grid(const std::vector<DataFrame>& frames,
   std::vector<std::vector<double>> rows;
   rows.reserve(static_cast<std::size_t>(depth));
 
-  if (all_case_labeled) {
-    std::vector<std::string> union_labels;
-    std::unordered_map<std::string, std::int64_t> union_index;
-    union_labels.reserve(static_cast<std::size_t>(max_cases));
+  const auto match = alignment.matching == pluss::mic::Policy::PlotDepthMatching::Auto
+                         ? (all_case_labeled ? pluss::mic::Policy::PlotDepthMatching::Label : pluss::mic::Policy::PlotDepthMatching::Position)
+                         : alignment.matching;
+  PLUSS_CHECK(match != pluss::mic::Policy::PlotDepthMatching::Label || all_case_labeled,
+              std::string(where) + ": label matching requires case labels on every selected " +
+                  std::string(w.slice));
 
+  if (match == pluss::mic::Policy::PlotDepthMatching::Label) {
+    std::vector<std::vector<std::string>> labels_by_depth;
+    labels_by_depth.reserve(static_cast<std::size_t>(depth));
     for (const auto p : positions) {
       const auto& frame = frames[static_cast<std::size_t>(p)];
-      const auto labels = shelf_to_labels(frame.labels().values());
+      auto labels = shelf_to_labels(frame.labels().values());
       require_size(static_cast<std::int64_t>(labels.size()), frame.ncases(), where, "case labels");
+      std::unordered_set<std::string> seen;
+      seen.reserve(labels.size());
       for (const auto& label : labels) {
-        if (!union_index.contains(label)) {
-          const auto pos = static_cast<std::int64_t>(union_labels.size());
-          union_index.emplace(label, pos);
-          union_labels.push_back(label);
-        }
+        PLUSS_CHECK(seen.insert(label).second,
+                    std::string(where) + ": duplicate case label '" + label +
+                        "' makes cross-depth matching ambiguous");
       }
+      labels_by_depth.push_back(std::move(labels));
     }
 
-    const auto ncases = static_cast<std::int64_t>(union_labels.size());
-    out.x_axis = positional_axis(ncases);
-    out.x_labels = union_labels;
-
-    for (const auto p : positions) {
-      const auto& frame = frames[static_cast<std::size_t>(p)];
-      const auto labels = shelf_to_labels(frame.labels().values());
+    std::vector<std::string> domain = alignment.domain == pluss::mic::Policy::PlotDepthDomain::Right
+                                          ? labels_by_depth.back() : labels_by_depth.front();
+    if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Outer) {
+      std::unordered_set<std::string> seen(domain.begin(), domain.end());
+      for (std::size_t d = 1; d < labels_by_depth.size(); ++d)
+        for (const auto& label : labels_by_depth[d])
+          if (seen.insert(label).second) domain.push_back(label);
+    } else if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Inner) {
+      for (std::size_t d = 1; d < labels_by_depth.size(); ++d) {
+        const std::unordered_set<std::string> present(labels_by_depth[d].begin(), labels_by_depth[d].end());
+        domain.erase(std::remove_if(domain.begin(), domain.end(),
+                                    [&](const std::string& label) { return !present.contains(label); }),
+                     domain.end());
+      }
+    } else if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Strict) {
+      for (std::size_t d = 1; d < labels_by_depth.size(); ++d)
+        PLUSS_CHECK(labels_by_depth[d] == domain,
+                    std::string(where) + ": strict alignment requires identical case labels and order");
+    }
+    PLUSS_CHECK(!domain.empty(), std::string(where) + ": cross-depth case domain is empty");
+    out.x_axis = positional_axis(static_cast<std::int64_t>(domain.size()));
+    out.x_labels = domain;
+    std::unordered_map<std::string, std::size_t> target;
+    target.reserve(domain.size());
+    for (std::size_t i = 0; i < domain.size(); ++i) target.emplace(domain[i], i);
+    for (std::size_t d = 0; d < labels_by_depth.size(); ++d) {
+      const auto& frame = frames[static_cast<std::size_t>(positions[d])];
       const auto values = shelf_to_numeric_values(frame.features(feature), where, feature);
       require_size(static_cast<std::int64_t>(values.size()), frame.ncases(), where, feature);
-
-      std::vector<double> row(static_cast<std::size_t>(ncases), std::numeric_limits<double>::quiet_NaN());
-      for (std::size_t i = 0; i < labels.size(); ++i) {
-        row[static_cast<std::size_t>(union_index.at(labels[i]))] = values[i];
+      std::vector<double> row(domain.size(), std::numeric_limits<double>::quiet_NaN());
+      for (std::size_t i = 0; i < labels_by_depth[d].size(); ++i) {
+        const auto it = target.find(labels_by_depth[d][i]);
+        if (it != target.end()) row[it->second] = values[i];
       }
       rows.push_back(std::move(row));
     }
   } else {
-    const auto ncases = max_cases;
+    std::int64_t ncases = max_cases;
+    if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Inner) {
+      for (const auto p : positions)
+        ncases = std::min(ncases, frames[static_cast<std::size_t>(p)].ncases());
+    } else if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Left) {
+      ncases = frames[static_cast<std::size_t>(positions.front())].ncases();
+    } else if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Right) {
+      ncases = frames[static_cast<std::size_t>(positions.back())].ncases();
+    } else if (alignment.domain == pluss::mic::Policy::PlotDepthDomain::Strict) {
+      ncases = frames[static_cast<std::size_t>(positions.front())].ncases();
+      for (const auto p : positions)
+        PLUSS_CHECK(frames[static_cast<std::size_t>(p)].ncases() == ncases,
+                    std::string(where) + ": strict alignment requires equal case counts");
+    }
     out.x_axis = positional_axis(ncases);
-
     for (const auto p : positions) {
       const auto& frame = frames[static_cast<std::size_t>(p)];
       const auto values = shelf_to_numeric_values(frame.features(feature), where, feature);
       require_size(static_cast<std::int64_t>(values.size()), frame.ncases(), where, feature);
-
       std::vector<double> row(static_cast<std::size_t>(ncases), std::numeric_limits<double>::quiet_NaN());
-      std::copy(values.begin(), values.end(), row.begin());
+      const auto count = std::min(values.size(), row.size());
+      std::copy_n(values.begin(), count, row.begin());
       rows.push_back(std::move(row));
     }
   }
@@ -737,7 +777,8 @@ pluss::pl::Studio AtlasPlotAccessor::surface(std::string_view feature) const {
 pluss::pl::Studio AtlasPlotAccessor::surface(std::string_view feature,
                                              const Surface3DPlotOptions& options) const {
   const auto selected_depth = depth_positions(static_cast<std::int64_t>(frames_.size()), options_.depth_axis, words_);
-  auto grid = build_depth_case_grid(frames_, depth_labels_, selected_depth, feature, words_.where + ".surface", words_);
+  auto grid = build_depth_case_grid(frames_, depth_labels_, selected_depth, feature, words_.where + ".surface",
+                                    options_.depth_alignment, words_);
 
   auto fig = make_studio();
   auto& pane = fig.pane3("atlas_surface");
@@ -765,7 +806,8 @@ pluss::pl::Studio AtlasPlotAccessor::wireframe(std::string_view feature) const {
 pluss::pl::Studio AtlasPlotAccessor::wireframe(std::string_view feature,
                                                const Wireframe3DPlotOptions& options) const {
   const auto selected_depth = depth_positions(static_cast<std::int64_t>(frames_.size()), options_.depth_axis, words_);
-  auto grid = build_depth_case_grid(frames_, depth_labels_, selected_depth, feature, words_.where + ".wireframe", words_);
+  auto grid = build_depth_case_grid(frames_, depth_labels_, selected_depth, feature, words_.where + ".wireframe",
+                                    options_.depth_alignment, words_);
 
   auto fig = make_studio();
   auto& pane = fig.pane3("atlas_wireframe");

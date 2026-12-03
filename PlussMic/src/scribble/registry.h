@@ -106,10 +106,8 @@ public:
   std::int64_t nfields() const;
   std::pair<std::int64_t, std::int64_t> shape() const;
   bool empty() const;
-  // DataFrame's size words: height is the longest field's state count (as shape(); the number of fields is nfields()),
-  // length the number of cells the fields hold (nothing padded).
-  std::int64_t height() const;
-  std::int64_t length() const;
+  // shape() is (the longest field's state count, the number of fields); nstate, minstate, maxstate and nfields say
+  // what each counts.
   // One text per field, in fields() order: the field's kind ("Mixed" when its cells differ in kind), and the kind
   // with its dtype ("Series<float64>").
   Slot ptypes() const;
@@ -226,8 +224,6 @@ public:
   Registry head(std::int64_t n = 5) const;
   Registry tail(std::int64_t n = 5) const;
   Registry slice(std::int64_t start, std::int64_t stop) const;
-  Registry sloc(std::int64_t state) const;
-  Registry sloc(std::int64_t start, std::int64_t stop) const;
   Registry take(std::span<const std::int64_t> indices) const;
   Registry take(const std::vector<std::int64_t>& indices) const;
   Registry sample(std::int64_t n, std::optional<std::uint64_t> random_state = std::nullopt) const;
@@ -296,7 +292,6 @@ public:
   Registry& rename_(std::string_view from, std::string_view to);
   Registry map(const std::function<Slot(const Slot&)>& fn) const;
   Registry& map_(const std::function<Slot(const Slot&)>& fn);
-  std::unordered_map<std::string, std::int64_t> sizes() const;
   std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> profiles() const;
   Registry combine(const Registry& other, std::string suffix = "_other") const;
 
@@ -667,7 +662,6 @@ private:
   Slot slot(std::string_view key) const;
   std::optional<Slot> get_slot(std::string_view key) const;
   std::vector<Slot> slots() const;
-  std::unordered_map<std::string, std::int64_t> slot_sizes() const;
   Registry project(std::span<const std::string_view> fields) const;
   Registry project(const std::vector<std::string>& fields) const;
   Registry transform_fields(std::span<const std::string_view> fields,

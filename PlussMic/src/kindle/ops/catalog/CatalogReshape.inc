@@ -544,7 +544,7 @@ Stream Catalog::fold(const std::function<Stream(const Catalog&)>& fn, pluss::tab
   if (shape == pluss::table::ResultShape::Reduce) {
     PLUSS_CHECK(result.size() == 1, "Catalog::fold: Reduce requires one value");
   } else if (shape == pluss::table::ResultShape::Preserve) {
-    PLUSS_CHECK(result.size() == height(), "Catalog::fold: Preserve requires one value per row");
+    PLUSS_CHECK(result.size() == maxentries(), "Catalog::fold: Preserve requires one value per row");
   }
   return result;
 }

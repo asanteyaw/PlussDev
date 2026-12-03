@@ -136,4 +136,3 @@ DataFrame::sql().execute: SQL params missing key 'm'
 ## See Also
 
 - [`DataFrameSqlAccessor::prepare`](../dataframe-sql/prepare.md): create a prepared statement.
-- [`DataFrame::prep_sql`](../dataframe/prep_sql.md): the shorthand for `sql().prepare(...)`.
