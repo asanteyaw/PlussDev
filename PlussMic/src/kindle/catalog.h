@@ -220,6 +220,8 @@ struct CatalogSqlOptions {
   pluss::table::DataFrame::SqlOptions sql{};
   // Additional named Catalogs available to JOIN in SQL.
   std::vector<std::pair<std::string, const Catalog*>> sources{};
+  // Further named tables (a Registry's field of mixed kinds, which no Stream can hold).
+  std::vector<std::pair<std::string, pluss::table::DataFrame>> frames{};
   // How a Catalog becomes one rectangular table.
   TabelizePolicy tabelize{.align = Align::Strict};
   // When set, used instead of `tabelize` (the blueprint's ragged policy).

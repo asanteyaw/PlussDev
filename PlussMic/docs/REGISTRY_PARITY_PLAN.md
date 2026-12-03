@@ -255,6 +255,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R4 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R4 notes |
 | R5 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R5 notes |
 | R6 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R6 notes |
+| R7 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R7 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -388,3 +389,24 @@ DataFrame name does what DataFrame's does, plus only the ragged and mixed-kind e
   push/concat). `set_` is private on Catalog and Registry (DataFrame has none); `set(name) = value` and `set(names) = ...`
   delegate to it.
 - **Not in this pass:** `add_prefix`/`add_suffix` (DataFrame has them; Catalog does not either: a Catalog gap first).
+
+### R7 notes (2026-12-03)
+
+SQL, in `ops/registry/RegistrySql.inc`. Surface: `registry.sql()`, `registry.sql(RegistrySqlOptions)` and
+`registry.sql().prepare(statement)`; there is no `prep_sql` (removed from DataFrame and Catalog, where `sql()` covers it).
+
+- **It is Catalog's SQL.** The registry becomes a Catalog and runs through `Catalog::sql`, so the rules are Catalog's: the
+  whole registry is one rectangular table (`df`, `ct` or `rg`) under the ragged policy (passed, else carried, else Strict)
+  when the statement names it; each field the statement names is also a table of its own (`entry`, `value`) holding only
+  that field's states, so a ragged registry is queried without padding (the JOINs are the alignment). Results are Registries.
+- **A field of mixed kinds** cannot be one typed column, so it is a table of its own with `entry`, `kind` (NULL for a null
+  cell), `number`, `text`, `time`, `duration` (NULL where the cell is another kind; time and duration are the cell's text).
+  A cell with several values raises, naming the field and the state. In the whole-registry table a mixed field is left out
+  unless a kinds policy (passed in the options or carried) reads it; if the statement then fails, the error says so.
+- **Options.** `RegistrySqlOptions { sql, sources (other Registries, by name), ragged, kinds }`; `sql` is everything
+  DataFrame's SQL takes. The only change outside Registry: `CatalogSqlOptions::frames`, extra named tables, which win over a
+  key of the same name.
+- **Tests.** `test_sql`: a join of two fields of different lengths and a one-field query agree with Catalog by
+  fingerprint; the whole registry as `df`, `ct` and `rg`; ragged fields refuse to be one table; the mixed-field table
+  (kind, number, text, NULLs, a join with a typed field); the kinds policy passed and carried; a prepared statement with a
+  parameter; another registry as a source.

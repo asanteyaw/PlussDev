@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <iosfwd>
 #include <optional>
+#include <memory>
 #include <ranges>
 #include <span>
 #include <string>
@@ -26,6 +27,7 @@
 
 namespace pluss::kindle {
 class Catalog;
+class CatalogSqlPrepared;
 class Axel;
 struct PayloadValues;
 struct TabelizePolicy;
@@ -42,6 +44,8 @@ class RegistryImpl;
 struct RegistryAccess;
 }
 
+class RegistrySqlAccessor;
+class RegistrySqlPrepared;
 class RegistryFieldAxisAccessor;
 class RegistryLabelAccessor;
 class RegistryCastAccessor;
@@ -64,6 +68,17 @@ struct RegistryReduceOptions {
   bool skipnull{true};
   bool unbiased{true};
   std::optional<pluss::mic::Policy::Ragged> ragged{};
+  std::optional<Policy::Kinds> kinds{};
+};
+
+// What Registry::sql takes. `sql` is everything DataFrame's SQL takes (its `sources` are ignored: name Registries
+// below). The registry is one rectangular table under `ragged` (else the policy the registry carries, else Strict).
+struct RegistrySqlOptions {
+  pluss::table::DataFrame::SqlOptions sql{};
+  std::vector<std::pair<std::string, const class Registry*>> sources{};
+  std::optional<pluss::mic::Policy::Ragged> ragged{};
+  // How a field of mixed kinds is read in the whole-registry table (else the policy the registry carries, else the
+  // field is left out of it).
   std::optional<Policy::Kinds> kinds{};
 };
 
@@ -569,6 +584,12 @@ public:
   Registry assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const;
   Registry assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const;
 
+  // R7, SQL: Catalog's, so a ragged registry is queried without padding (see ops/registry/RegistrySql.inc). Results are
+  // Registries; sql().prepare(statement) is the prepared form (DataFrame and Catalog have no prep_sql). A field of mixed
+  // kinds is a table of its own (entry, kind, number, text, time, duration).
+  RegistrySqlAccessor sql() const;
+  RegistrySqlAccessor sql(RegistrySqlOptions options) const;
+
   // R6, structure and reshape: DataFrame's operations, by what they do. Field edits (insert, place, reorder) move
   // fields and never read cells, so any kind goes. The others run on Catalog's own row engine: a registry whose fields
   // are one kind each is handed over whole and the result brought back, an absent state staying absent; a field of
@@ -680,6 +701,34 @@ private:
   detail::RegistryImpl& mut_impl_();
 
   pluss::msharp::intrusive_ptr<detail::RegistryImpl> impl_{nullptr};
+};
+
+class RegistrySqlPrepared {
+public:
+  RegistrySqlPrepared(std::shared_ptr<pluss::kindle::CatalogSqlPrepared> prepared, Registry from,
+                      std::shared_ptr<const void> keep_alive = {});
+
+  Registry execute() const;
+  Registry execute(std::unordered_map<std::string, pluss::table::DataFrame::SqlOptions::SqlParam> params) const;
+  Registry execute(std::unordered_map<std::string, pluss::table::DataFrame::SqlOptions::SqlParam> params,
+                   std::unordered_map<std::string, std::string> identifier_params) const;
+
+private:
+  std::shared_ptr<pluss::kindle::CatalogSqlPrepared> prepared_;
+  Registry from_;
+  std::shared_ptr<const void> keep_alive_;
+};
+
+class RegistrySqlAccessor {
+public:
+  RegistrySqlAccessor(Registry base, RegistrySqlOptions options = {});
+
+  Registry execute(std::string_view statement) const;
+  RegistrySqlPrepared prepare(std::string_view statement) const;
+
+private:
+  Registry base_;
+  RegistrySqlOptions options_{};
 };
 
 class RegistryFieldAxisAccessor {

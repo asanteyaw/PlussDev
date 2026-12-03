@@ -118,6 +118,14 @@ std::shared_ptr<SqlFrames> sql_frames(const Catalog& base, const CatalogSqlOptio
   std::unordered_set<std::string> taken{"df"};
   for (const auto& alias : aliases) taken.insert(lower_ascii(alias));
   for (const auto& name : names) taken.insert(lower_ascii(name));
+  // Extra tables win over a key of the same name.
+  for (const auto& [name, frame] : options.frames) {
+    if (!all_keys && !named.contains(lower_ascii(name))) continue;
+    if (taken.contains(lower_ascii(name))) continue;
+    taken.insert(lower_ascii(name));
+    frames->sources.push_back(frame);
+    names.push_back(name);
+  }
   for (const auto& key : base.keys()) {
     if (!all_keys && !named.contains(lower_ascii(key))) continue;
     if (taken.contains(lower_ascii(key))) continue;  // the frame or a source of that name wins

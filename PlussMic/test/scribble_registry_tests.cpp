@@ -913,6 +913,75 @@ void test_reshape_operations() {
          "field edits take any kinds");
 }
 
+// R7: SQL. Catalog's engine and rules (the registry as one table, each field as a table of its own), results are
+// Registries; a field of mixed kinds is a table with one column per payload.
+void test_sql() {
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  // A ragged registry is queried without padding: each field is a table (entry, value) and the JOIN aligns them.
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({1.0, 2.0, 3.0, 4.0, 5.0})}, {"b", series({10.0, 20.0, 30.0})}});
+  const auto rg = ragged.scribbelize();
+  const std::string join = "SELECT a.entry AS entry, a.value + b.value AS s FROM a JOIN b ON a.entry = b.entry ORDER BY a.entry";
+  same(rg.sql().execute(join), ragged.sql().execute(join), "a join of two fields of different lengths");
+  expect(rg.sql().execute(join).fields("s").size() == 3, "only the states both fields have");
+  const std::string one = "SELECT value * 2 AS twice FROM a WHERE value > 2";
+  same(rg.sql().execute(one), ragged.sql().execute(one), "one field as a table");
+
+  // The whole registry as one table (df, ct or rg) when its fields line up.
+  const Catalog flat(std::vector<std::pair<std::string, Stream>>{{"x", series({1.0, 2.0, 3.0})}, {"y", series({4.0, 5.0, 6.0})}});
+  const auto fr = flat.scribbelize();
+  for (const std::string name : {"df", "ct", "rg"}) {
+    const auto statement = "SELECT x + y AS s FROM " + name;
+    same(fr.sql().execute(statement), flat.sql().execute("SELECT x + y AS s FROM df"), "the registry as " + name);
+  }
+  expect_pluss_error([&] { (void)rg.sql().execute("SELECT * FROM df"); },
+                     "ragged fields are not one table under the default policy");
+
+  // A field of mixed kinds is a table of its own: entry, kind, number, text, time, duration.
+  auto mixed = fr;
+  mixed.set("m") = Slot::mix({1.5, "two", pluss::series::null});
+  const auto numbers_only = mixed.sql().execute("SELECT entry, number FROM m WHERE kind = 'Series'");
+  expect(numbers_only.fields("entry").size() == 1 && number_at(numbers_only.fields("number"), 0) == 1.5, "kind picks the cells");
+  const auto texts = mixed.sql().execute("SELECT text FROM m WHERE kind = 'Note'");
+  expect(texts.fields("text").size() == 1 && text_at(texts.fields("text"), 0) == "two", "the text column holds the Note cells");
+  const auto counted = mixed.sql().execute("SELECT count(*) AS n FROM m WHERE kind IS NULL");
+  expect(number_at(counted.fields("n"), 0) == 1.0, "a null cell has no kind: NULL in the kind column");
+  const auto nulls = mixed.sql().execute("SELECT count(*) AS n FROM m WHERE number IS NULL AND text IS NULL");
+  expect(number_at(nulls.fields("n"), 0) == 1.0, "the null cell is NULL in every column");
+  const auto joined = mixed.sql().execute("SELECT m.entry AS entry, m.number + x.value AS s FROM m JOIN x ON m.entry = x.entry WHERE m.kind = 'Series'");
+  expect(joined.fields("s").size() == 1 && number_at(joined.fields("s"), 0) == 2.5, "a mixed field joins a typed one");
+  // The whole-registry table leaves a mixed field out unless a kinds policy reads it.
+  expect(mixed.sql().execute("SELECT x + y AS s FROM df").fields("s").size() == 3, "typed fields still make the whole table");
+  try {
+    (void)mixed.sql().execute("SELECT m FROM df");
+    fail("a mixed field is not in the whole-registry table");
+  } catch (const pluss::Error& e) {
+    expect(std::string(e.what()).find("'m'") != std::string::npos, "the error names the mixed field");
+  }
+  namespace K = pluss::scribble::Policy;
+  pluss::scribble::RegistrySqlOptions read_numbers;
+  read_numbers.kinds = K::series_only;
+  expect(mixed.sql(read_numbers).execute("SELECT m FROM df WHERE m IS NOT NULL").fields("m").size() == 1,
+         "a kinds policy reads the mixed field's numbers into the whole table");
+  expect(mixed.kinds(K::series_only).sql().execute("SELECT m FROM df WHERE m IS NOT NULL").fields("m").size() == 1,
+         "a carried kinds policy does the same");
+
+  // A prepared statement takes parameters; other registries are sources.
+  const auto prepared = rg.sql().prepare("SELECT value FROM a WHERE value > {lo}");
+  expect(prepared.execute({{"lo", std::int64_t{3}}}).fields("value").size() == 2, "a prepared statement takes parameters");
+  pluss::scribble::RegistrySqlOptions with_other;
+  with_other.sources.emplace_back("other", &fr);
+  const auto from_other = rg.sql(with_other).execute("SELECT x + y AS s FROM other");
+  expect(from_other.fields("s").size() == 3 && number_at(from_other.fields("s"), 0) == 5.0, "another registry is a table by its name");
+  expect(rg.sql(with_other).execute("SELECT count(*) AS n FROM a, other").fields("n").size() == 1, "and joins with a field of this one");
+}
+
 }  // namespace
 
 int main() {
@@ -927,6 +996,7 @@ int main() {
     test_binary_operations();
     test_row_operations();
     test_reshape_operations();
+    test_sql();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;
