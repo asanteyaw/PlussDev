@@ -560,3 +560,136 @@ Archive Catalog::unsqueeze(const Stream& depth_labels) const {
   PLUSS_CHECK(depth_labels.size() == 1, "Catalog::unsqueeze: depth labels must have size 1");
   return Archive({*this}, depth_labels);
 }
+
+// ---- bucketize and encode: DataFrame's, one key at a time ----------------------------------------------------------
+
+namespace {
+
+// A key as a one-column frame (its labels aside), so DataFrame's own column operation runs on it.
+pluss::table::DataFrame key_frame(const std::string& key, const Stream& stream) {
+  return pluss::table::DataFrame({{key, pluss::table::detail::clear_labels(stream.to_shelf())}});
+}
+
+Stream with_key_label(Stream stream, const Stream& like) {
+  return like.has_label() ? stream.with_label(*like.label()) : stream;
+}
+
+bool bucketable(const Stream& stream) {
+  const auto shelf = stream.to_shelf();
+  return shelf.kind() == pluss::table::ShelfKind::Series && shelf.as_series().scalar_type() != pluss::codem::ScalarType::Bool;
+}
+
+}  // namespace
+
+// Every numeric key (a key of text, times or flags is left as it is), each on its own entries.
+Catalog Catalog::bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
+                           bool include_lowest) const {
+  PLUSS_CHECK(defined(), "Catalog::bucketize: undefined handle");
+  auto out = *this;
+  bool any = false;
+  for (const auto& key : keys()) {
+    const auto stream = this->keys(key);
+    if (!bucketable(stream)) continue;
+    any = true;
+    const auto binned = key_frame(key, stream).bucketize(bins, labels, right, include_lowest);
+    out = out.assign(key, with_key_label(Stream::from_shelf(pluss::table::detail::clear_labels(binned.features(key))), stream));
+  }
+  PLUSS_CHECK(any, "Catalog::bucketize: no numeric Series key available");
+  return out;
+}
+
+// The key becomes its indicator keys (one-hot) or its codes (ordinal), where it stood; the other keys are untouched.
+Catalog Catalog::encode(std::string_view key, pluss::table::EncodeMode mode, const pluss::table::EncodeOptions& options) const {
+  PLUSS_CHECK(defined(), "Catalog::encode: undefined handle");
+  PLUSS_CHECK(contains(key), "Catalog::encode: unknown key '" + std::string(key) + "'", key, keys());
+  const auto stream = keys(key);
+  const auto encoded = key_frame(std::string(key), stream).encode(key, mode, options);
+  std::vector<std::pair<std::string, Stream>> out;
+  for (const auto& name : keys()) {
+    if (name != key) {
+      out.emplace_back(name, keys(name));
+      continue;
+    }
+    for (const auto& made : encoded.features())
+      out.emplace_back(made, with_key_label(Stream::from_shelf(pluss::table::detail::clear_labels(encoded.features(made))), stream));
+  }
+  return carry_policy(Catalog(std::move(out)), *this);
+}
+
+// ---- match: both catalogs on one set of rows and keys --------------------------------------------------------------
+
+namespace {
+
+// One side of a match: DataFrame's remapped frame `out`, with the entries that side never had marked absent. The k-th
+// repeat of a label in `out` is the k-th row of the source with that label.
+Catalog matched_side(const Catalog& source, const RowFrame& rf, const DataFrame& out, bool keep_labels) {
+  const auto source_labels = rf.frame.labels().values().cast().note().as_note();
+  std::unordered_map<std::string, std::vector<std::int64_t>> rows_of;
+  for (std::int64_t i = 0; i < source_labels.numel(); ++i) rows_of[std::string(source_labels.at(i))].push_back(i);
+  const auto out_labels = out.labels().values().cast().note().as_note();
+  std::vector<std::int64_t> from(static_cast<std::size_t>(out_labels.numel()), -1);
+  std::unordered_map<std::string, std::size_t> used;
+  for (std::int64_t j = 0; j < out_labels.numel(); ++j) {
+    const std::string label(out_labels.at(j));
+    const auto it = rows_of.find(label);
+    if (it == rows_of.end()) continue;
+    auto& taken = used[label];
+    if (taken < it->second.size()) from[static_cast<std::size_t>(j)] = it->second[taken++];
+  }
+  AbsenceMap absent;
+  for (const auto& key : out.features()) {
+    std::vector<bool> flags(from.size(), true);
+    const auto at = std::find(source.keys().begin(), source.keys().end(), key);
+    if (at != source.keys().end()) {
+      const auto& gone = rf.absent[static_cast<std::size_t>(at - source.keys().begin())];
+      for (std::size_t j = 0; j < from.size(); ++j)
+        flags[j] = from[j] < 0 || (!gone.empty() && gone[static_cast<std::size_t>(from[j])]);
+    }
+    absent.emplace(key, std::move(flags));
+  }
+  return carry_policy(catalog_from_frame(out, absent, keep_labels), source);
+}
+
+}  // namespace
+
+CatalogFrameMatch Catalog::match(const Catalog& other, const pluss::table::FrameMatchOptions& options) const {
+  PLUSS_CHECK(defined() && other.defined(), "Catalog::match: undefined handle");
+  if (empty() || other.empty()) return {*this, other};
+  const auto left = catalog_row_frame(*this);
+  const auto right = catalog_row_frame(other);
+  const auto matched = left.frame.match(right.frame, options);
+  const bool labelled = left.labelled && right.labelled;
+  return {matched_side(*this, left, matched.left, labelled), matched_side(other, right, matched.right, labelled)};
+}
+
+// ---- join(other, suffix) and combine(other): DataFrame's, key by key -----------------------------------------------
+
+Catalog Catalog::join(const Catalog& other, std::string collision_suffix) const {
+  PLUSS_CHECK(defined() && other.defined(), "Catalog::join: undefined handle");
+  std::vector<std::pair<std::string, Stream>> out;
+  std::unordered_set<std::string> used;
+  for (const auto& key : keys()) {
+    out.emplace_back(key, this->keys(key));
+    used.insert(key);
+  }
+  for (const auto& key : other.keys()) {
+    auto name = key;
+    if (used.contains(name)) {
+      PLUSS_CHECK(!collision_suffix.empty(),
+                  "Catalog::join: collision_suffix must be non-empty when both catalogs have the key '" + key + "'");
+      name = key + collision_suffix;
+      for (std::size_t id = 2; used.contains(name); ++id) name = key + collision_suffix + "_" + std::to_string(id);
+    }
+    used.insert(name);
+    out.emplace_back(std::move(name), other.keys(key));
+  }
+  return carry_policy(Catalog(std::move(out)), *this);
+}
+
+Catalog Catalog::combine(const Catalog& other) const { return join(other); }
+
+Catalog Catalog::combine(const Catalog& other, const pluss::table::DataFrame::CombineSpec& spec) const {
+  return spec.op == pluss::table::DataFrame::CombineOp::Update ? update(other, spec.overwrite)
+                                                               : join(other, spec.collision_suffix);
+}
+

@@ -63,6 +63,7 @@ constexpr KeyToken operator""_k(const char* s, std::size_t n) noexcept {
 } // namespace literals
 
 class Catalog;
+struct CatalogFrameMatch;
 
 namespace detail {
 class CatalogImpl;
@@ -874,6 +875,23 @@ public:
   Catalog astype(pluss::codem::ScalarType dtype) const;
   Catalog astype(std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const;
   Catalog astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const;
+  // DataFrame's bucketize and encode, key by key (a ragged key keeps its own entries): bucketize bins every numeric key
+  // (select keys first with keys({...})); encode replaces one key by its one-hot indicator keys or its ordinal codes.
+  Catalog bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels = {}, bool right = true,
+                    bool include_lowest = true) const;
+  Catalog encode(std::string_view key, pluss::table::EncodeMode mode = pluss::table::EncodeMode::OneHot,
+                 const pluss::table::EncodeOptions& options = {}) const;
+  // DataFrame's match: both catalogs on the same rows and keys, by the rules (rows by label, keys by name; Unite, Common,
+  // KeepLeft or KeepRight). An entry a side did not have, in a row or key only the other side has, is absent, not a null.
+  CatalogFrameMatch match(const Catalog& other, const pluss::table::FrameMatchOptions& options = {}) const;
+  // DataFrame's unstack: one named level of the entry labels becomes keys (`<key><separator><level value>`), the entries
+  // that remain are labelled by the other levels. The keys must share their rows (a ragged catalog raises).
+  Catalog unstack(const pluss::table::DataFrame::UnstackOptions& options) const;
+  Catalog unstack(std::string_view label) const {
+    pluss::table::DataFrame::UnstackOptions options;
+    options.label = std::string(label);
+    return unstack(options);
+  }
   Catalog distinct(DistinctOptions options = {}) const;
   Catalog freq(FreqOptions options = {}) const;
   Catalog ndistinct(DistinctOptions options = {}) const;
@@ -946,6 +964,12 @@ public:
                    std::int64_t min_count = 1) const;
   // merge keeps every record the policy keeps; how = inner | left | right | outer.
   Catalog merge(const Catalog& other, std::string_view on, std::string_view how = "inner") const;
+  // DataFrame's join and combine: the other catalog's keys beside this one's, each keeping its own entries (a key both have
+  // gets `collision_suffix` on the other's copy, then _2, _3...). With CombineOp::Update, combine is update. (The key-pair
+  // combine below is Catalog's own.)
+  Catalog join(const Catalog& other, std::string collision_suffix = "_right") const;
+  Catalog combine(const Catalog& other) const;
+  Catalog combine(const Catalog& other, const pluss::table::DataFrame::CombineSpec& spec) const;
   // Relational join of two catalogs: match on the key streams alone, then rebuild
   // every stream through the matched pairs, so ragged catalogs stay ragged.
   Catalog join(const Catalog& other, const CatalogJoinSpec& spec, const CatalogJoinOptions& options = {}) const;
@@ -1088,6 +1112,12 @@ struct CatalogMatch {
   relational::MatchResult pairs{};
   RaggedLayout left{};
   RaggedLayout right{};
+};
+
+// DataFrame's FrameMatch for catalogs: both catalogs on one set of rows and one set of keys.
+struct CatalogFrameMatch {
+  Catalog left{};
+  Catalog right{};
 };
 
 struct CatalogJoinResult {

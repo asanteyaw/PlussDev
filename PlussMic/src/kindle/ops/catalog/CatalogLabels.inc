@@ -311,3 +311,15 @@ Stream CatalogLabelAccessor::repeated(pluss::msharp::RangeView::Of<std::string_v
 Stream CatalogLabelAccessor::repeated(std::initializer_list<std::string_view> names) const {
   return repeated(pluss::msharp::RangeView::Of<std::string_view>(names));
 }
+
+// ---- unstack: a label level becomes keys ----------------------------------------------------------------------------
+
+Catalog Catalog::unstack(const pluss::table::DataFrame::UnstackOptions& options) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  if (empty()) return *this;
+  const auto rf = catalog_row_frame(*this);
+  PLUSS_CHECK(rf.rectangular, "Catalog::unstack: the keys must share their rows (this catalog is ragged)");
+  const auto out = level_frame(*this, rf).unstack(options);
+  return detail::CatalogLevels::with(carry_policy(out.kindelize(), *this), result_levels(*this, out, std::nullopt));
+}
+

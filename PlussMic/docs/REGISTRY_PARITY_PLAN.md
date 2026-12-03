@@ -495,3 +495,17 @@ The small gaps, and `search()`.
   DataFrame's on named levels; the earlier `loc` tests run through `search().labels` and `search().span`. Registry:
   `test_small_gaps` and `test_search` (parity with Catalog's accessor, mixed-kind `kind`, labels and spans).
 
+
+## R12 follow-up: DataFrame-only methods, joins, Catalog's extras
+
+- **Registry `astype` (all fields, or named), `transform`, `select`, `corr_with`;** Catalog `astype` with per-key dtypes. Committed.
+- **`bucketize` (all numeric), `encode`, `unstack`, `match`** on Catalog and Registry, as DataFrame's (`CatalogFrameMatch`,
+  `Registry::FrameMatch`). `unstack` of a ragged catalog raises.
+- **Joins:** Registry `join(spec, options)`, `merge`, `join_detailed`, `match_keys`, `audit_keys`; DataFrame's `join(other, suffix)`,
+  `combine(other)` and `combine(other, CombineSpec)` on both types (Registry's default suffix is `_right`).
+  Open: Catalog's key-pair `combine(lhs, rhs, op, ...)` shares a name with DataFrame's `combine(other)` and means something else.
+- **Catalog's extras on Registry:** `isabsent`, `fillabsent` (a mixed field is left as it is), `reduce`, the text helpers
+  (`clean keywords featurize tfidf stats similarity grep`; a named mixed field raises, other fields are kept when the helper extends
+  the catalog), `identity`, `fingerprint` (covers mixed fields), `cache_stats`/`clear_cache` (forwarders), `from_json`,
+  `load_labeled`, `save_streams`/`load_streams` (mixed raises). Tests: `test_catalog_extras`.
+- Not added: `corr_with(RangeView<DataFrame>)`; `stamp` (Slot has none).

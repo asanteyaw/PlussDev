@@ -3318,6 +3318,85 @@ void test_catalog_rows() {
     expect(c.tabelize(kPadded).equals(d), std::string("row operation matches DataFrame: ") + std::string(what));
   };
   same(ct.arrange({"a"}), df.arrange({"a"}), "arrange");
+  // bucketize and encode are DataFrame's, key by key.
+  {
+    const std::vector<double> bins{0, 2, 4, 6};
+    same(ct.bucketize(bins), df.bucketize(bins), "bucketize");
+    same(ct.bucketize(bins, {}, false, false), df.bucketize(bins, {}, false, false), "bucketize, left-closed");
+    pluss::table::DataFrame coded({
+        {"g", Shelf(pluss::make_note(std::vector<std::string>{"x", "y", "x", "z"}))},
+        {"v", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4}))}});
+    const auto cc = coded.kindelize();
+    same(cc.encode("g"), coded.encode("g"), "encode one-hot");
+    pluss::table::EncodeOptions options;
+    options.prefix = "is_";
+    options.drop_first = true;
+    same(cc.encode("g", pluss::table::EncodeMode::OneHot, options), coded.encode("g", pluss::table::EncodeMode::OneHot, options),
+         "encode one-hot with a prefix, dropping the first level");
+    same(cc.encode("g", pluss::table::EncodeMode::Ordinal), coded.encode("g", pluss::table::EncodeMode::Ordinal), "encode ordinal");
+    {
+      std::string seen;
+      for (const auto& k : cc.encode("g").keys()) seen += k + ",";
+      std::string df_seen;
+      for (const auto& k : coded.encode("g").features()) df_seen += k + ",";
+      expect(seen == df_seen, "the keys come in DataFrame's order: " + seen + " against " + df_seen);
+    }
+    expect_pluss_error([&] { (void)cc.encode("zzz"); }, "encode refuses an unknown key");
+    expect_pluss_error([&] { (void)cc.keys({"g"}).bucketize(bins); }, "bucketize needs a numeric key");
+  }
+  // join(other, suffix) and combine are DataFrame's: the other's keys beside this one's, each on its own entries.
+  {
+    const auto labels = [](std::vector<std::string> v) { return Shelf(pluss::make_note(std::move(v))); };
+    DataFrame one({{"x", Shelf(pluss::make_series(std::vector<double>{1, 2, 3}))}, {"y", Shelf(pluss::make_series(std::vector<double>{4, 5, 6}))}},
+                  labels({"r1", "r2", "r3"}));
+    DataFrame two({{"y", Shelf(pluss::make_series(std::vector<double>{7, 8, 9}))}, {"z", Shelf(pluss::make_series(std::vector<double>{1, 1, 1}))}},
+                  labels({"r2", "r3", "r4"}));
+    const auto left = one.kindelize(), right = two.kindelize();
+    same(left.join(right), one.join(two), "join");
+    same(left.join(right, "_b"), one.join(two, "_b"), "join with a suffix");
+    same(left.combine(right), one.combine(two), "combine");
+    DataFrame::CombineSpec update;
+    update.op = DataFrame::CombineOp::Update;
+    expect(left.combine(right, update).equals(left.update(right)), "combine with CombineOp::Update is update");
+    expect(left.join(right).keys() == std::vector<std::string>({"x", "y", "y_right", "z"}), "a key both have takes the suffix on the other's copy");
+    expect_pluss_error([&] { (void)left.join(right, ""); }, "an empty suffix refuses a key both have");
+  }
+  // match puts two catalogs on the same rows and keys, as DataFrame's does.
+  {
+    const auto labels = [](std::vector<std::string> v) { return Shelf(pluss::make_note(std::move(v))); };
+    DataFrame one({{"x", Shelf(pluss::make_series(std::vector<double>{1, 2, 3}))}, {"y", Shelf(pluss::make_series(std::vector<double>{4, 5, 6}))}},
+                  labels({"r1", "r2", "r3"}));
+    DataFrame two({{"y", Shelf(pluss::make_series(std::vector<double>{7, 8, 9}))}, {"z", Shelf(pluss::make_series(std::vector<double>{1, 1, 1}))}},
+                  labels({"r2", "r3", "r4"}));
+    const auto left = one.kindelize(), right = two.kindelize();
+    for (const auto rule : {pluss::table::FrameMatchRule::Unite, pluss::table::FrameMatchRule::Common,
+                            pluss::table::FrameMatchRule::KeepLeft, pluss::table::FrameMatchRule::KeepRight}) {
+      pluss::table::FrameMatchOptions options;
+      options.cases = rule;
+      options.features = rule;
+      const auto mine = left.match(right, options);
+      const auto theirs = one.match(two, options);
+      // A row only the other side has is no row of this side (DataFrame pads it with nulls), so compare on the rows this
+      // side had.
+      const auto restricted = [&](const DataFrame& side, const Catalog& source) {
+        const auto had = source.labels().values().to_shelf().cast().note().as_note();
+        const auto now = side.labels().values().cast().note().as_note();
+        std::vector<std::string> keep;
+        for (std::int64_t i = 0; i < now.numel(); ++i) {
+          for (std::int64_t k = 0; k < had.numel(); ++k)
+            if (now.at(i) == had.at(k)) { keep.emplace_back(now.at(i)); break; }
+        }
+        const std::vector<std::string_view> views(keep.begin(), keep.end());
+        return side.case_study().labels(pluss::RangeView<std::string_view>(views));
+      };
+      same(mine.left, restricted(theirs.left, left), "match, left side");
+      same(mine.right, restricted(theirs.right, right), "match, right side");
+    }
+    // An entry a side never had is absent, not a null.
+    const auto both = left.match(right);
+    expect(both.left.keys("z").size() == 0 && both.right.keys("x").size() == 0, "a key only the other side has is absent on this side");
+    expect(both.left.keys("x").size() == 3 && both.left.keys("y").size() == 3, "this side keeps its own entries");
+  }
   // astype with per-key dtypes is DataFrame's.
   same(ct.astype({{"a", pluss::codem::ScalarType::Float32}}), df.astype({{"a", pluss::codem::ScalarType::Float32}}), "astype one key");
   expect_pluss_error([&] { (void)ct.astype({{"zzz", pluss::codem::ScalarType::Float32}}); }, "astype refuses an unknown key");
@@ -4476,6 +4555,29 @@ void test_catalog_label_levels() {
   expect(ct.labels().rename({{"region", "area"}}).labels().names() == std::vector<std::string>({"area", "city"}),
          "renamed levels are carried");
   expect_pluss_error([&] { (void)ct.labels().swap("region", "zzz"); }, "an unknown level raises");
+  // unstack spreads a level of the labels into keys, as DataFrame's does.
+  DataFrame unique({
+      {"region", Shelf(pluss::make_note(std::vector<std::string>{"n", "n", "s", "s"}))},
+      {"city", Shelf(pluss::make_note(std::vector<std::string>{"a", "b", "a", "b"}))},
+      {"v", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4}))}});
+  const auto ul = unique.labels().set({"region", "city"});
+  const auto uc = unique.kindelize().labels().set({"region", "city"});
+  same(uc.unstack("city"), ul.unstack("city"), "unstack a level");
+  DataFrame::UnstackOptions unstacked;
+  unstacked.label = "region";
+  unstacked.separator = "|";
+  same(uc.unstack(unstacked), ul.unstack(unstacked), "unstack with a separator");
+  {
+    std::string mine, theirs;
+    for (const auto& n : uc.unstack("city").labels().names()) mine += n + ",";
+    for (const auto& n : ul.unstack("city").labels().names()) theirs += n + ",";
+    expect(mine == theirs, "the labels that remain keep their levels: [" + mine + "] against [" + theirs + "]");
+  }
+  expect_pluss_error([&] { (void)uc.unstack("zzz"); }, "unstack of an unknown level raises");
+  const Catalog jagged(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+      {"p", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
+      {"q", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1}))}});
+  expect_pluss_error([&] { (void)jagged.unstack("x"); }, "unstack of a ragged catalog raises");
   const std::vector<std::string_view> region{"region"}, city{"city"};
   expect(ct.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size() ==
              dl.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size(),

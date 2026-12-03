@@ -296,3 +296,115 @@ Slot Registry::corr_with(const Registry& other, pluss::table::ShelfCorrMethod me
                      [&](const Slot& a, const Slot& b) { return a.corr_with(b, method, min_count, kinds); });
 }
 
+// ---- bucketize and encode: Catalog's, over the typed fields ------------------------------------------------------------
+
+Registry Registry::bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
+                             bool include_lowest) const {
+  PLUSS_CHECK(defined(), "Registry::bucketize: undefined handle");
+  const auto binned = sql_catalog(*this, std::nullopt, nullptr, "Registry::bucketize").bucketize(bins, labels, right, include_lowest);
+  return RegistryAccess::each(*this, [&](RegistryField f) -> std::optional<RegistryField> {
+    if (!binned.contains(f.name)) return f;  // a field of mixed kinds is left as it is
+    f.slot = RegistryAccess::slot(binned.keys(f.name));
+    return f;
+  });
+}
+
+Registry Registry::encode(std::string_view field, pluss::table::EncodeMode mode,
+                          const pluss::table::EncodeOptions& options) const {
+  PLUSS_CHECK(defined(), "Registry::encode: undefined handle");
+  PLUSS_CHECK(contains(field), "Registry::encode: unknown field '" + std::string(field) + "'", field, fields());
+  const auto encoded = RegistryAccess::catalog(fields({std::string(field)}), "Registry::encode").encode(field, mode, options);
+  std::vector<RegistryField> out;
+  for (auto& f : RegistryAccess::fields(*this)) {
+    if (f.name != field) {
+      out.push_back(std::move(f));
+      continue;
+    }
+    for (const auto& made : encoded.keys()) {
+      const auto stream = encoded.keys(made);
+      out.push_back({made, RegistryAccess::slot(stream), stream.label()});
+    }
+  }
+  return RegistryAccess::make(std::move(out), *this);
+}
+
+Registry Registry::unstack(const pluss::table::DataFrame::UnstackOptions& options) const {
+  return via_catalog(*this, "Registry::unstack", [&](const auto& c) { return c.unstack(options); });
+}
+
+Registry::FrameMatch Registry::match(const Registry& other, const pluss::table::FrameMatchOptions& options) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::match: undefined handle");
+  const auto matched = RegistryAccess::catalog(*this, "Registry::match").match(RegistryAccess::catalog(other, "Registry::match"), options);
+  return {RegistryAccess::registry(matched.left, *this), RegistryAccess::registry(matched.right, other)};
+}
+
+// ---- join(other, suffix), combine and Catalog's relational joins -----------------------------------------------------
+
+// DataFrame's: the other registry's fields beside this one's, each field keeping its own states (so any kinds go).
+Registry Registry::join(const Registry& other, std::string collision_suffix) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::join: undefined handle");
+  auto out = RegistryAccess::fields(*this);
+  std::unordered_set<std::string> used;
+  for (const auto& f : out) used.insert(f.name);
+  for (auto f : RegistryAccess::fields(other)) {
+    const auto base = f.name;
+    if (used.contains(f.name)) {
+      PLUSS_CHECK(!collision_suffix.empty(),
+                  "Registry::join: collision_suffix must be non-empty when both registries have the field '" + base + "'");
+      f.name = base + collision_suffix;
+      for (std::size_t id = 2; used.contains(f.name); ++id) f.name = base + collision_suffix + "_" + std::to_string(id);
+    }
+    used.insert(f.name);
+    out.push_back(std::move(f));
+  }
+  return RegistryAccess::make(std::move(out), *this);
+}
+
+Registry Registry::combine(const Registry& other, std::string collision_suffix) const {
+  return join(other, std::move(collision_suffix));
+}
+
+Registry Registry::combine(const Registry& other, const pluss::table::DataFrame::CombineSpec& spec) const {
+  return spec.op == pluss::table::DataFrame::CombineOp::Update ? update(other, spec.overwrite)
+                                                               : join(other, spec.collision_suffix);
+}
+
+Registry Registry::join(const Registry& other, const pluss::kindle::CatalogJoinSpec& spec,
+                        const pluss::kindle::CatalogJoinOptions& options) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::join: undefined handle");
+  const auto right = RegistryAccess::catalog(other, "Registry::join");
+  return via_catalog(*this, "Registry::join", [&](const auto& c) { return c.join(right, spec, options); });
+}
+
+Registry::JoinResult Registry::join_detailed(const Registry& other, const pluss::kindle::CatalogJoinSpec& spec,
+                                             const pluss::kindle::CatalogJoinOptions& options) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::join_detailed: undefined handle");
+  const auto joined = RegistryAccess::catalog(*this, "Registry::join_detailed")
+                          .join_detailed(RegistryAccess::catalog(other, "Registry::join_detailed"), spec, options);
+  return {RegistryAccess::registry(joined.catalog, *this), joined.report};
+}
+
+Registry Registry::merge(const Registry& other, std::string_view on, std::string_view how) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::merge: undefined handle");
+  const auto right = RegistryAccess::catalog(other, "Registry::merge");
+  return via_catalog(*this, "Registry::merge", [&](const auto& c) { return c.merge(right, on, how); });
+}
+
+pluss::kindle::CatalogMatch Registry::match_keys(const Registry& other, const std::vector<std::string>& left_keys,
+                                                 const std::vector<std::string>& right_keys,
+                                                 pluss::relational::JoinHow how,
+                                                 std::optional<pluss::relational::RelationshipCardinality> validate,
+                                                 const pluss::mic::Policy::Ragged& ragged) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::match_keys: undefined handle");
+  return RegistryAccess::catalog(*this, "Registry::match_keys")
+      .match_keys(RegistryAccess::catalog(other, "Registry::match_keys"), left_keys, right_keys, how, validate, ragged);
+}
+
+pluss::kindle::CatalogKeyAudit Registry::audit_keys(const Registry& other, const std::vector<std::string>& left_keys,
+                                                    const std::vector<std::string>& right_keys,
+                                                    const pluss::mic::Policy::Ragged& ragged) const {
+  PLUSS_CHECK(defined() && other.defined(), "Registry::audit_keys: undefined handle");
+  return RegistryAccess::catalog(*this, "Registry::audit_keys")
+      .audit_keys(RegistryAccess::catalog(other, "Registry::audit_keys"), left_keys, right_keys, ragged);
+}
+

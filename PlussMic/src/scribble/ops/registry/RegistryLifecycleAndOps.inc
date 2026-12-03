@@ -436,25 +436,6 @@ std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> R
   return out;
 }
 
-Registry Registry::combine(const Registry& other, std::string suffix) const {
-  PLUSS_CHECK(defined(), "Registry: undefined handle");
-  PLUSS_CHECK(other.defined(), "Registry::combine: other registry undefined");
-  auto out = detail::RegistryAccess::fields(*this);
-  std::unordered_set<std::string> used;
-  for (const auto& f : out) used.insert(f.name);
-  for (auto f : detail::RegistryAccess::fields(other)) {
-    const auto base = f.name;
-    if (used.contains(f.name)) {
-      f.name = base + suffix;
-      std::size_t k = 2;
-      while (used.contains(f.name)) f.name = base + suffix + "_" + std::to_string(k++);
-    }
-    used.insert(f.name);
-    out.push_back(std::move(f));
-  }
-  return detail::RegistryAccess::make(std::move(out), *this);
-}
-
 Registry Registry::has(double value) const { return eq(value); }
 
 Registry Registry::has(std::string_view value) const { return eq(value); }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/FillValue.h"
+#include "kindle/Join.h"
 #include "common/Policy.h"
 
 #include <cstdint>
@@ -28,6 +29,8 @@
 namespace pluss::kindle {
 class Catalog;
 class CatalogSqlPrepared;
+struct CatalogMatch;
+struct CatalogReduceOptions;
 class CatalogGrouped;
 class CatalogSortBuilder;
 class CatalogTimeSeriesAccessor;
@@ -340,7 +343,6 @@ public:
   Registry map(const std::function<Slot(const Slot&)>& fn) const;
   Registry& map_(const std::function<Slot(const Slot&)>& fn);
   std::unordered_map<std::string, std::unordered_map<std::string, std::int64_t>> profiles() const;
-  Registry combine(const Registry& other, std::string suffix = "_other") const;
 
   // Operations between two registries (Catalog's rules, for fields): fields match by name, a field on one side only
   // is kept unchanged (left fields in order, then right-only fields); each pair lines its states up by the ragged
@@ -654,6 +656,80 @@ public:
   Registry astype(std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const;
   Registry astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const;
   Registry transform(const std::function<Slot(const Slot&)>& fn) const;
+  // DataFrame's bucketize (every numeric field into bins) and encode (one field into its indicator fields or its codes). A
+  // field of mixed kinds is not numeric text, so bucketize leaves it as it is; encode of one raises, naming it.
+  Registry bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels = {}, bool right = true,
+                     bool include_lowest = true) const;
+  Registry encode(std::string_view field, pluss::table::EncodeMode mode = pluss::table::EncodeMode::OneHot,
+                  const pluss::table::EncodeOptions& options = {}) const;
+  // Catalog's own extras, on a registry. isabsent reports which states each field does not have (any kinds); fillabsent pads
+  // the numeric fields on request (a field of another kind is left as it is); reduce runs several reductions across the
+  // fields in one pass; the text helpers read one Note field and give new fields (grep keeps whole states, any kinds).
+  Registry isabsent() const;
+  Registry isabsent(const pluss::kindle::TabelizePolicy& policy) const;
+  Registry fillabsent(const pluss::mic::FillValue& value) const;
+  Registry fillabsent(const pluss::mic::FillValue& value, const pluss::kindle::TabelizePolicy& policy) const;
+  Registry reduce(std::initializer_list<std::string_view> ops) const;
+  Registry reduce(std::initializer_list<std::string_view> ops, const pluss::kindle::CatalogReduceOptions& options) const;
+  Registry reduce(const std::vector<std::string>& ops) const;
+  Registry reduce(const std::vector<std::string>& ops, const pluss::kindle::CatalogReduceOptions& options) const;
+  Registry stats(std::string_view field, std::string_view stat_type) const;
+  Registry clean(std::string_view field) const;
+  Registry keywords(std::string_view field, int top_n = 10) const;
+  Registry similarity(std::string_view field1, std::string_view field2, std::string_view method = "cosine") const;
+  Registry grep(std::string_view field, std::string_view pattern) const;
+  Registry featurize(std::string_view field) const;
+  Registry tfidf(std::string_view field) const;
+  // Identity and content: the handle's identity (equal for copies that share storage), and a hash of the contents (field
+  // names, each cell with its kind, the labels), equal for registries with equal contents however they were built. The
+  // joins share Catalog's cache of hashed right-hand sides: its counts since start, and a way to drop it.
+  const void* identity() const noexcept;
+  std::uint64_t fingerprint() const;
+  static std::pair<std::int64_t, std::int64_t> cache_stats();
+  static void clear_cache();
+  // Loading and saving beyond load_csv and friends: JSON text, a CSV with a label field, and one file per field (fields of
+  // one kind each, as Catalog's; a mixed field has no stream file).
+  static Registry from_json(std::string_view json_text);
+  static Registry load_labeled(std::string_view filepath, std::string_view label_field,
+                               const pluss::loader::ReadCsvOptions& options = {});
+  void save_streams(std::string_view directory, std::string_view store_kind = "parquet") const;
+  static Registry load_streams(std::string_view directory);
+
+  // DataFrame's join and combine: the other registry's fields beside this one's, each keeping its own states (a field both
+  // have gets `collision_suffix` on the other's copy, then _2, _3...). With CombineOp::Update, combine is update.
+  Registry join(const Registry& other, std::string collision_suffix = "_right") const;
+  Registry combine(const Registry& other, std::string collision_suffix = "_right") const;
+  Registry combine(const Registry& other, const pluss::table::DataFrame::CombineSpec& spec) const;
+  // Catalog's relational joins, for fields of one kind each: match on the key fields alone, then rebuild every field
+  // through the matched pairs, so ragged fields stay ragged. merge is the one-key form (how = inner | left | right |
+  // outer); join_detailed also says what the join did to the states of both sides; match_keys and audit_keys are the
+  // matching half and the key audit (Catalog's types, positions as Catalog's streams).
+  Registry join(const Registry& other, const pluss::kindle::CatalogJoinSpec& spec,
+                const pluss::kindle::CatalogJoinOptions& options = {}) const;
+  struct JoinResult;
+  JoinResult join_detailed(const Registry& other, const pluss::kindle::CatalogJoinSpec& spec,
+                           const pluss::kindle::CatalogJoinOptions& options = {}) const;
+  Registry merge(const Registry& other, std::string_view on, std::string_view how = "inner") const;
+  pluss::kindle::CatalogMatch match_keys(const Registry& other, const std::vector<std::string>& left_keys,
+                                         const std::vector<std::string>& right_keys, pluss::relational::JoinHow how,
+                                         std::optional<pluss::relational::RelationshipCardinality> validate = std::nullopt,
+                                         const pluss::mic::Policy::Ragged& ragged =
+                                             pluss::mic::Policy::Ragged::defaults(pluss::mic::Policy::Operation::Relational)) const;
+  pluss::kindle::CatalogKeyAudit audit_keys(const Registry& other, const std::vector<std::string>& left_keys,
+                                            const std::vector<std::string>& right_keys,
+                                            const pluss::mic::Policy::Ragged& ragged =
+                                                pluss::mic::Policy::Ragged::defaults(pluss::mic::Policy::Operation::Relational)) const;
+  // DataFrame's match: both registries on the same states and fields (Catalog's rules; a state or field only the other has
+  // is absent, not null). Fields of one kind each.
+  struct FrameMatch;
+  FrameMatch match(const Registry& other, const pluss::table::FrameMatchOptions& options = {}) const;
+  // DataFrame's unstack: a named level of the state labels becomes fields. Fields of one kind each, sharing their states.
+  Registry unstack(const pluss::table::DataFrame::UnstackOptions& options) const;
+  Registry unstack(std::string_view label) const {
+    pluss::table::DataFrame::UnstackOptions options;
+    options.label = std::string(label);
+    return unstack(options);
+  }
   static Registry select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
                          pluss::msharp::RangeView::Of<Registry> choices, const Registry& default_value);
   static Registry select(std::initializer_list<pluss::table::Shelf> conditions, std::initializer_list<Registry> choices,
@@ -1102,6 +1178,16 @@ public:
 
 private:
   Registry base_{};
+};
+
+struct Registry::JoinResult {
+  Registry registry{};
+  pluss::kindle::CatalogJoinReport report{};
+};
+
+struct Registry::FrameMatch {
+  Registry left{};
+  Registry right{};
 };
 
 class RegistryFieldAxisAccessor {

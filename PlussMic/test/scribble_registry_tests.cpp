@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <fstream>
+#include <filesystem>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -1078,6 +1080,13 @@ void test_label_levels() {
   const std::vector<std::string_view> region{"region"};
   expect(rg.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size() == 5, "duplicated by level");
   expect_pluss_error([&] { (void)rg.labels().swap("region", "zzz"); }, "an unknown level raises");
+  {
+    const Catalog unique(std::vector<std::pair<std::string, Stream>>{
+        {"region", text({"n", "n", "s", "s"})}, {"city", text({"a", "b", "a", "b"})},
+        {"v", Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))}});
+    same(unique.scribbelize().labels().set({"region", "city"}).unstack("city"),
+         unique.labels().set({"region", "city"}).unstack("city"), "unstack a level");
+  }
   expect_pluss_error([&] { (void)rg.labels().map([](const pluss::table::ShelfValue& v) { return v; }); },
                      "map refuses structured labels, as DataFrame does");
   // Plain labels have no levels; map works on them.
@@ -1366,6 +1375,76 @@ void test_dataframe_names() {
   expect_pluss_error([&] { (void)Registry::select({low}, {rg.fields({"a"})}, zero.scribbelize()); },
                      "select needs choices with the default's fields");
 
+  // bucketize and encode are Catalog's (DataFrame's), field by field.
+  {
+    const std::vector<double> bins{0, 4, 8, 12};
+    same(rg.bucketize(bins), ct.bucketize(bins), "bucketize");
+    const Catalog words(std::vector<std::pair<std::string, Stream>>{
+        {"g", Stream::from_shelf(text_shelf({"x", "y", "x"}))}, {"v", series({1.0, 2.0, 3.0})}});
+    const auto rw = words.scribbelize();
+    same(rw.encode("g"), words.encode("g"), "encode one-hot");
+    same(rw.encode("g", pluss::table::EncodeMode::Ordinal), words.encode("g", pluss::table::EncodeMode::Ordinal), "encode ordinal");
+    // A field of mixed kinds is left alone by bucketize; encode of it raises.
+    Registry mixed({{"n", Slot(pluss::make_series(std::vector<double>{1.0, 5.0, 9.0}))}, {"m", Slot::mix({1.5, "two", 3.0})}});
+    const auto binned = mixed.bucketize(bins);
+    expect(binned.fields("m").ptype() == "Mixed" && binned.fields("m").size() == 3, "bucketize leaves a mixed field as it is");
+    expect_pluss_error([&] { (void)mixed.encode("m"); }, "encode of a mixed field raises");
+  }
+
+  // join(other, suffix) and combine: the other's fields beside this one's, any kinds; Catalog's relational joins for fields
+  // of one kind each.
+  {
+    const Catalog lhs(std::vector<std::pair<std::string, Stream>>{{"id", series({1.0, 2.0, 3.0})}, {"v", series({10.0, 20.0, 30.0})}});
+    const Catalog rhs(std::vector<std::pair<std::string, Stream>>{{"id", series({2.0, 3.0, 4.0})}, {"w", series({200.0, 300.0, 400.0})}});
+    const auto rl = lhs.scribbelize(), rr = rhs.scribbelize();
+    same(rl.join(rr), lhs.join(rhs), "join(other, suffix)");
+    same(rl.combine(rr, "_b"), lhs.join(rhs, "_b"), "combine with a suffix");
+    expect(rl.combine(rr).fields() == std::vector<std::string>({"id", "v", "id_right", "w"}), "combine's default suffix is DataFrame's");
+    pluss::table::DataFrame::CombineSpec update;
+    update.op = pluss::table::DataFrame::CombineOp::Update;
+    expect(rl.combine(rr, update).equals(rl.update(rr)), "combine with CombineOp::Update is update");
+    Registry mixed({{"m", Slot::mix({1.5, "two", 3.0})}});
+    expect(rl.join(mixed).fields("m").ptype() == "Mixed" && rl.join(mixed).nfields() == 3, "join takes a field of mixed kinds");
+    pluss::kindle::CatalogJoinSpec spec;
+    spec.left_keys = {"id"};
+    spec.right_keys = {"id"};
+    same(rl.join(rr, spec), lhs.join(rhs, spec), "relational join");
+    spec.how = pluss::relational::JoinHow::Left;
+    same(rl.join(rr, spec), lhs.join(rhs, spec), "relational left join");
+    same(rl.merge(rr, "id"), lhs.merge(rhs, "id"), "merge");
+    same(rl.merge(rr, "id", "outer"), lhs.merge(rhs, "id", "outer"), "merge, outer");
+    const auto detailed = rl.join_detailed(rr, spec);
+    expect(detailed.report.output_records == lhs.join_detailed(rhs, spec).report.output_records, "join_detailed reports what the join did");
+    const auto audit = rl.audit_keys(rr, {"id"}, {"id"});
+    const auto want = lhs.audit_keys(rhs, {"id"}, {"id"});
+    expect(audit.left_records == want.left_records && audit.left_orphans == want.left_orphans && audit.right_unique == want.right_unique,
+           "audit_keys is Catalog's");
+    expect(rl.match_keys(rr, {"id"}, {"id"}, pluss::relational::JoinHow::Inner).pairs.left ==
+               lhs.match_keys(rhs, {"id"}, {"id"}, pluss::relational::JoinHow::Inner).pairs.left,
+           "match_keys is Catalog's");
+    expect_pluss_error([&] { (void)mixed.join(rr, spec); }, "a relational join of a mixed field raises");
+  }
+
+  // match puts two registries on the same states and fields; a state or field only the other has is absent here.
+  {
+    const Catalog left(std::vector<std::pair<std::string, Stream>>{
+        {"x", labelled({1, 2, 3}, {"r1", "r2", "r3"})}, {"y", labelled({4, 5, 6}, {"r1", "r2", "r3"})}});
+    const Catalog right(std::vector<std::pair<std::string, Stream>>{
+        {"y", labelled({7, 8, 9}, {"r2", "r3", "r4"})}, {"z", labelled({1, 1, 1}, {"r2", "r3", "r4"})}});
+    for (const auto rule : {pluss::table::FrameMatchRule::Unite, pluss::table::FrameMatchRule::Common,
+                            pluss::table::FrameMatchRule::KeepLeft, pluss::table::FrameMatchRule::KeepRight}) {
+      pluss::table::FrameMatchOptions options;
+      options.cases = rule;
+      options.features = rule;
+      const auto mine = left.scribbelize().match(right.scribbelize(), options);
+      const auto want = left.match(right, options);
+      same(mine.left, want.left, "match, left side");
+      same(mine.right, want.right, "match, right side");
+    }
+    const auto both = left.scribbelize().match(right.scribbelize());
+    expect(both.left.fields("z").size() == 0 && both.right.fields("x").size() == 0, "a field only the other side has is absent here");
+  }
+
   // corr_with: one value per field both have, in this registry's order.
   const Catalog partner(std::vector<std::pair<std::string, Stream>>{
       {"c", series({1.0, 2.0, 3.0})}, {"a", series({3.0, 2.0, 1.0})}, {"x", series({1.0, 1.0, 2.0})}});
@@ -1374,6 +1453,72 @@ void test_dataframe_names() {
   expect(got.size() == 2 && numbers(got) == want, "corr_with agrees with Catalog's, for the fields both have, in this order");
   expect_pluss_error([&] { (void)rg.corr_with(Catalog(std::vector<std::pair<std::string, Stream>>{{"q", series({1.0})}}).scribbelize()); },
                      "corr_with of registries with no field in common raises");
+}
+
+// Catalog's own methods on a registry: absence, reductions, the text helpers, identity, and loading and saving.
+void test_catalog_extras() {
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  const Catalog ragged(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({1.0, 2.0, 3.0, 4.0, 5.0})}, {"b", series({10.0, 20.0, 30.0})}});
+  const auto rg = ragged.scribbelize();
+  same(rg.isabsent(), ragged.isabsent(), "isabsent");
+  same(rg.fillabsent(0.0), ragged.fillabsent(0.0), "fillabsent");
+  same(rg.reduce({"sum", "mean"}), ragged.reduce({"sum", "mean"}), "reduce");
+  // Absence is about which states exist, so a field of mixed kinds takes part; padding leaves it as it is.
+  Registry mixed({{"a", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0}))}, {"m", Slot::mix({1.5, "two"})}});
+  const auto gone = mixed.isabsent();
+  expect(gone.contains("m") && gone.fields("m").size() == 3 && gone.fields("a").size() == 3, "isabsent takes a mixed field");
+  expect(mixed.fillabsent(0.0).fields("m").size() == 2, "fillabsent leaves a mixed field as it is");
+
+  // The text helpers read one Note field.
+  const Catalog words(std::vector<std::pair<std::string, Stream>>{
+      {"t", Stream::from_shelf(text_shelf({"Hello, World", "hello again", "bye now"}))}, {"n", series({1.0, 2.0, 3.0})}});
+  const auto rw = words.scribbelize();
+  same(rw.clean("t"), words.clean("t"), "clean");
+  same(rw.keywords("t", 3), words.keywords("t", 3), "keywords");
+  same(rw.featurize("t"), words.featurize("t"), "featurize");
+  same(rw.tfidf("t"), words.tfidf("t"), "tfidf");
+  same(rw.grep("t", "hello"), words.grep("t", "hello"), "grep");
+  Registry with_mixed({{"t", Slot::from_shelf(text_shelf({"Hello", "hi", "bye"}))}, {"m", Slot::mix({1.5, "two", 3.0})}});
+  const auto kept = with_mixed.grep("t", "h");
+  expect(kept.fields("t").size() == 2 && kept.fields("m").size() == 2 && kept.fields("m").ptype() == "Mixed",
+         "grep keeps whole states, a mixed field's cells with them");
+  expect_pluss_error([&] { (void)with_mixed.clean("m"); }, "a text helper of a mixed field raises");
+  expect_pluss_error([&] { (void)rw.clean("zzz"); }, "a text helper of an unknown field raises");
+
+  // Identity and content.
+  const auto copy = rg;
+  expect(copy.identity() == rg.identity(), "copies share an identity");
+  expect(rg.add(1.0).identity() != rg.identity(), "a result has its own");
+  expect(rg.fingerprint() == ragged.scribbelize().fingerprint(), "equal contents, equal fingerprints");
+  expect(rg.fingerprint() != rg.add(1.0).fingerprint(), "other contents, another fingerprint");
+  expect(mixed.fingerprint() == mixed.copy().fingerprint() && mixed.fingerprint() != mixed.fields({"a"}).fingerprint(),
+         "the fingerprint covers mixed fields");
+  Registry::clear_cache();
+  expect(Registry::cache_stats() == std::make_pair(std::int64_t{0}, std::int64_t{0}), "the join cache starts empty after clearing");
+
+  // Loading and saving.
+  const auto parsed = Registry::from_json(R"([{"a": 1, "b": "x"}, {"a": 2, "b": "y"}])");
+  const auto expected = Catalog::from_json(R"([{"a": 1, "b": "x"}, {"a": 2, "b": "y"}])");
+  same(parsed, expected, "from_json");
+  const auto dir = std::filesystem::temp_directory_path() / "plussmic_registry_streams";
+  std::filesystem::remove_all(dir);
+  rg.save_streams(dir.string());
+  const auto loaded = Registry::load_streams(dir.string());
+  expect(loaded.equals(rg), "load_streams brings back what save_streams wrote");
+  std::filesystem::remove_all(dir);
+  expect_pluss_error([&] { mixed.save_streams(dir.string()); }, "a field of mixed kinds has no stream file");
+  const auto csv = std::filesystem::temp_directory_path() / "plussmic_registry_labeled.csv";
+  { std::ofstream out(csv); out << "id,v\nr1,1\nr2,2\n"; }
+  const auto labelled_rg = Registry::load_labeled(csv.string(), "id");
+  expect(labelled_rg.labels().has() && labelled_rg.contains("v") && !labelled_rg.contains("id"), "load_labeled makes a column the state labels");
+  std::filesystem::remove(csv);
 }
 
 }  // namespace
@@ -1398,6 +1543,7 @@ int main() {
     test_small_gaps();
     test_search();
     test_dataframe_names();
+    test_catalog_extras();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;
