@@ -260,6 +260,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R9 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R9 notes |
 | R10 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R10 notes |
 | R11 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R11 notes |
+| R12 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see METHOD_PARITY_AUDIT.md, "R12" |
 
 ### R3 notes (2026-12-01)
 
