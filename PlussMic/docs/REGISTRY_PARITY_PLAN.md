@@ -256,6 +256,7 @@ each operation), a field of mixed kinds through its Slot method under the resolv
 | R5 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R5 notes |
 | R6 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R6 notes |
 | R7 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R7 notes |
+| R8 | yes | yes | yes | yes | yes | n/a | yes | yes | yes | yes | yes | yes | see R8 notes |
 
 ### R3 notes (2026-12-01)
 
@@ -410,3 +411,22 @@ SQL, in `ops/registry/RegistrySql.inc`. Surface: `registry.sql()`, `registry.sql
   fingerprint; the whole registry as `df`, `ct` and `rg`; ragged fields refuse to be one table; the mixed-field table
   (kind, number, text, NULLs, a join with a typed field); the kinds policy passed and carried; a prepared statement with a
   parameter; another registry as a source.
+
+### R8 notes (2026-12-03)
+
+Grouping, in `ops/registry/RegistryGroup.inc`: `registry.group()`, `group(options)`, `group(options, ragged)`,
+`group(options, ragged, kinds)`, then `.by(field | {fields} | RangeView)` giving a `RegistryGrouped` with DataFrame's
+grouped methods: `agg transform filter yield mode_ties split` and the terminals `count ndistinct sum mean median min max
+std var mode` (each: all value fields, one field, a list). It runs on Catalog's grouping, so the rules are Catalog's (a
+state without every group field belongs to no group; each value field is reduced over its own states; the ragged policy
+passed or carried applies; `filter` takes one flag per group).
+
+- **A group field of mixed kinds** is encoded with its kind ("Series:1", "Note:1": the number 1 and the text "1" are two
+  groups, a null key joins none), grouped as one text key, and decoded in the result back to the cells it was made from,
+  so the key field is still of mixed kinds. `split()` names a group by the kind-tagged text.
+- **A mixed value field** is read under the kinds policy (passed to `group`, or carried with `kinds(policy)`); with none
+  it is left out of the reduction, and naming it raises, naming the field.
+- **Tests.** `test_grouping`: sum, count, mean, max, ndistinct, agg, transform, yield, filter, sorted groups and split agree
+  with Catalog by fingerprint; mixed group keys (two groups, the null key dropped, each group's own sum, the key field
+  still mixed); mixed value fields with and without a kinds policy; an unknown group field raises.
+

@@ -982,6 +982,66 @@ void test_sql() {
   expect(rg.sql(with_other).execute("SELECT count(*) AS n FROM a, other").fields("n").size() == 1, "and joins with a field of this one");
 }
 
+// R8: grouping. Catalog's grouping for one-kind fields; a group field of mixed kinds keeps its kinds in the key.
+void test_grouping() {
+  using pluss::table::DataFrame;
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"g", series({1.0, 2.0, 1.0, 2.0, 1.0})}, {"v", series({10.0, 20.0, 30.0, 40.0, 50.0})}, {"w", series({1.0, 2.0, 3.0, 4.0})}});
+  const auto rg = ct.scribbelize();
+  same(rg.group().by("g").sum(), ct.group().by("g").sum(), "sum");
+  same(rg.group().by("g").count(), ct.group().by("g").count(), "count");
+  same(rg.group().by("g").mean("v"), ct.group().by("g").mean("v"), "mean of one field");
+  same(rg.group().by("g").max({"v", "w"}), ct.group().by("g").max({"v", "w"}), "max of two fields");
+  same(rg.group().by("g").ndistinct(), ct.group().by("g").ndistinct(), "ndistinct");
+  const DataFrame::GroupSpec total{"total", "v", pluss::table::GroupOp::Sum};
+  same(rg.group().by("g").agg({total}), ct.group().by("g").agg({total}), "agg");
+  same(rg.group().by("g").transform({total}), ct.group().by("g").transform({total}), "transform");
+  same(rg.group().by("g").yield(), ct.group().by("g").yield(), "yield");
+  same(rg.group().by("g").filter(pluss::make_series(std::vector<bool>{true, false})),
+       ct.group().by("g").filter(pluss::make_series(std::vector<bool>{true, false})), "filter keeps the groups flagged");
+  expect(rg.group().by("g").split().size() == 2, "split gives one registry per group");
+  DataFrame::GroupOptions sorted;
+  sorted.sort = true;
+  same(rg.group(sorted).by("g").sum(), ct.group(sorted).by("g").sum(), "sorted groups");
+
+  // A group field of mixed kinds: the number 1 and the text "1" are two groups, and the key keeps its cells.
+  Registry kinds({{"k", Slot::mix({1.0, "1", 1.0, "1", pluss::series::null})},
+                  {"v", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 3.0, 4.0, 5.0}))}});
+  const auto sums = kinds.group().by("k").sum("v");
+  const auto sum_name = sums.fields().front() == "k" ? sums.fields().back() : sums.fields().front();
+  expect(sums.fields("k").size() == 2 && sums.fields("k").ptype() == "Mixed",
+         "two groups, the null key in none, the key field still of mixed kinds");
+  for (std::int64_t i = 0; i < sums.fields("k").size(); ++i) {
+    const auto key = cell(sums.fields("k"), i);
+    expect(number_at(sums.fields(sum_name), i) == (key.kind() == pluss::scribble::SlotKind::Series ? 4.0 : 6.0),
+           "each group sums its own states: the number key 4, the text key 6");
+  }
+  expect(kinds.group().by("k").count().fields("k").size() == 2, "count groups the same way");
+  expect(kinds.group().by("k").split().size() == 2, "split names a group per kind-tagged key");
+  expect_pluss_error([&] { (void)kinds.group().by("zzz").count(); }, "an unknown group field raises");
+
+  // A mixed value field needs a kinds policy to be reduced; the others reduce without one.
+  Registry valued({{"g", Slot(pluss::make_series(std::vector<double>{1.0, 2.0, 1.0, 2.0}))},
+                   {"m", Slot::mix({1.5, "x", 3.0, "y"})},
+                   {"n", Slot(pluss::make_series(std::vector<double>{1.0, 1.0, 1.0, 1.0}))}});
+  const auto plain = valued.group().by("g").sum();
+  expect(plain.nfields() == 2, "a mixed value field is left out when nothing reads it: the group field and one value field remain");
+  expect_pluss_error([&] { (void)valued.group().by("g").sum("m"); }, "naming a mixed value field without a kinds policy raises");
+  namespace K = pluss::scribble::Policy;
+  const auto read = valued.kinds(K::series_only).group().by("g").sum("m");
+  expect(read.nfields() == 2 && read.fields(read.fields().back()).size() == 2, "a carried kinds policy reads its numbers");
+  const auto passed = valued.group(DataFrame::GroupOptions{}, pluss::mic::Policy::Ragged::defaults(pluss::mic::Policy::Operation::Reduce), K::series_only)
+                          .by("g").sum("m");
+  expect(passed.nfields() == 2 && passed.fields(passed.fields().back()).size() == 2, "so does one passed to group");
+}
+
 }  // namespace
 
 int main() {
@@ -997,6 +1057,7 @@ int main() {
     test_row_operations();
     test_reshape_operations();
     test_sql();
+    test_grouping();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

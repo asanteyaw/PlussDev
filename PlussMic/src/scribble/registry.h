@@ -28,6 +28,7 @@
 namespace pluss::kindle {
 class Catalog;
 class CatalogSqlPrepared;
+class CatalogGrouped;
 class Axel;
 struct PayloadValues;
 struct TabelizePolicy;
@@ -45,6 +46,8 @@ struct RegistryAccess;
 }
 
 class RegistrySqlAccessor;
+class RegistryGroupBuilder;
+class RegistryGrouped;
 class RegistrySqlPrepared;
 class RegistryFieldAxisAccessor;
 class RegistryLabelAccessor;
@@ -584,6 +587,17 @@ public:
   Registry assign(std::string_view key, const std::function<Slot(const Registry&)>& expr) const;
   Registry assign(pluss::msharp::RangeView::Of<std::pair<std::string, Slot>> assignments) const;
 
+  // R8, grouping: DataFrame's group().by(...) with its grouped methods, on Catalog's grouping (see
+  // ops/registry/RegistryGroup.inc). A group key may be of mixed kinds: the kind is part of the key, so the number 1
+  // and the text "1" are two groups, and the key comes back with its cells as they were. A mixed value field is read
+  // under the kinds policy (carried with kinds(policy), or passed to group).
+  RegistryGroupBuilder group() const;
+  RegistryGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options) const;
+  RegistryGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options,
+                             const pluss::mic::Policy::Ragged& policy) const;
+  RegistryGroupBuilder group(const pluss::table::DataFrame::GroupOptions& options,
+                             const pluss::mic::Policy::Ragged& policy, const Policy::Kinds& kinds) const;
+
   // R7, SQL: Catalog's, so a ragged registry is queried without padding (see ops/registry/RegistrySql.inc). Results are
   // Registries; sql().prepare(statement) is the prepared form (DataFrame and Catalog have no prep_sql). A field of mixed
   // kinds is a table of its own (entry, kind, number, text, time, duration).
@@ -729,6 +743,72 @@ public:
 private:
   Registry base_;
   RegistrySqlOptions options_{};
+};
+
+// A Registry grouped by one or more fields, with DataFrame's grouped methods (Catalog's, for fields).
+class RegistryGrouped {
+public:
+  RegistryGrouped(Registry base, std::vector<std::string> fields, pluss::table::DataFrame::GroupOptions options = {},
+                  std::optional<pluss::mic::Policy::Ragged> policy = std::nullopt,
+                  std::optional<Policy::Kinds> kinds = std::nullopt);
+
+  Registry agg(pluss::msharp::RangeView::Of<pluss::table::DataFrame::GroupSpec> specs) const;
+  Registry agg(std::initializer_list<pluss::table::DataFrame::GroupSpec> specs) const;
+  Registry transform(pluss::msharp::RangeView::Of<pluss::table::DataFrame::GroupSpec> specs) const;
+  Registry transform(std::initializer_list<pluss::table::DataFrame::GroupSpec> specs) const;
+  Registry filter(const pluss::Series& keep) const;
+  Registry filter(const Slot& keep) const;
+
+#define PLUSS_REGISTRY_GROUPED_TERMINAL(name)                                        \
+  Registry name() const;                                                             \
+  Registry name(std::string_view field) const;                                       \
+  Registry name(std::initializer_list<std::string_view> fields) const;               \
+  Registry name(pluss::msharp::RangeView::Of<std::string_view> fields) const;
+  PLUSS_REGISTRY_GROUPED_TERMINAL(count)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(ndistinct)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(sum)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(mean)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(median)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(min)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(max)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(std)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(var)
+  PLUSS_REGISTRY_GROUPED_TERMINAL(mode)
+#undef PLUSS_REGISTRY_GROUPED_TERMINAL
+
+  // The states, reordered group by group.
+  Registry yield() const;
+  // Every most frequent value of `field` in each group, one entry per tie.
+  Registry mode_ties(std::string_view field, std::string_view output = "") const;
+  // One Registry per group, keyed by the group's value (several group fields: their values joined by "|").
+  std::unordered_map<std::string, Registry> split() const;
+
+private:
+  Registry run_(const std::vector<std::string>& named_fields,
+                const std::function<pluss::kindle::Catalog(const pluss::kindle::CatalogGrouped&)>& fn) const;
+
+  Registry base_{};
+  std::vector<std::string> fields_{};
+  pluss::table::DataFrame::GroupOptions options_{};
+  std::optional<pluss::mic::Policy::Ragged> policy_{};
+  std::optional<Policy::Kinds> kinds_{};
+};
+
+class RegistryGroupBuilder {
+public:
+  explicit RegistryGroupBuilder(Registry base, pluss::table::DataFrame::GroupOptions options = {},
+                                std::optional<pluss::mic::Policy::Ragged> policy = std::nullopt,
+                                std::optional<Policy::Kinds> kinds = std::nullopt);
+
+  RegistryGrouped by(std::string_view field) const;
+  RegistryGrouped by(std::initializer_list<std::string_view> fields) const;
+  RegistryGrouped by(pluss::msharp::RangeView::Of<std::string_view> fields) const;
+
+private:
+  Registry base_{};
+  pluss::table::DataFrame::GroupOptions options_{};
+  std::optional<pluss::mic::Policy::Ragged> policy_{};
+  std::optional<Policy::Kinds> kinds_{};
 };
 
 class RegistryFieldAxisAccessor {
