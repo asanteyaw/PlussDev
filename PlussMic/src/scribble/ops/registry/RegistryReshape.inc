@@ -221,3 +221,78 @@ Slot Registry::fold(const std::function<Slot(const Registry&)>& fn, pluss::table
   }
   return result;
 }
+
+// ---- DataFrame's astype, transform, select, corr_with ----------------------------------------------------------------
+
+Registry Registry::astype(pluss::codem::ScalarType dtype) const {
+  PLUSS_CHECK(defined(), "Registry::astype: undefined handle");
+  return RegistryAccess::values(*this, [&](const Slot& s) { return s.astype(dtype); }, "Registry::astype");
+}
+
+Registry Registry::astype(
+    std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const {
+  return astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>>(field_dtypes));
+}
+
+// Each named field to its dtype, the others untouched.
+Registry Registry::astype(
+    pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const {
+  PLUSS_CHECK(defined(), "Registry::astype: undefined handle");
+  std::unordered_map<std::string, pluss::codem::ScalarType> wanted;
+  for (const auto& [name, dtype] : field_dtypes) {
+    PLUSS_CHECK(contains(name), "Registry::astype: unknown field '" + std::string(name) + "'", name, fields());
+    wanted.emplace(std::string(name), dtype);
+  }
+  return RegistryAccess::each(*this, [&](RegistryField f) -> std::optional<RegistryField> {
+    if (const auto it = wanted.find(f.name); it != wanted.end()) f.slot = f.slot.astype(it->second);
+    return f;
+  });
+}
+
+Registry Registry::transform(const std::function<Slot(const Slot&)>& fn) const { return map(fn); }
+
+// Slot's own select on each field: the choices and the default must have the same fields in the same order.
+Registry Registry::select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
+                          pluss::msharp::RangeView::Of<Registry> choices, const Registry& default_value) {
+  PLUSS_CHECK(!choices.empty(), "Registry::select: at least one choice is required");
+  PLUSS_CHECK(default_value.defined(), "Registry::select: default value is undefined");
+  PLUSS_CHECK(conditions.size() == choices.size(), "Registry::select: condition/choice count mismatch");
+  for (const auto& choice : choices) {
+    PLUSS_CHECK(choice.defined(), "Registry::select: choice is undefined");
+    PLUSS_CHECK(choice.fields() == default_value.fields(), "Registry::select: all choices must have the same fields and order");
+  }
+  std::vector<RegistryField> out;
+  for (auto& f : RegistryAccess::fields(default_value)) {
+    std::vector<Slot> slots;
+    for (const auto& choice : choices) slots.push_back(choice.fields(f.name));
+    f.slot = Slot::select(conditions, pluss::msharp::RangeView::Of<Slot>(slots), f.slot);
+    out.push_back(std::move(f));
+  }
+  return RegistryAccess::make(std::move(out), default_value);
+}
+
+namespace {
+Slot corr_values(const Registry& self, const Registry& other, std::string_view where,
+                 const std::function<SlotValue(const Slot&, const Slot&)>& corr) {
+  PLUSS_CHECK(self.defined() && other.defined(), std::string(where) + ": undefined handle");
+  std::vector<SlotValue> values;
+  for (const auto& name : self.fields()) {
+    if (!other.contains(name)) continue;
+    values.push_back(corr(self.fields(name), other.fields(name)));
+  }
+  PLUSS_CHECK(!values.empty(), std::string(where) + ": the registries share no field");
+  return Slot(std::move(values));
+}
+}  // namespace
+
+Slot Registry::corr_with(const Registry& other, pluss::table::ShelfCorrMethod method, std::int64_t min_count) const {
+  return corr_values(*this, other, "Registry::corr_with",
+                     [&](const Slot& a, const Slot& b) { return a.corr_with(b, method, min_count); });
+}
+
+Slot Registry::corr_with(const Registry& other, pluss::table::ShelfCorrMethod method, std::int64_t min_count,
+                         const Policy::Kinds& kinds) const {
+  return corr_values(*this, other, "Registry::corr_with",
+                     [&](const Slot& a, const Slot& b) { return a.corr_with(b, method, min_count, kinds); });
+}
+

@@ -1332,6 +1332,50 @@ void test_search() {
   same(rt.search().labels(Slot::from_shelf(text_shelf({"z", "w"}))), tagged.search().labels(Stream::from_shelf(text_shelf({"z", "w"}))), "labels from a slot");
 }
 
+// DataFrame's astype, transform, select and corr_with on a registry, checked against Catalog's.
+void test_dataframe_names() {
+  using pluss::codem::ScalarType;
+  const auto series = [](std::vector<double> v) { return Stream(pluss::make_series(std::move(v))); };
+  const auto same = [&](const Registry& got, const Catalog& want, std::string_view what) {
+    const auto back = got.kindelize();
+    expect(back.keys() == want.keys(), std::string(what) + ": same fields in the same order");
+    for (const auto& key : want.keys())
+      expect(back.keys(key).fingerprint() == want.keys(key).fingerprint(), std::string(what) + ": field '" + key + "'");
+  };
+  const Catalog ct(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({1.0, 2.0, 3.0})}, {"b", series({4.0, 5.0, 6.0})}, {"c", series({7.0, 9.0, 8.0})}});
+  const auto rg = ct.scribbelize();
+  same(rg.astype(ScalarType::Float32), ct.astype(ScalarType::Float32), "astype");
+  same(rg.astype({{"a", ScalarType::Int64}}), ct.astype({{"a", ScalarType::Int64}}), "astype one field");
+  expect(rg.astype({{"a", ScalarType::Int64}}).dtypes().kindelize().to_shelf().cast().note().as_note().at(1) ==
+             rg.dtypes().kindelize().to_shelf().cast().note().as_note().at(1),
+         "the other fields keep their dtype");
+  expect_pluss_error([&] { (void)rg.astype({{"zzz", ScalarType::Int64}}); }, "astype refuses an unknown field");
+  const std::function<Slot(const Slot&)> twice = [](const Slot& s) { return s.add(1.0); };
+  expect(rg.transform(twice).equals(rg.map(twice)), "transform is map");
+
+  // select: the first condition that holds picks the registry it names.
+  const auto low = pluss::table::Shelf(pluss::make_series(std::vector<bool>{true, false, false}));
+  const auto high = pluss::table::Shelf(pluss::make_series(std::vector<bool>{false, false, true}));
+  const Catalog other(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({-1.0, -2.0, -3.0})}, {"b", series({-4.0, -5.0, -6.0})}, {"c", series({-7.0, -9.0, -8.0})}});
+  const Catalog zero(std::vector<std::pair<std::string, Stream>>{
+      {"a", series({0.0, 0.0, 0.0})}, {"b", series({0.0, 0.0, 0.0})}, {"c", series({0.0, 0.0, 0.0})}});
+  same(Registry::select({low, high}, {rg, other.scribbelize()}, zero.scribbelize()),
+       Catalog::select({low, high}, {ct, other}, zero), "select");
+  expect_pluss_error([&] { (void)Registry::select({low}, {rg.fields({"a"})}, zero.scribbelize()); },
+                     "select needs choices with the default's fields");
+
+  // corr_with: one value per field both have, in this registry's order.
+  const Catalog partner(std::vector<std::pair<std::string, Stream>>{
+      {"c", series({1.0, 2.0, 3.0})}, {"a", series({3.0, 2.0, 1.0})}, {"x", series({1.0, 1.0, 2.0})}});
+  const auto got = rg.corr_with(partner.scribbelize());
+  const auto want = ct.corr_with(partner).as_series().items<double>();
+  expect(got.size() == 2 && numbers(got) == want, "corr_with agrees with Catalog's, for the fields both have, in this order");
+  expect_pluss_error([&] { (void)rg.corr_with(Catalog(std::vector<std::pair<std::string, Stream>>{{"q", series({1.0})}}).scribbelize()); },
+                     "corr_with of registries with no field in common raises");
+}
+
 }  // namespace
 
 int main() {
@@ -1353,6 +1397,7 @@ int main() {
     test_time_series();
     test_small_gaps();
     test_search();
+    test_dataframe_names();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_registry_tests] failure: " << e.what() << "\n";
     return 1;

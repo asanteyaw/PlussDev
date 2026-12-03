@@ -3318,6 +3318,9 @@ void test_catalog_rows() {
     expect(c.tabelize(kPadded).equals(d), std::string("row operation matches DataFrame: ") + std::string(what));
   };
   same(ct.arrange({"a"}), df.arrange({"a"}), "arrange");
+  // astype with per-key dtypes is DataFrame's.
+  same(ct.astype({{"a", pluss::codem::ScalarType::Float32}}), df.astype({{"a", pluss::codem::ScalarType::Float32}}), "astype one key");
+  expect_pluss_error([&] { (void)ct.astype({{"zzz", pluss::codem::ScalarType::Float32}}); }, "astype refuses an unknown key");
   // has(value) is DataFrame's: per-cell flags (field presence is contains).
   same(ct.has(1.0), df.has(1.0), "has a number");
   same(ct.has(Stream(pluss::make_series(std::vector<double>{1, 5}))), df.has(Shelf(pluss::make_series(std::vector<double>{1, 5}))),

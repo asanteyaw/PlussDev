@@ -646,6 +646,26 @@ public:
   RegistrySqlAccessor sql() const;
   RegistrySqlAccessor sql(RegistrySqlOptions options) const;
 
+  // DataFrame's astype, transform, select and corr_with. astype converts every field (or the named ones) to a dtype;
+  // transform is map (a function of each field); select is DataFrame's conditional choice among registries with the same
+  // fields; corr_with gives one correlation per field both registries have, in this registry's order (a Slot: names
+  // stay with fields()).
+  Registry astype(pluss::codem::ScalarType dtype) const;
+  Registry astype(std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const;
+  Registry astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const;
+  Registry transform(const std::function<Slot(const Slot&)>& fn) const;
+  static Registry select(pluss::msharp::RangeView::Of<pluss::table::Shelf> conditions,
+                         pluss::msharp::RangeView::Of<Registry> choices, const Registry& default_value);
+  static Registry select(std::initializer_list<pluss::table::Shelf> conditions, std::initializer_list<Registry> choices,
+                         const Registry& default_value) {
+    return select(pluss::msharp::RangeView::Of<pluss::table::Shelf>(conditions),
+                  pluss::msharp::RangeView::Of<Registry>(choices), default_value);
+  }
+  Slot corr_with(const Registry& other, pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
+                 std::int64_t min_count = 1) const;
+  Slot corr_with(const Registry& other, pluss::table::ShelfCorrMethod method, std::int64_t min_count,
+                 const Policy::Kinds& kinds) const;
+
   // R6, structure and reshape: DataFrame's operations, by what they do. Field edits (insert, place, reorder) move
   // fields and never read cells, so any kind goes. The others run on Catalog's own row engine: a registry whose fields
   // are one kind each is handed over whole and the result brought back, an absent state staying absent; a field of

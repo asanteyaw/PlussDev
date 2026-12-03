@@ -757,6 +757,23 @@ Catalog Catalog::astype(pluss::codem::ScalarType dtype) const {
               pluss::table::ShelfCastOptions{.series_dtype = dtype});
 }
 
+Catalog Catalog::astype(
+    std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const {
+  return astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>>(key_dtypes));
+}
+
+// Each named key to its dtype, the others untouched (DataFrame's astype with feature dtypes).
+Catalog Catalog::astype(
+    pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const {
+  PLUSS_CHECK(defined(), "Catalog: undefined handle");
+  auto out = *this;
+  for (const auto& [key, dtype] : key_dtypes) {
+    PLUSS_CHECK(contains(key), "Catalog::astype: unknown key '" + std::string(key) + "'", key, keys());
+    out = out.assign(key, this->keys(key).astype(dtype));
+  }
+  return out;
+}
+
 Catalog Catalog::distinct(DistinctOptions options) const {
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   std::vector<std::pair<std::string, Stream>> out;

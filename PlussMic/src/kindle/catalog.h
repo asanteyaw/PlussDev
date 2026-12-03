@@ -872,6 +872,8 @@ public:
   CatalogPlot3DAccessor plot3d() const;
   CatalogPlot3DAccessor plot3d(const pluss::table::DataFramePlotOptions& options) const;
   Catalog astype(pluss::codem::ScalarType dtype) const;
+  Catalog astype(std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const;
+  Catalog astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const;
   Catalog distinct(DistinctOptions options = {}) const;
   Catalog freq(FreqOptions options = {}) const;
   Catalog ndistinct(DistinctOptions options = {}) const;
