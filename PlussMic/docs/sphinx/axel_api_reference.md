@@ -19,6 +19,19 @@ The sidebar lists methods alphabetically. You can also use the search box to jum
 - `fields(keys)` -> `Axel` projection
 - `fieldaxis()` -> [`fieldaxis`](axel_fieldaxis_accessor_api_reference.md)
 - `cast()`, `nt()`, `tl()` -> nested accessors over the current axel
+- `label()` -> inspect, assign, clear, sort, or align the depth labels
+
+Depth selection uses `dloc(i)` for a position and `loc(label)` for a text,
+integer, or timestamp label. `sort_depth()` and `align_depth(labels)` move
+whole Registries with their labels. `shape()` reports the ragged envelope;
+`nfields()` and `nstates()` require equal extents, while their `min*` and
+`max*` counterparts report the observed bounds. `ffill()` and `bfill()`
+delegate to each Registry independently.
+
+`save(path)` and `Axel::load(path)` write and read a native versioned snapshot.
+Unlike `to_json()`, the snapshot keeps cell values and kinds, nulls, different
+field lengths across and within registries, labels, and carried Registry
+policies. Plotting remains a Table and Kindle feature for now.
 
 ```{toctree}
 :hidden:
@@ -62,6 +75,7 @@ api/axel/isneginf
 api/axel/isnull
 api/axel/isposinf
 api/axel/kindelize
+api/axel/load
 api/axel/labels
 api/axel/map
 api/axel/map_registries
@@ -76,6 +90,7 @@ api/axel/nt
 api/axel/registries
 api/axel/registry
 api/axel/rename
+api/axel/save
 api/axel/show
 api/axel/size
 api/axel/slice

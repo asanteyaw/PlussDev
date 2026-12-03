@@ -3,6 +3,8 @@
 #include "common/FillValue.h"
 
 #include <concepts>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -30,6 +32,22 @@ struct SlotKindAccess;
 struct RegistryAccess;
 // How one cell is stored when it stands alone: null or one Pluss value. Internal; the public cell is SlotValue.
 using SlotCell = std::variant<std::monostate, pluss::Series, pluss::Note, pluss::Timeline, pluss::Duration>;
+struct PackedSlotSnapshot {
+  std::vector<std::uint64_t> refs;
+  std::array<std::vector<std::byte>, 17> numeric;
+  std::vector<std::string> text;
+  std::vector<std::pair<std::int64_t, std::string>> timestamps;
+  std::vector<std::int64_t> durations;
+  std::vector<SlotCell> fallback;
+};
+struct PackedSlotView {
+  std::span<const std::uint64_t> refs;
+  std::array<std::span<const std::byte>, 17> numeric;
+  std::span<const std::string> text;
+  std::span<const std::pair<std::int64_t, std::string>> timestamps;
+  std::span<const std::int64_t> durations;
+  std::span<const SlotCell> fallback;
+};
 enum class CellKind : std::uint8_t;  // defined below, with SlotKind
 }
 enum class SlotKind : std::uint8_t;
@@ -40,6 +58,8 @@ namespace detail {
 // Scribble's own code reads and builds cells here; users read cells through SlotValue (value(), callbacks).
 const std::vector<SlotCell>& slot_cells(const Slot& slot);
 const SlotCell& slot_at(const Slot& slot, std::int64_t i);
+std::optional<PackedSlotView> slot_packed_view(const Slot& slot);
+Slot make_packed_slot(PackedSlotSnapshot snapshot);
 Slot make_slot(std::vector<SlotCell> cells);
 Slot make_slot(std::initializer_list<SlotCell> cells);
 Slot make_slot(SlotCell cell);
@@ -646,6 +666,8 @@ private:
   detail::CellKind state() const;
   friend const std::vector<detail::SlotCell>& detail::slot_cells(const Slot& slot);
   friend const detail::SlotCell& detail::slot_at(const Slot& slot, std::int64_t i);
+  friend std::optional<detail::PackedSlotView> detail::slot_packed_view(const Slot& slot);
+  friend Slot detail::make_packed_slot(detail::PackedSlotSnapshot snapshot);
   friend Slot detail::make_slot(std::vector<detail::SlotCell> cells);
   friend Slot detail::make_slot(std::initializer_list<detail::SlotCell> cells);
   friend Slot detail::make_slot(detail::SlotCell cell);

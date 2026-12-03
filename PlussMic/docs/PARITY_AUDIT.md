@@ -371,8 +371,11 @@ and numeric depth sums on representable cubes.
 
 Archive has coordinated sum, mean, min, max, variance, and standard deviation
 across depth, plus explicit conversion to Atlas. Axel now has named numeric
-depth reducers with mixed-kind field bookkeeping; its broader selection and
-persistence contracts remain open. Archive plotting now separates each
+depth reducers with mixed-kind field bookkeeping. Axel also reports ragged
+shape bounds, selects depth by text/integer/timestamp label, and reorders
+whole registries with their labels. Mixed-kind depth labels are accepted for
+lookup and alignment; sorting requires one comparable label kind. Its broader
+selection contracts remain open. Scribble plotting is outside the current surface: Table and Kindle own plotting while mixed-kind plotting semantics are undecided. Axel now has a native versioned snapshot for mixed cells, ragged registries, labels, and Registry policies. Archive plotting now separates each
 Catalog's entry alignment from cross-depth label or positional grid alignment
 for surface and wireframe plots. Named keys must be present in every Catalog by
 default; an explicit gap policy preserves depth slices where a key is absent,

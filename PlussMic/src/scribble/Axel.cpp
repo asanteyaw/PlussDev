@@ -4,12 +4,18 @@
 #include "scribble/SlotDisplay.h"
 #include "table/display/StackPage.h"
 #include "table/display/Display.h"
+#include "pluss/io.h"
 #include <pluss/tils/kit/output.h>
 
 #include <algorithm>
+#include <bit>
+#include <fstream>
+#include <limits>
 #include <map>
+#include <numeric>
 #include <ostream>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -62,6 +68,22 @@ std::string json_escape(std::string_view in) {
   return out;
 }
 
+std::string depth_label_key(const SlotValue& value) {
+  if (value.is_null()) return "null";
+  return std::to_string(static_cast<int>(value.kind())) + ":" + value.to_str();
+}
+
+SlotValue depth_label_at(const Slot& labels, std::int64_t i) {
+  return SlotValue(detail::slot_at(labels, i));
+}
+
+Slot positional_depth_labels(std::int64_t depth) {
+  std::vector<std::int64_t> positions(static_cast<std::size_t>(depth));
+  std::iota(positions.begin(), positions.end(), 0);
+  return Slot::from_shelf(
+      pluss::table::Shelf(pluss::make_series(std::move(positions), {depth})));
+}
+
 } // namespace
 
 namespace detail {
@@ -87,6 +109,7 @@ public:
 #include "scribble/ops/axel/AxelLifecycleAndOps.inc"
 #include "scribble/ops/axel/AxelAccessors.inc"
 #include "scribble/ops/axel/AxelRenderAndInternals.inc"
+#include "scribble/ops/axel/AxelPersistence.inc"
 
 } // namespace pluss::scribble
 

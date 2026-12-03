@@ -21,7 +21,55 @@ std::int64_t Axel::size() const {
   return depth();
 }
 
+std::int64_t Axel::nfields() const {
+  if (empty()) return 0;
+  const auto count = registries().front().nfields();
+  for (const auto& reg : registries())
+    PLUSS_CHECK(reg.nfields() == count,
+                "Axel::nfields: registries have different field counts; use minfields()/maxfields()");
+  return count;
+}
+
+std::int64_t Axel::minfields() const {
+  std::int64_t count = empty() ? 0 : registries().front().nfields();
+  for (const auto& reg : registries()) count = std::min(count, reg.nfields());
+  return count;
+}
+
+std::int64_t Axel::maxfields() const {
+  std::int64_t count = 0;
+  for (const auto& reg : registries()) count = std::max(count, reg.nfields());
+  return count;
+}
+
+std::int64_t Axel::nstates() const {
+  if (empty()) return 0;
+  const auto count = registries().front().nstate();
+  for (const auto& reg : registries())
+    PLUSS_CHECK(reg.nstate() == count,
+                "Axel::nstates: registries have different state counts; use minstates()/maxstates()");
+  return count;
+}
+
+std::int64_t Axel::minstates() const {
+  std::int64_t count = empty() ? 0 : registries().front().minstate();
+  for (const auto& reg : registries()) count = std::min(count, reg.minstate());
+  return count;
+}
+
+std::int64_t Axel::maxstates() const {
+  std::int64_t count = 0;
+  for (const auto& reg : registries()) count = std::max(count, reg.maxstate());
+  return count;
+}
+
+std::tuple<std::int64_t, std::int64_t, std::int64_t> Axel::shape() const {
+  return {depth(), maxstates(), maxfields()};
+}
+
 bool Axel::empty() const { return depth() == 0; }
+
+AxelLabelAccessor Axel::label() const { return AxelLabelAccessor(*this); }
 
 Axel Axel::fields(std::span<const std::string_view> keys_sel) const {
   const auto names = normalize_names(keys_sel);
@@ -55,12 +103,46 @@ AxelTimelineAccessor Axel::tl() const {
 
 Registry Axel::registry(std::int64_t i) const {
   PLUSS_CHECK(defined(), "Axel: undefined handle");
-  PLUSS_CHECK(i >= 0 && i < depth(), "Axel::registry: index out of bounds");
-  return impl_ref_().registries_[static_cast<std::size_t>(i)];
+  const auto n = depth();
+  const auto index = i < 0 && i >= -n ? i + n : i;
+  PLUSS_CHECK(index >= 0 && index < n, "Axel::registry: index out of bounds");
+  return impl_ref_().registries_[static_cast<std::size_t>(index)];
 }
 
 Registry Axel::dloc(std::int64_t i) const {
   return registry(i);
+}
+
+Registry Axel::loc(std::string_view label) const {
+  PLUSS_CHECK(labels().has_value(), "Axel::loc(string): depth labels are not set");
+  for (std::int64_t i = 0; i < depth(); ++i) {
+    const auto value = depth_label_at(*labels(), i);
+    if (!value.is_null() && value.kind() == SlotKind::Note && value.to_str() == label) return registry(i);
+  }
+  throw pluss::Error("Axel::loc(string): label not found");
+}
+
+Registry Axel::loc(std::int64_t label) const {
+  PLUSS_CHECK(labels().has_value(), "Axel::loc(int64): depth labels are not set");
+  for (std::int64_t i = 0; i < depth(); ++i) {
+    const auto value = depth_label_at(*labels(), i);
+    if (!value.is_null() && value.kind() == SlotKind::Series &&
+        value.to_dbl() == static_cast<double>(label) && value.to_int() == label) return registry(i);
+  }
+  throw pluss::Error("Axel::loc(int64): label not found");
+}
+
+Registry Axel::loc(const pluss::Timeline& label) const {
+  PLUSS_CHECK(label.defined() && label.numel() == 1,
+              "Axel::loc(Timeline): label must be a scalar Timeline");
+  PLUSS_CHECK(labels().has_value(), "Axel::loc(Timeline): depth labels are not set");
+  const auto wanted = label.ticks()[0];
+  for (std::int64_t i = 0; i < depth(); ++i) {
+    const auto value = depth_label_at(*labels(), i);
+    if (!value.is_null() && value.kind() == SlotKind::Timeline &&
+        value.as_timeline().ticks()[0] == wanted) return registry(i);
+  }
+  throw pluss::Error("Axel::loc(Timeline): label not found");
 }
 
 Registry Axel::squeeze() const {
@@ -100,6 +182,72 @@ Axel Axel::slice(std::int64_t start, std::int64_t stop) const {
   if (labels().has_value()) out_labels = labels()->slice(s, e);
   return Axel(std::move(out_regs), std::move(out_labels));
 }
+
+Axel Axel::sort_depth(bool ascending, bool nulls_last) const {
+  std::vector<std::int64_t> order(static_cast<std::size_t>(depth()));
+  std::iota(order.begin(), order.end(), 0);
+  if (labels().has_value()) {
+    const auto label_state = detail::slot_state(*labels());
+    PLUSS_CHECK(label_state != detail::CellKind::Mixed,
+                "Axel::sort_depth: mixed depth labels require an explicit common kind");
+    if (label_state != detail::CellKind::Empty && label_state != detail::CellKind::Null) {
+      const auto typed = labels()->tabelize();
+      std::stable_sort(order.begin(), order.end(), [&](std::int64_t a, std::int64_t b) {
+        const auto cmp = pluss::table::detail::compare_rows(typed, a, b, nulls_last);
+        return ascending ? cmp < 0 : cmp > 0;
+      });
+    }
+  } else if (!ascending) {
+    std::reverse(order.begin(), order.end());
+  }
+  std::vector<Registry> out;
+  out.reserve(order.size());
+  for (auto i : order) out.push_back(registries()[static_cast<std::size_t>(i)]);
+  return Axel(std::move(out), labels().has_value()
+                                  ? std::optional<Slot>(labels()->take(order)) : std::nullopt);
+}
+
+Axel Axel::relabel_depth(const Slot& new_labels) const {
+  PLUSS_CHECK(new_labels.defined(), "Axel::relabel_depth: labels are undefined");
+  return Axel(registries(), new_labels);
+}
+
+Axel Axel::align_depth(const Slot& new_labels) const {
+  PLUSS_CHECK(labels().has_value(), "Axel::align_depth: current axel has no depth labels");
+  PLUSS_CHECK(new_labels.defined(), "Axel::align_depth: labels are undefined");
+  std::unordered_map<std::string, std::int64_t> positions;
+  positions.reserve(static_cast<std::size_t>(depth()));
+  for (std::int64_t i = 0; i < depth(); ++i)
+    positions.emplace(depth_label_key(depth_label_at(*labels(), i)), i);
+  std::vector<Registry> out;
+  out.reserve(static_cast<std::size_t>(new_labels.size()));
+  for (std::int64_t i = 0; i < new_labels.size(); ++i) {
+    const auto key = depth_label_key(depth_label_at(new_labels, i));
+    const auto it = positions.find(key);
+    PLUSS_CHECK(it != positions.end(), "Axel::align_depth: label not found '" + key + "'");
+    out.push_back(registries()[static_cast<std::size_t>(it->second)]);
+  }
+  return Axel(std::move(out), new_labels);
+}
+
+AxelLabelAccessor::AxelLabelAccessor(Axel axel) : axel_(std::move(axel)) {}
+
+bool AxelLabelAccessor::has() const { return axel_.labels().has_value(); }
+
+Slot AxelLabelAccessor::values() const {
+  if (has()) return *axel_.labels();
+  return positional_depth_labels(axel_.depth());
+}
+
+Axel AxelLabelAccessor::set(const Slot& new_labels) const { return axel_.relabel_depth(new_labels); }
+Axel AxelLabelAccessor::range() const {
+  return set(positional_depth_labels(axel_.depth()));
+}
+Axel AxelLabelAccessor::reset() const { return Axel(axel_.registries()); }
+Axel AxelLabelAccessor::sort(bool ascending, bool nulls_last) const {
+  return axel_.sort_depth(ascending, nulls_last);
+}
+Axel AxelLabelAccessor::align(const Slot& new_labels) const { return axel_.align_depth(new_labels); }
 
 Axel Axel::map_registries(const std::function<Registry(const Registry&)>& fn) const {
   PLUSS_CHECK(defined(), "Axel: undefined handle");
@@ -316,6 +464,14 @@ Axel Axel::fillnull(const pluss::Duration& value) const {
 
 Axel Axel::dropnull() const {
   return map_registries([](const Registry& reg) { return reg.dropnull(); });
+}
+
+Axel Axel::ffill() const {
+  return map_registries([](const Registry& reg) { return reg.ffill(); });
+}
+
+Axel Axel::bfill() const {
+  return map_registries([](const Registry& reg) { return reg.bfill(); });
 }
 
 Axel Axel::isnan() const {

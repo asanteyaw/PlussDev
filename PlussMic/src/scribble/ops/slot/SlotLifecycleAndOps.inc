@@ -86,6 +86,13 @@ Slot Slot::mix(std::initializer_list<MixValue> values) {
 namespace detail {
 const std::vector<SlotCell>& slot_cells(const Slot& slot) { return slot.values(); }
 const SlotCell& slot_at(const Slot& slot, std::int64_t i) { return slot.at(i); }
+std::optional<PackedSlotView> slot_packed_view(const Slot& slot) {
+  if (!slot.defined() || !slot.impl_ref_().is_packed()) return std::nullopt;
+  return slot.impl_ref_().packed_view();
+}
+Slot make_packed_slot(PackedSlotSnapshot snapshot) {
+  return Slot(pluss::msharp::make_intrusive<SlotImpl>(std::move(snapshot)));
+}
 Slot make_slot(std::vector<SlotCell> cells) { return Slot(std::move(cells)); }
 Slot make_slot(std::initializer_list<SlotCell> cells) { return Slot(std::vector<SlotCell>(cells)); }
 Slot make_slot(SlotCell cell) { return Slot::of(std::move(cell)); }

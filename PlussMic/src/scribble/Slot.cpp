@@ -752,6 +752,7 @@ public:
   template <typename It, typename... A> void insert(It pos, A&&... a) { mut().insert(pos, std::forward<A>(a)...); }
   template <typename... A> void assign(A&&... a) { mut().assign(std::forward<A>(a)...); }
   void reserve(std::size_t n) { mut().reserve(n); }
+  void take(T&& data) { data_ = std::make_shared<T>(std::move(data)); }
 
 private:
   T& mut() {
@@ -790,6 +791,51 @@ public:
       packed_->refs.reserve(values.size());
       for (auto& cell : values) pack(std::move(cell));
     }
+  }
+
+  explicit SlotImpl(detail::PackedSlotSnapshot snapshot) {
+    packed_ = std::make_unique<PackedSlotData>();
+    packed_->refs = std::move(snapshot.refs);
+    for (std::size_t i = 0; i < snapshot.numeric.size(); ++i)
+      packed_->numeric[i].take(std::move(snapshot.numeric[i]));
+    packed_->text.take(std::move(snapshot.text));
+    packed_->timestamps.take(std::move(snapshot.timestamps));
+    packed_->durations.take(std::move(snapshot.durations));
+    packed_->fallback.take(std::move(snapshot.fallback));
+    for (const auto ref : packed_->refs) {
+      const auto tag = static_cast<std::uint8_t>(ref >> 56);
+      const auto offset = static_cast<std::size_t>(ref & kOffsetMask);
+      if (tag < 17) {
+        const auto width = pluss::codem::dtype_of(static_cast<pluss::codem::ScalarType>(tag)).itemsize;
+        PLUSS_CHECK(offset < packed_->numeric[tag].size() / width, "Slot: invalid packed numeric offset");
+      } else if (tag == 17) {
+        PLUSS_CHECK(offset < packed_->text.size(), "Slot: invalid packed text offset");
+      } else if (tag == 18) {
+        PLUSS_CHECK(offset < packed_->timestamps.size(), "Slot: invalid packed timeline offset");
+      } else if (tag == 19) {
+        PLUSS_CHECK(offset < packed_->durations.size(), "Slot: invalid packed duration offset");
+      } else if (tag == kNullTag) {
+        continue;
+      } else if (tag == 21) {
+        PLUSS_CHECK(offset < packed_->fallback.size(), "Slot: invalid packed fallback offset");
+        validate_slot_cell(packed_->fallback[offset], static_cast<std::int64_t>(offset));
+      } else {
+        PLUSS_FAIL("Slot: invalid packed kind tag");
+      }
+    }
+    refresh_profile();
+  }
+
+  detail::PackedSlotView packed_view() const {
+    ensure_packed();
+    detail::PackedSlotView view{.refs = packed_->refs};
+    for (std::size_t i = 0; i < view.numeric.size(); ++i)
+      view.numeric[i] = {packed_->numeric[i].data(), packed_->numeric[i].size()};
+    view.text = {packed_->text.data(), packed_->text.size()};
+    view.timestamps = {packed_->timestamps.data(), packed_->timestamps.size()};
+    view.durations = {packed_->durations.data(), packed_->durations.size()};
+    view.fallback = {packed_->fallback.data(), packed_->fallback.size()};
+    return view;
   }
 
   explicit SlotImpl(const pluss::table::Shelf& shelf) {

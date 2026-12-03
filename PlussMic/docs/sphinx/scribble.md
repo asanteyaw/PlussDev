@@ -55,7 +55,19 @@ auto axel = pluss::scribble::Axel({train, test}, labels);
 
 auto first = axel.head(1);
 auto combined = axel.concat_depth(first);
+auto selected = axel.loc("test");              // one Registry
+auto ordered = axel.label().sort();              // labels and registries move together
+auto aligned = axel.label().align(pluss::scribble::Slot({
+    pluss::make_note("test"), pluss::make_note("train")}));
 ```
+
+`Axel::shape()` reports `(depth, maximum states, maximum fields)` for ragged
+registries. Use `minstates()`/`maxstates()` and `minfields()`/`maxfields()` to
+inspect their bounds; `nstates()` and `nfields()` require equal extents across
+depth. Depth labels may be text, integers, or timestamps for `loc()`.
+`label().sort()` requires one comparable label kind; mixed label kinds need an
+explicit conversion before ordering. `ffill()` and `bfill()` work within each
+Registry, preserving the depth labels.
 
 ## Kindle Bridge
 

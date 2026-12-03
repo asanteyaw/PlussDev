@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1243,7 +1244,57 @@ void test_axel_methods() {
 
   expect(axel.depth() == 2, "Axel depth mismatch");
   expect(axel.size() == axel.depth(), "Axel::size should match depth");
+  expect(to_i64(slot_cell(axel.dloc(-1).fields("ids"), 0)) == 10,
+         "Axel::dloc(-1) should select the last registry");
+  expect_pluss_error([&] { (void)axel.dloc(-3); },
+                     "Axel::dloc should reject out-of-range negative indices");
+  expect(axel.shape() == std::tuple<std::int64_t, std::int64_t, std::int64_t>{2, 3, 2},
+         "Axel::shape should report depth and maximum state/field extents");
+  const auto ragged_axel = Axel({r0, Registry({{"ids", Slot({as_series_i64(10)})}})});
+  expect(ragged_axel.minfields() == 1 && ragged_axel.maxfields() == 2 &&
+             ragged_axel.minstates() == 1 && ragged_axel.maxstates() == 3,
+         "Axel shape bounds should account for ragged registries");
+  expect_pluss_error([&] { (void)ragged_axel.nfields(); },
+                     "Axel::nfields should reject differing field counts");
+  expect_pluss_error([&] { (void)ragged_axel.nstates(); },
+                     "Axel::nstates should reject differing state counts");
   expect(axel.labels().has_value(), "Axel labels should be present");
+  expect(axel.label().has(), "Axel::label should report explicit labels");
+  expect(axel.label().values().size() == 2, "Axel::label().values size mismatch");
+  expect(to_i64(slot_cell(axel.loc("test").fields("ids"), 0)) == 10,
+         "Axel::loc(string) should select its labeled registry");
+  const auto by_label = axel.align_depth(Slot({as_note("test"), as_note("train")}));
+  expect(to_i64(slot_cell(by_label.registry(0).fields("ids"), 0)) == 10,
+         "Axel::align_depth should reorder registries with their labels");
+  expect(to_i64(slot_cell(axel.label().sort().registry(0).fields("ids"), 0)) == 10,
+         "Axel::label().sort should order registries by label");
+  expect(to_i64(slot_cell(axel.sort_depth(false).registry(0).fields("ids"), 0)) == 1,
+         "Axel::sort_depth(descending) should order registries by label");
+  expect(!axel.label().reset().label().has(), "Axel::label().reset should remove depth labels");
+  expect(to_i64(slot_cell(axel.label().range().label().values(), 1)) == 1,
+         "Axel::label().range should assign positional labels");
+  expect_pluss_error([&] { (void)axel.loc("missing"); },
+                     "Axel::loc must report an unknown label as pluss::Error");
+  expect_pluss_error([&] { (void)axel.align_depth(Slot({as_note("missing")})); },
+                     "Axel::align_depth must report an unknown label as pluss::Error");
+  const auto mixed_labels = axel.relabel_depth(Slot({as_note("train"), as_series_i64(7)}));
+  expect(to_i64(slot_cell(mixed_labels.loc(std::int64_t{7}).fields("ids"), 0)) == 10,
+         "Axel::loc(int64) should select a numeric label in a mixed label slot");
+  expect(to_i64(slot_cell(mixed_labels.align_depth(Slot({as_series_i64(7), as_note("train")}))
+                              .registry(0).fields("ids"), 0)) == 10,
+         "Axel::align_depth should match mixed depth labels by kind and value");
+  const auto day_labels = Slot({pluss::make_timeline({"2024-01-01T00:00:00Z"}),
+                                pluss::make_timeline({"2024-01-02T00:00:00Z"})});
+  expect(to_i64(slot_cell(axel.relabel_depth(day_labels)
+                              .loc(pluss::make_timeline({"2024-01-02T00:00:00Z"}))
+                              .fields("ids"), 0)) == 10,
+         "Axel::loc(Timeline) should select its labeled registry");
+  expect_pluss_error([&] { (void)mixed_labels.sort_depth(); },
+                     "Axel::sort_depth must reject mixed labels without an ordering policy");
+  expect_pluss_error([&] {
+    (void)axel.relabel_depth(Slot({as_series_f64(7.5), as_series_f64(8.0)}))
+        .loc(std::int64_t{7});
+  }, "Axel::loc(int64) must not truncate a fractional depth label");
   expect(axel.head(1).depth() == 1, "Axel::head depth mismatch");
   expect(axel.tail(1).depth() == 1, "Axel::tail depth mismatch");
   expect(axel.slice(0, 2).depth() == 2, "Axel::slice depth mismatch");
@@ -1298,6 +1349,10 @@ void test_axel_methods() {
   const auto ax_dropnull = nullable_axel.fields({"score"}).dropnull();
   expect(ax_dropnull.registry(0).fields("score").size() == 2,
          "Axel::fields(...).dropnull should delegate to Registry");
+  expect(to_f64(slot_cell(nullable_axel.fields({"score"}).ffill().registry(0).fields("score"), 1)) == 1.0,
+         "Axel::ffill should fill within each registry");
+  expect(to_f64(slot_cell(nullable_axel.fields({"score"}).bfill().registry(0).fields("score"), 1)) == 3.0,
+         "Axel::bfill should fill within each registry");
   const auto ax_upper = nullable_axel.fields({"city"}).nt().upper();
   expect(to_string_value(slot_cell(ax_upper.registry(0).fields("city"), 0)) == "ACCRA",
          "Axel::fields(...).nt().upper should delegate to Registry");
@@ -1334,6 +1389,78 @@ void test_axel_methods() {
         (void)Axel({r0, r1}, Slot({as_note("one_label")}));
       },
       "Axel constructor should enforce label/depth alignment");
+}
+
+void test_axel_persistence() {
+  const auto first = Registry({
+      {"mixed", Slot({as_series_i64(7), as_note("café"), pluss::series::null,
+                       pluss::timeline::from_epoch({1'700'000'000'000'000'000LL}, {1}, "UTC"),
+                       pluss::duration::nanos({-42}, {1})})},
+      {"short", Slot({as_series_f64(1.5), as_series_f64(2.5)})},
+  }).title("first slice").ragged(pluss::mic::Policy::Ragged{}).kinds(pluss::scribble::Policy::series_only);
+  const auto second = Registry({
+      {"other", Slot({as_series_bool(true), pluss::series::null})},
+  });
+  const auto source = Axel({first, second}, Slot({as_note("day one"), as_series_i64(2)}));
+  const auto path = write_temp_text_file("axel_native_roundtrip", "plax", "");
+  source.save(path.string());
+  const auto restored = Axel::load(path.string());
+  expect(restored.depth() == 2 && restored.minfields() == 1 && restored.maxfields() == 2,
+         "Axel snapshot should preserve ragged depth and field counts");
+  expect(restored.registry(0).fields("mixed").size() == 5 && restored.registry(0).fields("short").size() == 2,
+         "Axel snapshot should preserve ragged field lengths");
+  expect(to_i64(slot_cell(restored.registry(0).fields("mixed"), 0)) == 7 &&
+             to_string_value(slot_cell(restored.registry(0).fields("mixed"), 1)) == "café" &&
+             is_null_value(slot_cell(restored.registry(0).fields("mixed"), 2)) &&
+             slot_cell(restored.registry(0).fields("mixed"), 3).kind() == SlotKind::Timeline &&
+             slot_cell(restored.registry(0).fields("mixed"), 4).kind() == SlotKind::Duration,
+         "Axel snapshot should preserve mixed cells and nulls");
+  expect(restored.registry(0).title() == "first slice" && restored.registry(0).ragged().has_value() &&
+             restored.registry(0).kinds().has_value(),
+         "Axel snapshot should preserve registry metadata and policies");
+  expect(restored.label().has() && to_i64(slot_cell(restored.label().values(), 1)) == 2 &&
+             restored.loc("day one").contains("short"),
+         "Axel snapshot should preserve mixed depth labels");
+  expect_pluss_error([&] { (void)Axel::load("/no/such/axel.plax"); },
+                     "Axel::load should report a missing file as pluss::Error");
+  const auto invalid = write_temp_text_file("axel_invalid_snapshot", "plax", "invalid");
+  expect_pluss_error([&] { (void)Axel::load(invalid.string()); },
+                     "Axel::load should reject a non-snapshot as pluss::Error");
+
+  std::vector<double> many(128);
+  std::iota(many.begin(), many.end(), 0.0);
+  std::vector<bool> valid(many.size(), true);
+  valid[37] = false;
+  const auto packed = Slot::from_shelf(pluss::table::Shelf(pluss::make_series(many), pluss::make_series(valid)));
+  const auto labeled = Registry({{"measure", packed}})
+                           .labels().set(pluss::make_note(std::vector<std::string>(many.size(), "state")));
+  const auto packed_path = write_temp_text_file("axel_packed_roundtrip", "plax", "");
+  Axel({labeled}).save(packed_path.string());
+  const auto packed_back = Axel::load(packed_path.string()).registry(0);
+  expect(packed_back.fields("measure").kind() == SlotKind::Series && packed_back.fields("measure").size() == 128 &&
+             is_null_value(slot_cell(packed_back.fields("measure"), 37)) &&
+             to_f64(slot_cell(packed_back.fields("measure"), 38)) == 38.0 &&
+             packed_back.labels().has(),
+         "Axel snapshot should round-trip a packed column, its validity mask, and state labels");
+
+  std::vector<pluss::scribble::SlotValue> mixed_cells;
+  mixed_cells.reserve(96);
+  for (int i = 0; i < 96; ++i) {
+    if (i % 3 == 0) mixed_cells.emplace_back(as_series_i64(i));
+    else if (i % 3 == 1) mixed_cells.emplace_back(as_note("entry" + std::to_string(i)));
+    else mixed_cells.emplace_back(pluss::series::null);
+  }
+  const auto grouped = Slot(std::move(mixed_cells));
+  expect(pluss::scribble::detail::slot_packed_view(grouped).has_value(),
+         "large mixed Slot should retain grouped storage before persistence");
+  const auto grouped_path = write_temp_text_file("axel_grouped_roundtrip", "plax", "");
+  Axel({Registry({{"mixed", grouped}})}).save(grouped_path.string());
+  const auto grouped_back = Axel::load(grouped_path.string()).registry(0).fields("mixed");
+  expect(pluss::scribble::detail::slot_packed_view(grouped_back).has_value() && grouped_back.size() == 96 &&
+             to_i64(slot_cell(grouped_back, 3)) == 3 &&
+             to_string_value(slot_cell(grouped_back, 4)) == "entry4" &&
+             is_null_value(slot_cell(grouped_back, 5)),
+         "Axel snapshot should keep large mixed Slots grouped through save and load");
 }
 
 } // namespace
@@ -1633,6 +1760,7 @@ int main() {
     test_scribble_lvalue_name_ranges();
     test_registry_loaders();
     test_axel_methods();
+    test_axel_persistence();
   } catch (const std::exception& e) {
     std::cerr << "[scribble_model_tests] failure: " << e.what() << "\n";
     return 1;

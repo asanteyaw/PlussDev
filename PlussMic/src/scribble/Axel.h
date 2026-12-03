@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -31,6 +32,7 @@ class AxelImpl;
 }
 
 class AxelFieldAxisAccessor;
+class AxelLabelAccessor;
 class AxelCastAccessor;
 class AxelNoteAccessor;
 class AxelTimelineAccessor;
@@ -58,7 +60,15 @@ public:
   bool unique() const noexcept;
   std::int64_t depth() const;
   std::int64_t size() const;
+  std::int64_t nfields() const;
+  std::int64_t minfields() const;
+  std::int64_t maxfields() const;
+  std::int64_t nstates() const;
+  std::int64_t minstates() const;
+  std::int64_t maxstates() const;
+  std::tuple<std::int64_t, std::int64_t, std::int64_t> shape() const;
   bool empty() const;
+  AxelLabelAccessor label() const;
   Axel fields(std::span<const std::string_view> keys) const;
   Axel fields(std::initializer_list<std::string_view> keys) const;
   template <pluss::detail::StringViewNameRange NameRange>
@@ -70,6 +80,9 @@ public:
   AxelTimelineAccessor tl() const;
   Registry registry(std::int64_t i) const;
   Registry dloc(std::int64_t i) const;
+  Registry loc(std::string_view label) const;
+  Registry loc(std::int64_t label) const;
+  Registry loc(const pluss::Timeline& label) const;
   Registry squeeze() const;
   const std::vector<Registry>& registries() const;
   const std::optional<Slot>& labels() const;
@@ -77,6 +90,9 @@ public:
   Axel head(std::int64_t n = 5) const;
   Axel tail(std::int64_t n = 5) const;
   Axel slice(std::int64_t start, std::int64_t stop) const;
+  Axel sort_depth(bool ascending = true, bool nulls_last = true) const;
+  Axel relabel_depth(const Slot& labels) const;
+  Axel align_depth(const Slot& labels) const;
   Axel map(const std::function<SlotValue(const SlotValue&)>& fn) const;
   Axel map_registries(const std::function<Registry(const Registry&)>& fn) const;
   Axel flow(const std::function<Axel(const Axel&)>& fn) const;
@@ -128,6 +144,8 @@ public:
   Axel fillnull(const pluss::Timeline& value) const;
   Axel fillnull(const pluss::Duration& value) const;
   Axel dropnull() const;
+  Axel ffill() const;
+  Axel bfill() const;
   Axel distinct(pluss::kindle::DistinctOptions options = {}) const;
   Axel freq(pluss::kindle::FreqOptions options = {}) const;
   Axel ndistinct(pluss::kindle::DistinctOptions options = {}) const;
@@ -138,6 +156,9 @@ public:
 
   std::string to_string() const;
   std::string to_json() const;
+  // Native, versioned snapshot. Unlike to_json(), this preserves values and ragged shape.
+  void save(std::string_view filepath) const;
+  static Axel load(std::string_view filepath);
   void show(std::ostream& os) const;
   // Opens the axel in the PlussView window, one registry at a time as a ragged grid, or hands it to the notebook.
   void show() const;
@@ -147,6 +168,22 @@ private:
   const detail::AxelImpl& impl_ref_() const;
 
   pluss::msharp::intrusive_ptr<detail::AxelImpl> impl_{nullptr};
+};
+
+class AxelLabelAccessor {
+public:
+  explicit AxelLabelAccessor(Axel axel);
+
+  bool has() const;
+  Slot values() const;
+  Axel set(const Slot& labels) const;
+  Axel range() const;
+  Axel reset() const;
+  Axel sort(bool ascending = true, bool nulls_last = true) const;
+  Axel align(const Slot& labels) const;
+
+private:
+  Axel axel_{};
 };
 
 class AxelFieldAxisAccessor {
