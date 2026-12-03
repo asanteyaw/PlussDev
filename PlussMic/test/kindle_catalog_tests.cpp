@@ -2811,10 +2811,17 @@ void test_ragged_binary() {
 
   // Catalog level.
   const Catalog cat(std::vector<std::pair<std::string, Stream>>{{"x", a}, {"y", b}});
-  const auto out = cat.combine("x", "y", "+");
+  const auto out = cat.derive("x", "y", "+");
   expect(out.contains("x+y") && out.get("x+y")->size() == 3 && out.get("x")->size() == 5 && out.get("y")->size() == 3,
          "combine adds the result (where both operands have entries) and leaves the operands ragged");
-  expect_throw([&] { (void)cat.combine("x", "nope", "+"); }, "combine rejects unknown keys");
+  expect_throw([&] { (void)cat.derive("x", "nope", "+"); }, "derive rejects unknown keys");
+  {
+    const std::vector<Catalog> others{cat, cat};
+    const auto several = cat.corr_with(pluss::msharp::RangeView::Of<Catalog>(others));
+    expect(several.keys() == std::vector<std::string>({"frame_0", "frame_1"}), "corr_with several: one key per catalog");
+    expect(several.keys("frame_0").fingerprint() == cat.corr_with(cat).fingerprint(), "each is the single corr_with");
+    expect_throw([&] { (void)cat.corr_with(pluss::msharp::RangeView::Of<Catalog>(std::vector<Catalog>{})); }, "corr_with needs a catalog");
+  }
 }
 
 
@@ -3343,6 +3350,21 @@ void test_catalog_rows() {
     }
     expect_pluss_error([&] { (void)cc.encode("zzz"); }, "encode refuses an unknown key");
     expect_pluss_error([&] { (void)cc.keys({"g"}).bucketize(bins); }, "bucketize needs a numeric key");
+    // The named forms bin only the keys asked for, which must be numeric; a ragged key keeps its own entries.
+    same(cc.bucketize("v", bins).keys({"v"}), pluss::table::DataFrame({{"v", Shelf(pluss::make_series(std::vector<double>{1, 2, 3, 4}))}}).bucketize(bins), "bucketize one key");
+    expect(cc.bucketize("v", bins).keys("g").fingerprint() == cc.keys("g").fingerprint(), "the other keys are untouched");
+    expect_pluss_error([&] { (void)cc.bucketize("g", bins); }, "a named key must be numeric");
+    expect_pluss_error([&] { (void)cc.bucketize("zzz", bins); }, "a named key must exist");
+    {
+      const std::vector<std::string_view> both{"v", "w"};
+      const Catalog two(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+          {"v", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2, 3, 4}))},
+          {"w", pluss::kindle::Stream(pluss::make_series(std::vector<double>{5, 1}))},
+          {"u", pluss::kindle::Stream(pluss::make_series(std::vector<double>{9, 9}))}});
+      const auto binned = two.bucketize(pluss::msharp::RangeView::Of<std::string_view>(both), bins);
+      expect(binned.keys("v").size() == 4 && binned.keys("w").size() == 2, "named keys keep their own entries");
+      expect(binned.keys("u").fingerprint() == two.keys("u").fingerprint(), "a key not named stays as it was");
+    }
   }
   // join(other, suffix) and combine are DataFrame's: the other's keys beside this one's, each on its own entries.
   {
@@ -4574,10 +4596,19 @@ void test_catalog_label_levels() {
     expect(mine == theirs, "the labels that remain keep their levels: [" + mine + "] against [" + theirs + "]");
   }
   expect_pluss_error([&] { (void)uc.unstack("zzz"); }, "unstack of an unknown level raises");
-  const Catalog jagged(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
-      {"p", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1, 2, 3}))},
-      {"q", pluss::kindle::Stream(pluss::make_series(std::vector<double>{1}))}});
-  expect_pluss_error([&] { (void)jagged.unstack("x"); }, "unstack of a ragged catalog raises");
+  {
+    // A ragged catalog unstacks each key on its own entries.
+    const auto jag = uc.assign("w", uc.keys("v").head(2));
+    expect(pluss::kindle::detail::CatalogLevels::get(jag).has_value(), "an edit keeps the named levels");
+    const auto spread = jag.unstack("city");
+    const auto from_v = uc.unstack("city");
+    const auto from_w = jag.drop("v").unstack("city");
+    for (const auto& name : from_v.keys())
+      expect(spread.contains("v_" + name) && spread.keys("v_" + name).fingerprint() == from_v.keys(name).fingerprint(), "ragged unstack: v's keys, " + name);
+    for (const auto& name : from_w.keys())
+      expect(spread.contains("w_" + name) && spread.keys("w_" + name).fingerprint() == from_w.keys(name).fingerprint(), "ragged unstack: w's keys, " + name);
+    expect(spread.keys().size() == from_v.keys().size() + from_w.keys().size(), "the ragged keys stay apart");
+  }
   const std::vector<std::string_view> region{"region"}, city{"city"};
   expect(ct.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size() ==
              dl.labels().duplicated(pluss::msharp::RangeView::Of<std::string_view>(region)).size(),

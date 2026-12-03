@@ -318,8 +318,21 @@ Catalog Catalog::unstack(const pluss::table::DataFrame::UnstackOptions& options)
   PLUSS_CHECK(defined(), "Catalog: undefined handle");
   if (empty()) return *this;
   const auto rf = catalog_row_frame(*this);
-  PLUSS_CHECK(rf.rectangular, "Catalog::unstack: the keys must share their rows (this catalog is ragged)");
-  const auto out = level_frame(*this, rf).unstack(options);
-  return detail::CatalogLevels::with(carry_policy(out.kindelize(), *this), result_levels(*this, out, std::nullopt));
+  if (rf.rectangular) {
+    const auto out = level_frame(*this, rf).unstack(options);
+    return detail::CatalogLevels::with(carry_policy(out.kindelize(), *this), result_levels(*this, out, std::nullopt));
+  }
+  // A ragged catalog unstacks each key on the entries it has, so a key never gains entries it did not have; the keys it
+  // makes stay ragged the same way.
+  std::vector<std::pair<std::string, Stream>> made;
+  std::optional<detail::LabelLevels> levels;
+  const auto carried = detail::CatalogLevels::get(*this);
+  for (const auto& key : keys()) {
+    const auto one = detail::CatalogLevels::with(this->keys({key}), carried).unstack(options);
+    // Several value keys name what they make `<key><separator><level value>`; alone, DataFrame names it by the level value.
+    for (const auto& name : one.keys()) made.emplace_back(key + options.separator + name, one.keys(name));
+    if (!levels) levels = detail::CatalogLevels::get(one);
+  }
+  return detail::CatalogLevels::with(carry_policy(Catalog(std::move(made)), *this), levels);
 }
 

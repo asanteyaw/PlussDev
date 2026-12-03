@@ -656,10 +656,18 @@ public:
   Registry astype(std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const;
   Registry astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> field_dtypes) const;
   Registry transform(const std::function<Slot(const Slot&)>& fn) const;
-  // DataFrame's bucketize (every numeric field into bins) and encode (one field into its indicator fields or its codes). A
-  // field of mixed kinds is not numeric text, so bucketize leaves it as it is; encode of one raises, naming it.
+  // DataFrame's bucketize (every numeric field into bins; the named field or fields only, which must be numeric) and encode
+  // (one field into its indicator fields or its codes). A field of mixed kinds is binned on its numbers under the kinds
+  // policy (passed, else carried); with none, the all-fields form leaves it as it is and naming it raises. encode of a
+  // mixed field raises, naming it.
   Registry bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels = {}, bool right = true,
-                     bool include_lowest = true) const;
+                     bool include_lowest = true, const std::optional<Policy::Kinds>& kinds = std::nullopt) const;
+  Registry bucketize(std::string_view field, pluss::msharp::RangeView::Double bins,
+                     pluss::msharp::RangeView::Int labels = {}, bool right = true, bool include_lowest = true,
+                     const std::optional<Policy::Kinds>& kinds = std::nullopt) const;
+  Registry bucketize(pluss::msharp::RangeView::Of<std::string_view> fields, pluss::msharp::RangeView::Double bins,
+                     pluss::msharp::RangeView::Int labels = {}, bool right = true, bool include_lowest = true,
+                     const std::optional<Policy::Kinds>& kinds = std::nullopt) const;
   Registry encode(std::string_view field, pluss::table::EncodeMode mode = pluss::table::EncodeMode::OneHot,
                   const pluss::table::EncodeOptions& options = {}) const;
   // Catalog's own extras, on a registry. isabsent reports which states each field does not have (any kinds); fillabsent pads
@@ -685,6 +693,9 @@ public:
   // joins share Catalog's cache of hashed right-hand sides: its counts since start, and a way to drop it.
   const void* identity() const noexcept;
   std::uint64_t fingerprint() const;
+  // Cache token: the field names plus every field's stamp (as Catalog's). Equal for copies that share storage while nothing
+  // was edited; not for a registry rebuilt from equal values (see fingerprint for that).
+  std::uint64_t stamp() const;
   static std::pair<std::int64_t, std::int64_t> cache_stats();
   static void clear_cache();
   // Loading and saving beyond load_csv and friends: JSON text, a CSV with a label field, and one file per field (fields of
@@ -741,6 +752,11 @@ public:
                  std::int64_t min_count = 1) const;
   Slot corr_with(const Registry& other, pluss::table::ShelfCorrMethod method, std::int64_t min_count,
                  const Policy::Kinds& kinds) const;
+  // DataFrame's several-registries form: a registry with one field per other registry (`frame_0`, `frame_1`, ...), each the
+  // correlations of corr_with(that registry), labelled by the field names they are for.
+  Registry corr_with(pluss::msharp::RangeView::Of<Registry> others,
+                     pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
+                     std::int64_t min_count = 1) const;
 
   // R6, structure and reshape: DataFrame's operations, by what they do. Field edits (insert, place, reorder) move
   // fields and never read cells, so any kind goes. The others run on Catalog's own row engine: a registry whose fields

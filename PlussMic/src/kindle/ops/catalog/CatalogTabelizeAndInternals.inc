@@ -83,9 +83,11 @@ detail::CatalogImpl& Catalog::mut_impl_() {
     }
     auto title = impl_ref_().title_;
     auto policy = impl_ref_().policy_;
+    auto levels = impl_ref_().levels_;
     impl_ = pluss::msharp::make_intrusive<detail::CatalogImpl>(std::move(copied));
     impl_->title_ = std::move(title);
     impl_->policy_ = std::move(policy);
+    impl_->levels_ = std::move(levels);
   }
   return *impl_;
 }

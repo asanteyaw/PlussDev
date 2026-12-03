@@ -581,21 +581,47 @@ bool bucketable(const Stream& stream) {
 
 }  // namespace
 
-// Every numeric key (a key of text, times or flags is left as it is), each on its own entries.
-Catalog Catalog::bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
-                           bool include_lowest) const {
-  PLUSS_CHECK(defined(), "Catalog::bucketize: undefined handle");
-  auto out = *this;
+namespace {
+
+Catalog bucketize_keys(const Catalog& base, const std::vector<std::string>& names, bool only_numeric,
+                       pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
+                       bool include_lowest) {
+  PLUSS_CHECK(base.defined(), "Catalog::bucketize: undefined handle");
+  auto out = base;
   bool any = false;
-  for (const auto& key : keys()) {
-    const auto stream = this->keys(key);
-    if (!bucketable(stream)) continue;
+  for (const auto& key : names) {
+    PLUSS_CHECK(base.contains(key), "Catalog::bucketize: unknown key '" + key + "'", key, base.keys());
+    const auto stream = base.keys(key);
+    if (!bucketable(stream)) {
+      PLUSS_CHECK(only_numeric, "Catalog::bucketize: key '" + key + "' is not a numeric Series");
+      continue;
+    }
     any = true;
     const auto binned = key_frame(key, stream).bucketize(bins, labels, right, include_lowest);
     out = out.assign(key, with_key_label(Stream::from_shelf(pluss::table::detail::clear_labels(binned.features(key))), stream));
   }
   PLUSS_CHECK(any, "Catalog::bucketize: no numeric Series key available");
   return out;
+}
+
+}  // namespace
+
+// Every numeric key (a key of text, times or flags is left as it is), each on its own entries.
+Catalog Catalog::bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
+                           bool include_lowest) const {
+  return bucketize_keys(*this, keys(), true, bins, labels, right, include_lowest);
+}
+
+Catalog Catalog::bucketize(std::string_view key, pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels,
+                           bool right, bool include_lowest) const {
+  return bucketize_keys(*this, {std::string(key)}, false, bins, labels, right, include_lowest);
+}
+
+Catalog Catalog::bucketize(pluss::msharp::RangeView::Of<std::string_view> names, pluss::msharp::RangeView::Double bins,
+                           pluss::msharp::RangeView::Int labels, bool right, bool include_lowest) const {
+  std::vector<std::string> named;
+  for (const auto name : names) named.emplace_back(name);
+  return bucketize_keys(*this, named, false, bins, labels, right, include_lowest);
 }
 
 // The key becomes its indicator keys (one-hot) or its codes (ordinal), where it stood; the other keys are untouched.

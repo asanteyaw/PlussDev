@@ -503,9 +503,18 @@ The small gaps, and `search()`.
   `Registry::FrameMatch`). `unstack` of a ragged catalog raises.
 - **Joins:** Registry `join(spec, options)`, `merge`, `join_detailed`, `match_keys`, `audit_keys`; DataFrame's `join(other, suffix)`,
   `combine(other)` and `combine(other, CombineSpec)` on both types (Registry's default suffix is `_right`).
-  Open: Catalog's key-pair `combine(lhs, rhs, op, ...)` shares a name with DataFrame's `combine(other)` and means something else.
+  Catalog's key-pair `combine(lhs, rhs, op, ...)` was renamed `derive` (the name now belongs to DataFrame's `combine(other)`);
+  docs `api/catalog/combine.md` and `catalog_api_reference.md` still describe the old meaning and need the docs pass.
 - **Catalog's extras on Registry:** `isabsent`, `fillabsent` (a mixed field is left as it is), `reduce`, the text helpers
   (`clean keywords featurize tfidf stats similarity grep`; a named mixed field raises, other fields are kept when the helper extends
   the catalog), `identity`, `fingerprint` (covers mixed fields), `cache_stats`/`clear_cache` (forwarders), `from_json`,
   `load_labeled`, `save_streams`/`load_streams` (mixed raises). Tests: `test_catalog_extras`.
-- Not added: `corr_with(RangeView<DataFrame>)`; `stamp` (Slot has none).
+- **No toned-down forms because DataFrame's are private:** Catalog and Registry have `bucketize(key|keys, ...)` beside the
+  all-numeric form (DataFrame's per-feature overloads stay private; the new forms do not use them). A Registry mixed field is
+  binned on its numbers under a passed or carried kinds policy (all-fields form leaves it alone with none; naming it raises).
+  `unstack` of a ragged catalog (and registry) works key by key on each key's own entries, naming results
+  `<key><separator><level value>`.
+- **`corr_with` over several catalogs/registries** (`frame_0`, `frame_1`, ... as DataFrame's), and **`stamp`** on Slot and
+  Registry (as Stream's and Catalog's).
+- **Library fix found on the way:** Catalog's copy-on-write clone (`mut_impl_`) dropped the named label levels, so any in-place
+  edit (assign, set...) lost them; it now keeps them.

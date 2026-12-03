@@ -296,17 +296,87 @@ Slot Registry::corr_with(const Registry& other, pluss::table::ShelfCorrMethod me
                      [&](const Slot& a, const Slot& b) { return a.corr_with(b, method, min_count, kinds); });
 }
 
+Registry Registry::corr_with(pluss::msharp::RangeView::Of<Registry> others, pluss::table::ShelfCorrMethod method,
+                             std::int64_t min_count) const {
+  PLUSS_CHECK(defined(), "Registry::corr_with: undefined handle");
+  PLUSS_CHECK(others.size() > 0, "Registry::corr_with: expected at least one comparison registry");
+  std::vector<RegistryField> out;
+  for (std::size_t i = 0; i < others.size(); ++i) {
+    std::vector<std::string> names;
+    for (const auto& name : fields())
+      if (others[i].contains(name)) names.push_back(name);
+    out.push_back({"frame_" + std::to_string(i), corr_with(others[i], method, min_count),
+                   pluss::table::Shelf(pluss::make_note(names))});
+  }
+  return RegistryAccess::make(std::move(out), *this);
+}
+
 // ---- bucketize and encode: Catalog's, over the typed fields ------------------------------------------------------------
 
-Registry Registry::bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
-                             bool include_lowest) const {
-  PLUSS_CHECK(defined(), "Registry::bucketize: undefined handle");
-  const auto binned = sql_catalog(*this, std::nullopt, nullptr, "Registry::bucketize").bucketize(bins, labels, right, include_lowest);
-  return RegistryAccess::each(*this, [&](RegistryField f) -> std::optional<RegistryField> {
-    if (!binned.contains(f.name)) return f;  // a field of mixed kinds is left as it is
-    f.slot = RegistryAccess::slot(binned.keys(f.name));
+namespace {
+
+// `names` empty: every field, the numeric ones (typed through Catalog's bucketize, mixed under the kinds policy). Otherwise
+// the named fields only, each of which must be numeric.
+Registry bucketize_fields(const Registry& base, const std::vector<std::string>& names, pluss::msharp::RangeView::Double bins,
+                          pluss::msharp::RangeView::Int labels, bool right, bool include_lowest,
+                          const std::optional<Policy::Kinds>& passed) {
+  PLUSS_CHECK(base.defined(), "Registry::bucketize: undefined handle");
+  for (const auto& name : names)
+    PLUSS_CHECK(base.contains(name), "Registry::bucketize: unknown field '" + name + "'", name, base.fields());
+  const bool all = names.empty();
+  const auto wanted = [&](const std::string& field) {
+    return all || std::find(names.begin(), names.end(), field) != names.end();
+  };
+  const auto kinds = passed ? passed : base.kinds();
+  const auto numeric = [](const Slot& slot) {
+    const auto shelf = slot.tabelize();
+    return shelf.kind() == pluss::table::ShelfKind::Series && shelf.as_series().scalar_type() != pluss::codem::ScalarType::Bool;
+  };
+  std::vector<std::string> typed;
+  for (const auto& f : RegistryAccess::fields(base))
+    if (wanted(f.name) && RegistryAccess::typed(f.slot) && (!all || numeric(f.slot))) typed.push_back(f.name);
+  std::optional<pluss::kindle::Catalog> binned;
+  if (!typed.empty()) {
+    std::vector<std::string_view> views(typed.begin(), typed.end());
+    binned = RegistryAccess::catalog(base.fields(typed), "Registry::bucketize")
+                 .bucketize(pluss::msharp::RangeView::Of<std::string_view>(views), bins, labels, right, include_lowest);
+  }
+  bool any = binned.has_value();
+  auto out = RegistryAccess::each(base, [&](RegistryField f) -> std::optional<RegistryField> {
+    if (!wanted(f.name)) return f;
+    if (RegistryAccess::typed(f.slot)) {
+      if (binned && binned->contains(f.name)) f.slot = RegistryAccess::slot(binned->keys(f.name));
+      return f;
+    }
+    if (kinds) {
+      f.slot = f.slot.bucketize(bins, labels, right, include_lowest, *kinds);
+      any = true;
+    } else {
+      PLUSS_CHECK(all, "Registry::bucketize: field '" + f.name + "' has cells of mixed kinds; pass or carry a kinds policy");
+    }
     return f;
   });
+  PLUSS_CHECK(any, "Registry::bucketize: no numeric field available");
+  return out;
+}
+
+}  // namespace
+
+Registry Registry::bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels, bool right,
+                             bool include_lowest, const std::optional<Policy::Kinds>& kinds) const {
+  return bucketize_fields(*this, {}, bins, labels, right, include_lowest, kinds);
+}
+
+Registry Registry::bucketize(std::string_view field, pluss::msharp::RangeView::Double bins,
+                             pluss::msharp::RangeView::Int labels, bool right, bool include_lowest,
+                             const std::optional<Policy::Kinds>& kinds) const {
+  return bucketize_fields(*this, {std::string(field)}, bins, labels, right, include_lowest, kinds);
+}
+
+Registry Registry::bucketize(pluss::msharp::RangeView::Of<std::string_view> fields, pluss::msharp::RangeView::Double bins,
+                             pluss::msharp::RangeView::Int labels, bool right, bool include_lowest,
+                             const std::optional<Policy::Kinds>& kinds) const {
+  return bucketize_fields(*this, names_of(fields), bins, labels, right, include_lowest, kinds);
 }
 
 Registry Registry::encode(std::string_view field, pluss::table::EncodeMode mode,

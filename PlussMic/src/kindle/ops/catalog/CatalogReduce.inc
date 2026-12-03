@@ -429,12 +429,12 @@ Catalog Catalog::reduce(const std::vector<std::string>& ops, const CatalogReduce
   return carry_policy(Catalog(std::move(out)), *this);
 }
 
-Catalog Catalog::combine(std::string_view lhs, std::string_view rhs, std::string_view op,
+Catalog Catalog::derive(std::string_view lhs, std::string_view rhs, std::string_view op,
                          std::string_view out_key, const RaggedPolicy& policy) const {
-  PLUSS_CHECK(defined(), "Catalog::combine: undefined handle");
+  PLUSS_CHECK(defined(), "Catalog::derive: undefined handle");
   const auto a = get(lhs), b = get(rhs);
-  PLUSS_CHECK(a.has_value(), "Catalog::combine: unknown key '" + std::string(lhs) + "'");
-  PLUSS_CHECK(b.has_value(), "Catalog::combine: unknown key '" + std::string(rhs) + "'");
+  PLUSS_CHECK(a.has_value(), "Catalog::derive: unknown key '" + std::string(lhs) + "'");
+  PLUSS_CHECK(b.has_value(), "Catalog::derive: unknown key '" + std::string(rhs) + "'");
   const std::string name = out_key.empty() ? std::string(lhs) + std::string(op) + std::string(rhs) : std::string(out_key);
   return assign(name, ragged_binary(*a, *b, op, policy));
 }
@@ -734,4 +734,13 @@ Stream Catalog::corr_with(const Catalog& other, pluss::table::ShelfCorrMethod me
   PLUSS_CHECK(values.has_value(), "Catalog::corr_with: the catalogs share no key");
   const auto n = static_cast<std::int64_t>(names.size());
   return values->with_label(pluss::table::Shelf(pluss::make_note(names, {n})));
+}
+
+Catalog Catalog::corr_with(pluss::msharp::RangeView::Of<Catalog> others, pluss::table::ShelfCorrMethod method,
+                           std::int64_t min_count) const {
+  PLUSS_CHECK(others.size() > 0, "Catalog::corr_with: expected at least one comparison catalog");
+  std::vector<std::pair<std::string, Stream>> out;
+  for (std::size_t i = 0; i < others.size(); ++i)
+    out.emplace_back("frame_" + std::to_string(i), corr_with(others[i], method, min_count));
+  return Catalog(std::move(out));
 }

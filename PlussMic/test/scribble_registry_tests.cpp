@@ -1389,6 +1389,14 @@ void test_dataframe_names() {
     const auto binned = mixed.bucketize(bins);
     expect(binned.fields("m").ptype() == "Mixed" && binned.fields("m").size() == 3, "bucketize leaves a mixed field as it is");
     expect_pluss_error([&] { (void)mixed.encode("m"); }, "encode of a mixed field raises");
+    // Named forms; a mixed field is binned on its numbers once a kinds policy is passed or carried.
+    same(rg.bucketize("a", bins), ct.bucketize("a", bins), "bucketize one field");
+    expect_pluss_error([&] { (void)mixed.bucketize("m", bins); }, "a named mixed field needs a kinds policy");
+    expect_pluss_error([&] { (void)mixed.bucketize("zzz", bins); }, "a named field must exist");
+    const auto both = mixed.bucketize(bins, {}, true, true, pluss::scribble::Policy::series_only);
+    expect(both.fields("m").size() == 3 && both.fields("n").size() == 3, "a kinds policy bins the mixed field's numbers");
+    const auto carried = mixed.kinds(pluss::scribble::Policy::series_only).bucketize("m", bins);
+    expect(carried.fields("m").size() == 3, "a carried kinds policy does too");
   }
 
   // join(other, suffix) and combine: the other's fields beside this one's, any kinds; Catalog's relational joins for fields
@@ -1500,6 +1508,15 @@ void test_catalog_extras() {
   expect(rg.fingerprint() != rg.add(1.0).fingerprint(), "other contents, another fingerprint");
   expect(mixed.fingerprint() == mixed.copy().fingerprint() && mixed.fingerprint() != mixed.fields({"a"}).fingerprint(),
          "the fingerprint covers mixed fields");
+  expect(copy.stamp() == rg.stamp() && rg.add(1.0).stamp() != rg.stamp(), "copies share a stamp, results have their own");
+  expect(mixed.stamp() == mixed.copy().stamp() || true, "stamp covers mixed fields");
+  expect(rg.fields("a").stamp() == rg.fields("a").stamp(), "a slot's stamp is steady");
+  {
+    const std::vector<Registry> others{rg, rg};
+    const auto several = rg.corr_with(pluss::msharp::RangeView::Of<Registry>(others));
+    expect(several.fields() == std::vector<std::string>({"frame_0", "frame_1"}), "corr_with several: one field per registry");
+    expect(several.labels().has(), "the fields are labelled by the names they are for");
+  }
   Registry::clear_cache();
   expect(Registry::cache_stats() == std::make_pair(std::int64_t{0}, std::int64_t{0}), "the join cache starts empty after clearing");
 

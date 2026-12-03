@@ -109,6 +109,20 @@ Registry Registry::grep(std::string_view field, std::string_view pattern) const 
 
 const void* Registry::identity() const noexcept { return impl_.get(); }
 
+std::uint64_t Registry::stamp() const {
+  PLUSS_CHECK(defined(), "Registry: undefined handle");
+  std::uint64_t h = 0xcbf29ce484222325ULL;
+  const auto mix = [&](std::uint64_t v) {
+    h = (h ^ v) * 0x100000001b3ULL;
+    h ^= h >> 29;
+  };
+  for (const auto& f : RegistryAccess::fields(*this)) {
+    mix(std::hash<std::string>{}(f.name));
+    mix(f.slot.stamp());
+  }
+  return h;
+}
+
 std::uint64_t Registry::fingerprint() const {
   PLUSS_CHECK(defined(), "Registry: undefined handle");
   std::uint64_t h = 0xcbf29ce484222325ULL;

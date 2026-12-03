@@ -268,6 +268,10 @@ public:
   bool unique() const noexcept;
 
   std::int64_t size() const;
+  // Cache token: identifies this stored data as of now, not what it contains (as Stream's stamp). A copy of the slot has the
+  // same stamp while nothing was edited; a slot rebuilt from equal values has its own. Only meaningful while a copy of the
+  // slot is kept alive, because it folds in the handle's address.
+  std::uint64_t stamp() const;
   std::int64_t ncases() const;
   bool empty() const;
   std::pair<std::int64_t, std::int64_t> shape() const;

@@ -875,17 +875,23 @@ public:
   Catalog astype(pluss::codem::ScalarType dtype) const;
   Catalog astype(std::initializer_list<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const;
   Catalog astype(pluss::msharp::RangeView::Of<std::pair<std::string_view, pluss::codem::ScalarType>> key_dtypes) const;
-  // DataFrame's bucketize and encode, key by key (a ragged key keeps its own entries): bucketize bins every numeric key
-  // (select keys first with keys({...})); encode replaces one key by its one-hot indicator keys or its ordinal codes.
+  // DataFrame's bucketize and encode, key by key (a ragged key keeps its own entries): bucketize bins every numeric key,
+  // or only the named one(s) (which must be numeric); encode replaces one key by its one-hot indicator keys or its ordinal
+  // codes.
   Catalog bucketize(pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels = {}, bool right = true,
                     bool include_lowest = true) const;
+  Catalog bucketize(std::string_view key, pluss::msharp::RangeView::Double bins, pluss::msharp::RangeView::Int labels = {},
+                    bool right = true, bool include_lowest = true) const;
+  Catalog bucketize(pluss::msharp::RangeView::Of<std::string_view> keys, pluss::msharp::RangeView::Double bins,
+                    pluss::msharp::RangeView::Int labels = {}, bool right = true, bool include_lowest = true) const;
   Catalog encode(std::string_view key, pluss::table::EncodeMode mode = pluss::table::EncodeMode::OneHot,
                  const pluss::table::EncodeOptions& options = {}) const;
   // DataFrame's match: both catalogs on the same rows and keys, by the rules (rows by label, keys by name; Unite, Common,
   // KeepLeft or KeepRight). An entry a side did not have, in a row or key only the other side has, is absent, not a null.
   CatalogFrameMatch match(const Catalog& other, const pluss::table::FrameMatchOptions& options = {}) const;
   // DataFrame's unstack: one named level of the entry labels becomes keys (`<key><separator><level value>`), the entries
-  // that remain are labelled by the other levels. The keys must share their rows (a ragged catalog raises).
+  // that remain are labelled by the other levels. A ragged catalog unstacks each key on its own entries, so the keys it makes
+  // stay ragged.
   Catalog unstack(const pluss::table::DataFrame::UnstackOptions& options) const;
   Catalog unstack(std::string_view label) const {
     pluss::table::DataFrame::UnstackOptions options;
@@ -904,7 +910,7 @@ public:
   Catalog reduce(const std::vector<std::string>& ops, const CatalogReduceOptions& options = {}) const;
   // A new stream `lhs op rhs` (see ragged_binary) added under out_key (default
   // "<lhs><op><rhs>"); ragged operands follow the policy, nothing is dropped by default.
-  Catalog combine(std::string_view lhs, std::string_view rhs, std::string_view op, std::string_view out_key = {},
+  Catalog derive(std::string_view lhs, std::string_view rhs, std::string_view op, std::string_view out_key = {},
                   const RaggedPolicy& policy = RaggedPolicy::defaults(OpClass::Elementwise)) const;
   Stream sum() const;
   Stream sum(Axis axis) const;
@@ -962,11 +968,16 @@ public:
   Stream corr_with(const Catalog& other,
                    pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
                    std::int64_t min_count = 1) const;
+  // DataFrame's several-frames form: a catalog with one key per other catalog (`frame_0`, `frame_1`, ...), each the
+  // correlation stream of corr_with(that catalog); the keys keep their own entries.
+  Catalog corr_with(pluss::msharp::RangeView::Of<Catalog> others,
+                    pluss::table::ShelfCorrMethod method = pluss::table::ShelfCorrMethod::Pearson,
+                    std::int64_t min_count = 1) const;
   // merge keeps every record the policy keeps; how = inner | left | right | outer.
   Catalog merge(const Catalog& other, std::string_view on, std::string_view how = "inner") const;
   // DataFrame's join and combine: the other catalog's keys beside this one's, each keeping its own entries (a key both have
-  // gets `collision_suffix` on the other's copy, then _2, _3...). With CombineOp::Update, combine is update. (The key-pair
-  // combine below is Catalog's own.)
+  // gets `collision_suffix` on the other's copy, then _2, _3...). With CombineOp::Update, combine is update. (derive, below, is
+  // the key-pair operation that was once called combine.)
   Catalog join(const Catalog& other, std::string collision_suffix = "_right") const;
   Catalog combine(const Catalog& other) const;
   Catalog combine(const Catalog& other, const pluss::table::DataFrame::CombineSpec& spec) const;

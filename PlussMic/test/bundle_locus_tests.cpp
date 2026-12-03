@@ -1245,12 +1245,12 @@ void test_hardening_edges() {
   {
     Catalog z(Streams{{"x", nums({})}, {"y", nums({})}});
     expect(z.reduce({"sum", "count", "std"}).get("sum")->size() == 0, "fused reductions of empty streams are empty");
-    expect(z.combine("x", "y", "+").get("x+y")->size() == 0, "combining empty streams is empty");
+    expect(z.derive("x", "y", "+").get("x+y")->size() == 0, "combining empty streams is empty");
     Catalog half(Streams{{"x", nums({1, 2})}, {"y", nums({})}});
-    expect(half.combine("x", "y", "+").get("x+y")->size() == 0, "an empty operand gives no result anywhere (nothing padded)");
+    expect(half.derive("x", "y", "+").get("x+y")->size() == 0, "an empty operand gives no result anywhere (nothing padded)");
     auto pad = pluss::kindle::RaggedPolicy::defaults(pluss::kindle::OpClass::Elementwise);
     pad.absent = pluss::kindle::RaggedAbsent::Null;
-    expect(half.combine("x", "y", "+", {}, pad).get("x+y")->size() == 2, "absent Null opts in: every position a null");
+    expect(half.derive("x", "y", "+", {}, pad).get("x+y")->size() == 2, "absent Null opts in: every position a null");
   }
 }
 

@@ -124,6 +124,19 @@ std::int64_t Slot::size() const {
 
 std::int64_t Slot::ncases() const { return size(); }
 
+std::uint64_t Slot::stamp() const {
+  PLUSS_CHECK(defined(), "Slot: undefined handle");
+  const auto mix = [](std::uint64_t h, std::uint64_t v) { return h ^ (v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2)); };
+  std::uint64_t h = mix(0, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(impl_.get())));
+  h = mix(h, static_cast<std::uint64_t>(size()));
+  for (const auto& cell : values()) {
+    if (const auto* series = std::get_if<pluss::Series>(&cell)) h = mix(h, static_cast<std::uint64_t>(series->storage_version()));
+    else if (const auto* timeline = std::get_if<pluss::Timeline>(&cell))
+      h = mix(h, static_cast<std::uint64_t>(timeline->epoch_nanos().storage_version()));
+  }
+  return h;
+}
+
 bool Slot::empty() const { return size() == 0; }
 
 std::pair<std::int64_t, std::int64_t> Slot::shape() const {
