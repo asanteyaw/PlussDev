@@ -163,3 +163,30 @@ they are outside this rule's reach (not Catalog or Registry) and are left as the
    i + 1)` for one position, `shape()`, `nentries`/`maxentries`/`minentries`/`nkeys` and `nstate`/`maxstate`/`minstate`/
    `nfields` for the counts, and `fields(name).size()` for one field's length. Aliases that are DataFrame's own names
    (`where`, `compare`, `view`, `sort` on the 1D types) stay.
+
+## Accessors: DataFrame against Catalog and Registry (2026-12-03)
+
+Method sets of each accessor class (public names only; compared by what each does, since the accessor classes are the same
+families under different prefixes). Catalog and Registry accessors are checked against DataFrame's.
+
+| Accessor | DataFrame | Catalog | Registry | By behavior |
+|---|---|---|---|---|
+| labels() | 32 | 23 | 23 | **Gap in both**: `depth levels names part swap order rename drop` (multi-level case labels) and `map` (transform the labels). `set(fields, drop, separator)` exists in all three, which encodes a multi-level label as one separator-joined text, so the level operations have nothing to act on yet. |
+| feataxis() / keyaxis() / fieldaxis() | 8 | 8 | 12 | Parity. Registry adds `kind mixed nulls empty` (selecting fields by payload kind: mixed-kind bookkeeping, allowed). |
+| cast() | 4 | 4 | 4 | Parity. |
+| nt() | 24 | 24 | 19 | Catalog parity. **Registry lacks** `extract findall indicate partition split` (each makes new fields from one text field: Catalog's, per Note field; R11). |
+| tl() | 32 | 32 | 31 | Catalog parity. **Registry lacks** `span` (R11). |
+| ts(), its window and resampler | 33 / 5 / 11 | 33 / 5 / 11 | none | Catalog parity. Registry has no time-series accessor (R10). |
+| case_study() | 7 | none | none | DataFrame's row-selection accessor: `at slice take labels span where pick`. Catalog has the same jobs under other names: `slice`, `take`, `where`/`filter`, `loc` (labels and `span` between two labels) and `at(row)` is `slice(i, i + 1)`; `pick(CasePick)` (a composite selection) has no counterpart in either. Registry has `slice take where filter` but **no `loc`** (R11). |
+| plot(), plot3d() | yes | yes | none | By decision (DR5): a registry is `kindelize`d first. |
+| sql() | yes | yes | yes | Parity (R7); no `prep_sql` on any. |
+| group() / sort() builders | yes | yes | group yes, sort none | Group parity (R8); the sort builder is R9. |
+
+What this adds to the list of gaps: the label accessor's multi-level and `map` operations (needs a decision: Catalog and
+Registry model a multi-level label as one joined text today, so either they gain level operations on that encoding or a
+real multi-level label first), `nt()` expansions and `tl().span` and `loc` on Registry (R11), `pick(CasePick)`
+on both, and the time-series accessor on Registry (R10).
+
+Not compared here: the parameter lists of the shared method names (signatures), which the earlier return-type scan
+covered only for the three types' own methods.
+
