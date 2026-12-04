@@ -2158,7 +2158,10 @@ void test_versatile_dataframe_families() {
     (void)rel_left_unique.unify("OrgDefinedId", rel_right_dup, "", "inner", "_right", "many_to_one");
   }, "unify(validate='many_to_one') should reject duplicate right keys");
   const auto f0 = df.head(5, false);
-  const auto f1 = df.tail(5, false);
+  const auto f1 = df.head(5, false);
+  expect_throw([&]() {
+    (void)pluss::table::Atlas({f0, df.tail(5, false)});
+  }, "Atlas should reject frames whose case labels identify different observations");
   auto depth_series = pluss::series::empty({2}, pluss::codem::ScalarType::Int64);
   auto* depth_ptr = reinterpret_cast<std::int64_t*>(depth_series.raw_data());
   depth_ptr[0] = 0;
