@@ -71,7 +71,6 @@ kindle
 bundle
 scribble
 demo_catalog
-build_outputs
 ```
 
 ```{toctree}

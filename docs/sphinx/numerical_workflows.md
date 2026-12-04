@@ -173,7 +173,6 @@ See:
 
 - [Autodiff Guide](autodiff.md)
 - [Autodiff API Reference](autodiff_api_reference.md)
-- [Autodiff Architecture](autodiff_architecture.md)
 
 ## Torch interop
 
