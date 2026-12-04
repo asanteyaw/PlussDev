@@ -104,6 +104,10 @@ struct TreeFamilyOptions {
   std::int64_t max_depth = -1;
   std::int64_t min_samples_leaf = 1;
   std::int64_t min_samples_split = 2;
+  // Each split looks at this many features, drawn at random again at every split (a random forest's way); -1 looks at all of them.
+  std::int64_t max_features = -1;
+  // Seeds that draw; the same seed gives the same tree.
+  std::uint64_t feature_seed = 0;
 };
 
 struct EnsembleFamilyOptions {

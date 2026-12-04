@@ -1275,6 +1275,7 @@ public:
         train_weight_or.value().to(pluss::pCPU, ScalarType::Float64).reshape({sample_count_}).contiguous().host<double>().array().data;
 
     nodes_.clear();
+    feature_rng_.seed(splitmix64(options_.feature_seed));
     nodes_.reserve(static_cast<std::size_t>(2 * sample_count_ + 1));
     std::vector<std::int64_t> root_indices(static_cast<std::size_t>(sample_count_));
     std::iota(root_indices.begin(), root_indices.end(), static_cast<std::int64_t>(0));
@@ -1641,10 +1642,19 @@ private:
   [[nodiscard]] SplitCandidate find_best_split(const std::vector<std::int64_t>& indices, double parent_impurity) const {
     const std::int64_t n = static_cast<std::int64_t>(indices.size());
     SplitCandidate best{};
-    const bool parallel_feature_scan = feature_count_ >= 8 && n >= 1024;
-    const std::int64_t workers = parallel_feature_scan ? resolved_parallel_workers(feature_count_) : 1;
+    // The features this split may use: all of them, or (max_features) a fresh random subset at every split.
+    std::vector<std::int64_t> candidates(static_cast<std::size_t>(feature_count_));
+    std::iota(candidates.begin(), candidates.end(), static_cast<std::int64_t>(0));
+    if (options_.max_features > 0 && options_.max_features < feature_count_) {
+      std::shuffle(candidates.begin(), candidates.end(), feature_rng_);
+      candidates.resize(static_cast<std::size_t>(options_.max_features));
+      std::sort(candidates.begin(), candidates.end());
+    }
+    const std::int64_t usable = static_cast<std::int64_t>(candidates.size());
+    const bool parallel_feature_scan = usable >= 8 && n >= 1024;
+    const std::int64_t workers = parallel_feature_scan ? resolved_parallel_workers(usable) : 1;
     if (workers <= 1) {
-      for (std::int64_t f = 0; f < feature_count_; ++f) {
+      for (const std::int64_t f : candidates) {
         const SplitCandidate candidate = find_best_split_for_feature(indices, parent_impurity, f);
         if (split_better(candidate, best)) {
           best = candidate;
@@ -1653,14 +1663,15 @@ private:
       return best;
     }
 
-    const std::int64_t chunk = std::max<std::int64_t>(1, (feature_count_ + workers - 1) / workers);
+    const std::int64_t chunk = std::max<std::int64_t>(1, (usable + workers - 1) / workers);
     std::vector<std::future<SplitCandidate>> futures{};
-    for (std::int64_t start = 0; start < feature_count_; start += chunk) {
-      const std::int64_t end = std::min(feature_count_, start + chunk);
-      futures.emplace_back(std::async(std::launch::async, [this, &indices, parent_impurity, start, end]() {
+    for (std::int64_t start = 0; start < usable; start += chunk) {
+      const std::int64_t end = std::min(usable, start + chunk);
+      futures.emplace_back(std::async(std::launch::async, [this, &indices, &candidates, parent_impurity, start, end]() {
         SplitCandidate local{};
-        for (std::int64_t f = start; f < end; ++f) {
-          const SplitCandidate candidate = find_best_split_for_feature(indices, parent_impurity, f);
+        for (std::int64_t k = start; k < end; ++k) {
+          const SplitCandidate candidate =
+              find_best_split_for_feature(indices, parent_impurity, candidates[static_cast<std::size_t>(k)]);
           if (split_better(candidate, local)) {
             local = candidate;
           }
@@ -1678,6 +1689,7 @@ private:
   }
 
   TreeFamilyOptions options_{};
+  mutable std::mt19937_64 feature_rng_{0};  // draws the features of each split when options_.max_features is set
   bool trained_{false};
   std::int64_t sample_count_{0};
   std::int64_t feature_count_{0};
@@ -1770,13 +1782,9 @@ public:
       std::mt19937_64 rng(splitmix64(base_seed + static_cast<std::uint64_t>(learner_index)));
       std::discrete_distribution<std::int64_t> row_dist(base_sample_weights.begin(), base_sample_weights.end());
 
+      // Every tree sees all the features; a random forest draws its `mtry` candidates again at every split, inside the tree.
       std::vector<std::int64_t> feature_ids(static_cast<std::size_t>(feature_count_));
       std::iota(feature_ids.begin(), feature_ids.end(), static_cast<std::int64_t>(0));
-      if (mtry < feature_count_) {
-        std::shuffle(feature_ids.begin(), feature_ids.end(), rng);
-        feature_ids.resize(static_cast<std::size_t>(mtry));
-        std::sort(feature_ids.begin(), feature_ids.end());
-      }
 
       const std::int64_t learner_features = static_cast<std::int64_t>(feature_ids.size());
       constexpr std::int64_t max_attempts = 16;
@@ -1805,7 +1813,10 @@ public:
             .y = y_sub,
         };
 
-        auto tree = std::make_unique<TreeClassifier>(TreeFamilyOptions{});
+        auto tree = std::make_unique<TreeClassifier>(TreeFamilyOptions{
+            .max_features = mtry < feature_count_ ? mtry : -1,
+            .feature_seed = base_seed + static_cast<std::uint64_t>(learner_index) * 131ULL + static_cast<std::uint64_t>(attempt),
+        });
         Status tree_status = tree->learn(sub_batch, member_options);
         if (!tree_status.ok()) continue;
         EnsembleMember member{};
