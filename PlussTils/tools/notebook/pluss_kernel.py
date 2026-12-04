@@ -1288,11 +1288,10 @@ class PlussKernel(Kernel):
                 self.send_response(self.iopub_socket, "stream", {"name": "stdout", "text": text})
             size = int(found.group(2))
             start = found.end()
-            # The size is in bytes; the text came through as characters, so measure by encoding.
-            body, used = "", 0
-            while start + used < len(out) and len(body.encode()) < size:
-                used += 1
-                body = out[start:start + used]
+            # The size is in bytes; the text came through as characters. Encode what is left once and cut it at the size
+            # (the marker's size is the byte length of whole characters), then count the characters that took.
+            body = out[start:].encode()[:size].decode(errors="replace")
+            used = len(body)
             self.send_response(self.iopub_socket, "display_data", {"data": {found.group(1): body}, "metadata": {}})
             at = start + used
         rest = out[at:]
