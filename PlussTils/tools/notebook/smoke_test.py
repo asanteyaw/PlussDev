@@ -4,7 +4,7 @@
 
 It registers the kernel in a temporary Jupyter folder, starts it, runs cells and checks the output:
 state kept between cells, a name defined again, a table and a plot shown inline, help from the bundled
-documentation, a crash and an interrupt that restart the engine, and a compile error that does not.
+documentation, a crash that restarts the engine, an interrupt and a compile error that do not.
 Exit status 0 means every check passed.
 """
 import argparse
@@ -177,11 +177,12 @@ def main():
         check("a crash restarts the engine and says so", r["error"] is not None, r)
         r = run('std::cout << "alive" << std::endl;')
         check("the next cell runs after a crash", r["text"].strip() == "alive", r)
+        run("int kept_through_a_stop = 7;")
         threading.Timer(5, km.interrupt_kernel).start()
         r = run("while (true) {}")
-        check("a running cell can be interrupted", r["error"] is not None, r)
-        r = run('std::cout << "alive2" << std::endl;')
-        check("the next cell runs after an interrupt", r["text"].strip() == "alive2", r)
+        check("a running cell can be interrupted", r["error"] is not None and "kept" in r["error"], r)
+        r = run('std::cout << "alive2 " << kept_through_a_stop << std::endl;')
+        check("the next cell runs after an interrupt, with the variables of earlier cells", r["text"].strip() == "alive2 7", r)
         def completions(text):
             """What the kernel offers at the end of `text` (the first request waits for the prelude's precompiled header)."""
             mid = kc.complete(text, len(text))

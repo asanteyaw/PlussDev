@@ -17,12 +17,27 @@
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Support/raw_ostream.h>
 
+#include <pthread.h>
+#include <csetjmp>
+#include <csignal>
+#include <cstdint>
+#include <cstring>
 #include <exception>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include <sys/time.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#include <sys/ucontext.h>
+#elif defined(__linux__)
+#include <link.h>
+#include <ucontext.h>
+#endif
 
 #ifndef PLUSS_RESOURCE_DIR
 #define PLUSS_RESOURCE_DIR ""
@@ -69,6 +84,119 @@ bool report_error(llvm::Error error) {
   llvm::logAllUnhandledErrors(std::move(error), llvm::errs(), "error: ");
   llvm::errs().flush();
   return true;
+}
+
+// ---- Stopping a running cell without losing the session --------------------------------------------------------------
+//
+// The kernel sends the engine SIGINT when the user stops a cell. The handler jumps out of the cell, back to the loop that
+// reads the next line, so everything earlier cells made stays. It does so only when the thread is in code the JIT made: there
+// no library holds a lock (not malloc's, not the output stream's) that the jump would leave locked. When the thread is
+// inside a library (a long matrix product, say), the handler tries again a few milliseconds later, until the library returns
+// into the cell's own code. What the cell was in the middle of is left as it was (a Python cell stopped by Stop is the same).
+
+sigjmp_buf g_cell_jump;
+pthread_t g_cell_thread;  // the thread that runs cells: the only one that may jump back to the loop
+volatile sig_atomic_t g_cell_running = 0;
+volatile sig_atomic_t g_interrupt_wanted = 0;
+std::vector<std::pair<std::uintptr_t, std::uintptr_t>> g_library_code;  // where the loaded libraries' code is, set between cells
+
+void find_library_code() {
+  g_library_code.clear();
+#if defined(__APPLE__)
+  for (std::uint32_t i = 0; i < _dyld_image_count(); ++i) {
+    const auto* header = reinterpret_cast<const mach_header_64*>(_dyld_get_image_header(i));
+    if (header == nullptr || header->magic != MH_MAGIC_64) continue;
+    const std::intptr_t slide = _dyld_get_image_vmaddr_slide(i);
+    const auto* command = reinterpret_cast<const load_command*>(header + 1);
+    for (std::uint32_t c = 0; c < header->ncmds; ++c) {
+      if (command->cmd == LC_SEGMENT_64) {
+        const auto* segment = reinterpret_cast<const segment_command_64*>(command);
+        if (std::string(segment->segname, strnlen(segment->segname, 16)) == "__TEXT") {
+          g_library_code.emplace_back(segment->vmaddr + slide, segment->vmaddr + slide + segment->vmsize);
+        }
+      }
+      command = reinterpret_cast<const load_command*>(reinterpret_cast<const char*>(command) + command->cmdsize);
+    }
+  }
+#elif defined(__linux__)
+  dl_iterate_phdr(
+      [](dl_phdr_info* info, std::size_t, void*) {
+        for (int i = 0; i < info->dlpi_phnum; ++i) {
+          const auto& header = info->dlpi_phdr[i];
+          if (header.p_type == PT_LOAD && (header.p_flags & PF_X)) {
+            g_library_code.emplace_back(info->dlpi_addr + header.p_vaddr, info->dlpi_addr + header.p_vaddr + header.p_memsz);
+          }
+        }
+        return 0;
+      },
+      nullptr);
+#endif
+}
+
+bool in_library_code(std::uintptr_t pc) {
+  for (const auto& range : g_library_code) {
+    if (pc >= range.first && pc < range.second) return true;
+  }
+  return false;
+}
+
+std::uintptr_t interrupted_pc(void* context) {
+  const auto* uc = static_cast<const ucontext_t*>(context);
+#if defined(__APPLE__) && defined(__arm64__)
+  return static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__pc);
+#elif defined(__APPLE__) && defined(__x86_64__)
+  return static_cast<std::uintptr_t>(uc->uc_mcontext->__ss.__rip);
+#elif defined(__linux__) && defined(__x86_64__)
+  return static_cast<std::uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
+#elif defined(__linux__) && defined(__aarch64__)
+  return static_cast<std::uintptr_t>(uc->uc_mcontext.pc);
+#else
+  (void)uc;
+  return 0;
+#endif
+}
+
+void retry_soon() {
+  itimerval timer{};
+  timer.it_value.tv_usec = 5000;
+  setitimer(ITIMER_REAL, &timer, nullptr);
+}
+
+void on_interrupt(int signal_number, siginfo_t*, void* context) {
+  if (signal_number == SIGINT) g_interrupt_wanted = 1;
+  if (!g_cell_running || !g_interrupt_wanted) return;
+  // A signal sent to the process can land on any thread (a parfor's worker, say). Only the thread that runs the cell may
+  // jump, so the others pass it on.
+  if (!pthread_equal(pthread_self(), g_cell_thread)) {
+    pthread_kill(g_cell_thread, signal_number == SIGINT ? SIGALRM : signal_number);
+    return;
+  }
+  if (interrupted_pc(context) != 0 && !in_library_code(interrupted_pc(context))) {
+    g_interrupt_wanted = 0;
+    g_cell_running = 0;
+    siglongjmp(g_cell_jump, 1);
+  }
+  retry_soon();  // inside a library: look again shortly
+}
+
+void install_interrupt_handlers() {
+  struct sigaction action{};
+  action.sa_sigaction = on_interrupt;
+  action.sa_flags = SA_SIGINFO | SA_RESTART;
+  sigemptyset(&action.sa_mask);
+  sigaction(SIGINT, &action, nullptr);
+  sigaction(SIGALRM, &action, nullptr);
+}
+
+// Runs one line the way the loop does and says whether it was stopped from outside.
+template <class Body>
+bool run_stoppable(Body&& body) {
+  if (sigsetjmp(g_cell_jump, 1) != 0) return true;
+  g_interrupt_wanted = 0;
+  g_cell_running = 1;
+  body();
+  g_cell_running = 0;
+  return false;
 }
 
 }  // namespace
@@ -136,16 +264,24 @@ int main(int argc, const char** argv) {
     dylib.addGenerator(std::move(generator));
   };
 
+  find_library_code();
+  g_cell_thread = pthread_self();
+  install_interrupt_handlers();
+
   for (std::string line; std::getline(std::cin, line);) {
     if (line.empty()) continue;
     if (line == "%quit") break;
     try {
       if (line.rfind("%lib ", 0) == 0) {
         report_error((*interpreter)->LoadDynamicLibrary(line.substr(5).c_str()));
+        find_library_code();
       } else if (line.rfind("%userlib ", 0) == 0) {
         load_user_library(line.substr(9));
-      } else {
-        report_error((*interpreter)->ParseAndExecute(line));
+        find_library_code();
+      } else if (run_stoppable([&] { report_error((*interpreter)->ParseAndExecute(line)); })) {
+        std::cerr << "\x1e<<pluss-interrupted>>" << std::endl;
+        std::cout.clear();
+        std::cerr.clear();
       }
     } catch (const std::exception& e) {
       report_thrown(e.what());

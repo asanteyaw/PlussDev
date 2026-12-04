@@ -213,11 +213,10 @@ A notebook session is one program that keeps growing, so a few things that a pro
 |---|---|---|
 | Change a line of a header that was already included (a field, a signature, a default argument, an inline body) | The cell stops with the header's name and says a running session cannot redefine what it has | Restart the kernel. Adding to a header (a new function or declaration) needs no restart |
 | Call a function whose implementation was not found | The message names the function (`Nothing defines thrice(int)`) and the engine restarts | Put its implementation in a `.cpp` beside the header or in `src/` |
-| Interrupt a running cell | The cell stops and the engine restarts, so the variables of earlier cells are gone | Run the earlier cells again |
+| Stop a cell that is inside one long library call (a very large matrix product, say) | The cell stops as soon as the call returns. A cell in its own code, or printing, stops at once and everything earlier cells made is kept. If the call has not returned after ten seconds, the engine restarts and the variables of earlier cells are gone | Run the earlier cells again; split the work in steps when it is that long |
 | Declare a `thread_local` variable in a cell | The message says the notebook cannot run it | Declare it in a `.cpp` under `src/` and reach it through a function |
 | Keep threads or futures in a vector at the top of a cell (`std::vector<std::thread>`, `std::vector<std::future<T>>`, `std::vector<pluss::tils::Future<T>>`) and push to it | The engine stops (a limit of the LLVM interpreter underneath) | Put the vector and its loop in a function and call it. `std::thread`, `std::async`, `parfor`, `parmap`, `spawn`, `wait` and `next` work |
 | Write a lambda with `[&]` or `[=]` outside any function | The compiler refuses it, as it does in a program | Name what the lambda captures, or put it inside a function |
-| Save a Catalog with streams of different lengths to CSV, JSON, Parquet or text | The shorter streams are written with empty cells and come back as nulls | Use `save_streams` and `load_streams`, which keep the lengths |
 
 ## Getting it
 

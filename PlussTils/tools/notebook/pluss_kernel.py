@@ -26,6 +26,7 @@ import queue
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -1019,6 +1020,7 @@ class PlussKernel(Kernel):
         with open(path, "w") as handle:
             handle.write(text.rstrip("\n") + "\n")
         marker = 'std::cout << "\\x1e<<pluss-end>>" << std::endl; std::cerr << "\\x1e<<pluss-end>>" << std::endl;\n'
+        self._cell_in_flight = True  # until both end markers have been read
         self._send('#include "%s"\n' % path + marker)
         self._last_path = path
         # Both outputs are read together, so a broken engine is seen as soon as it says so instead of after a marker
@@ -1054,6 +1056,7 @@ class PlussKernel(Kernel):
                     buffers[1] += more
                 said = buffers[1].decode(errors="replace")
                 raise EngineBroken(said[:before].replace(self._last_path, "cell"), said)
+        self._cell_in_flight = False
         return buffers[0].decode(errors="replace"), buffers[1].decode(errors="replace").replace(self._last_path, "cell")
 
     # ---- cells ----------------------------------------------------------------------------------
@@ -1200,6 +1203,7 @@ class PlussKernel(Kernel):
                 out, err = "", problems
                 break
             if not names:
+                self._inflight = guarded  # what the engine is running, should the user stop it
                 out, err = self._run_text(guarded)
                 names = {VERSION.sub(r"\1", name) for name in REDEFINED.findall(err)}
                 if not names:
@@ -1240,10 +1244,7 @@ class PlussKernel(Kernel):
         try:
             out, err = self._run_cell(code)
         except KeyboardInterrupt:
-            # The engine cannot be interrupted part-way, so it is restarted: the cell stops, earlier cells are gone.
-            self._restart_engine()
-            message = "Interrupted. The C++ engine was restarted, so the variables and functions from earlier cells are gone: run them again."
-            return self._fail(silent, "KeyboardInterrupt", message, message)
+            return self._interrupted(silent)
         except EngineBroken as broken:
             # The cell's error left the engine unable to link anything more: show the error, and start it afresh.
             self._restart_engine()
@@ -1302,6 +1303,60 @@ class PlussKernel(Kernel):
         if failed:
             return self._fail(silent, "CompileError", first_error, err)
         return {"status": "ok", "execution_count": self.execution_count, "payload": [], "user_expressions": {}}
+
+    def _collect_until_end(self, timeout):
+        """What the engine printed, until both of its streams have sent their end marker: (out, err), or None when it did not
+        come within `timeout` seconds or the engine ended."""
+        buffers, done = [b"", b""], [False, False]
+        deadline = time.time() + timeout
+        while not all(done) and time.time() < deadline:
+            for i, source in enumerate((self._out, self._err)):
+                if done[i]:
+                    continue
+                try:
+                    chunk = source.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+                if chunk is None:
+                    return None
+                buffers[i] += chunk
+                if END.encode() in buffers[i]:
+                    buffers[i] = buffers[i].split(END.encode())[0]
+                    done[i] = True
+        if not all(done):
+            return None
+        self._cell_in_flight = False
+        return buffers[0].decode(errors="replace"), buffers[1].decode(errors="replace")
+
+    def _interrupted(self, silent):
+        """The user stopped the cell. The engine is asked to stop it (SIGINT: it jumps out of the cell and carries on), so what
+        earlier cells made is still there; only when it does not answer is it restarted, as it always was."""
+        if not getattr(self, "_cell_in_flight", False) and self._proc and self._proc.poll() is None:
+            # The cell had already finished when Stop arrived: nothing to stop, and nothing is lost.
+            message = "Interrupted. The cell had already finished; the variables and functions from earlier cells are kept."
+            return self._fail(silent, "KeyboardInterrupt", message, message)
+        stopped = None
+        try:
+            if self._proc and self._proc.poll() is None:
+                os.kill(self._proc.pid, signal.SIGINT)
+                stopped = self._collect_until_end(10)
+        except (OSError, KeyboardInterrupt):
+            stopped = None
+        if stopped is not None:
+            # The engine answered: it stopped the cell, or the cell had just finished. Either way it is whole and keeps its variables.
+            out, err = stopped
+            if not silent and out.strip():
+                self._publish(out)
+            inflight = getattr(self, "_inflight", None)
+            if inflight and "error:" not in err:
+                self._ran.append(inflight)  # what it declared before it stopped is in the engine: later cells are checked against it
+            message = ("Interrupted. The cell stopped; the variables and functions from earlier cells are kept." if "pluss-interrupted" in err
+                       else "Interrupted. The cell had already finished; the variables and functions from earlier cells are kept.")
+            return self._fail(silent, "KeyboardInterrupt", message, message)
+        self._restart_engine()
+        message = ("Interrupted. The cell was inside a library call that did not return in time, so the C++ engine was restarted and the variables "
+                   "and functions from earlier cells are gone: run them again.")
+        return self._fail(silent, "KeyboardInterrupt", message, message)
 
     def _restart_engine(self):
         try:
