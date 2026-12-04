@@ -512,7 +512,9 @@ class ClangCompleter:
             return True
         staged = "%s.%d.tmp" % (built, os.getpid())
         try:
-            done = subprocess.run([self.clang, *self.flags, "-w", "-x", "c++-header", header, "-o", staged],
+            # -fpch-instantiate-templates: the templates the header's own code uses are instantiated once, while it is
+            # compiled, instead of again at the end of every check (that took 0.9 s of each cell's 1 s).
+            done = subprocess.run([self.clang, *self.flags, "-w", "-fpch-instantiate-templates", "-x", "c++-header", header, "-o", staged],
                                   capture_output=True, timeout=600)
             if done.returncode != 0:
                 return False
@@ -601,10 +603,12 @@ class ClangCompleter:
             handle.write('#include "%s"\n#include "%s"\n' % (ran, cell))
         # No error limit: a cell run again defines all its names again, and every one must be seen to be renamed.
         command = [self.clang, *self.flags, "-w", "-fsyntax-only", "-ferror-limit=0", *extra, "-include", header, unit]
+        started = time.time()
         try:
             done = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired):
             return ""  # the check could not be made: the engine is asked, as before
+        PlussKernel._log("check-time", "%.0f ms: %s" % ((time.time() - started) * 1000, " ".join(shlex.quote(c) for c in command)))
         if "error:" not in done.stderr:
             return ""
         return done.stderr.replace(cell, "cell").replace(unit, "cell")
