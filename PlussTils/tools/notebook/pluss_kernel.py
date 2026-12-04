@@ -125,8 +125,29 @@ class EngineStopped(RuntimeError):
 class EngineBroken(EngineStopped):
     """The engine is running but can no longer link what it compiles; `report` is what it said before that."""
 
-    def __init__(self, report):
+    def __init__(self, report, detail=""):
         super().__init__(report)
+        self.detail = detail  # everything the engine said, including the names it could not find
+
+
+def missing_symbols(said):
+    """What the JIT could not find, in words: the names it lists ("Symbols not found: [ a, b ]") demangled, with the usual cause."""
+    found = re.search(r"Symbols not found: \[ (.*?) \]", said, re.S)
+    if not found:
+        return ""
+    names = [n.strip() for n in found.group(1).split(",") if n.strip()]
+    if any("emutls" in n for n in names):
+        return ("This code uses a thread_local variable, which the notebook engine cannot run. Declare it in a .cpp file under src/ "
+                "(next to the header that needs it) and reach it through a function.")
+    try:
+        demangled = subprocess.run(["c++filt"], input="\n".join(n[1:] if n.startswith("_") else n for n in names), text=True,
+                                   capture_output=True, timeout=10).stdout.split("\n")
+        shown = [d for d in demangled if d.strip()] or names
+    except (OSError, subprocess.SubprocessError):
+        shown = names
+    listing = "; ".join(shown[:4]) + (" and %d more" % (len(shown) - 4) if len(shown) > 4 else "")
+    return ("Nothing defines %s. A function a header of your own declares needs its implementation, in a .cpp beside the header or "
+            "in src/ (named like the header, e.g. include/x/y.h and src/y.cpp); a library function needs the library's header included." % listing)
 
 
 def number_end(code, i):
@@ -1017,7 +1038,17 @@ class PlussKernel(Kernel):
             said = buffers[1].decode(errors="replace")
             if any(sign in said for sign in ENGINE_BROKEN):
                 before = min(said.find(sign) for sign in ENGINE_BROKEN if sign in said)
-                raise EngineBroken(said[:before].replace(self._last_path, "cell"))
+                # The report comes in pieces: take what follows the first words, so the names it could not find are in it.
+                while True:
+                    try:
+                        more = self._err.get(timeout=0.3)
+                    except queue.Empty:
+                        break
+                    if more is None:
+                        break
+                    buffers[1] += more
+                said = buffers[1].decode(errors="replace")
+                raise EngineBroken(said[:before].replace(self._last_path, "cell"), said)
         return buffers[0].decode(errors="replace"), buffers[1].decode(errors="replace").replace(self._last_path, "cell")
 
     # ---- cells ----------------------------------------------------------------------------------
@@ -1156,8 +1187,11 @@ class PlussKernel(Kernel):
             problems = (self._completer.check(self._ran, guarded, extra=self._user_flags())
                         if self._completer is not None else "")
             names = {VERSION.sub(r"\1", name) for name in REDEFINED.findall(problems)}
+            self._log("check", "names=%r problems=%r source=%r" % (sorted(names), problems[:600], source[:300]))
             others = [line for line in problems.split("\n") if "error:" in line and not REDEFINED.search(line)]
-            if others:
+            # An error beside a name that is defined again may only be a result of it (a variable of the old type the cell
+            # defines again is still the old one until it is renamed), so a name not renamed yet is renamed before the rest is reported.
+            if others and not (names - renamed):
                 out, err = "", problems
                 break
             if not names:
@@ -1210,6 +1244,9 @@ class PlussKernel(Kernel):
             self._restart_engine()
             note = ("The C++ engine could not go on after this error and has been restarted, so the variables and functions "
                     "from earlier cells are gone: fix the cell and run the earlier cells again.")
+            missing = missing_symbols(broken.detail)
+            if missing:
+                note = missing + "\n\n" + note
             report = "\n".join(line for line in self._tidy(broken.report).split("\n")
                                if line.strip() != "error: Parsing failed." and not re.match(r"^\d+ errors? generated", line.strip()))
             shown = ""

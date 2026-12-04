@@ -104,6 +104,14 @@ def main():
         run("struct Point { double x, y, z; };")
         r = run("Point q{1, 2, 3}; std::cout << q.z << std::endl;")
         check("a type defined again replaces it", r["text"].strip() == "3", r)
+        # The edit-and-run-again flow: change a type and run the cell that makes the object again, twice.
+        run("struct Box { int w; };\nBox box{1};")
+        r = run("struct Box { int w; int h = 5; };\nBox box{2};\nstd::cout << box.w + box.h << std::endl;")
+        check("a type defined again with a variable of it declared again in the same cell", r["text"].strip() == "7", r)
+        r = run("struct Box { int w; int h = 5; int d = 7; };\nBox box{3};\nstd::cout << box.w + box.h + box.d << std::endl;")
+        check("and once more", r["text"].strip() == "15", r)
+        r = run("struct Box { int w; };\nBox box{3};\nstd::cout << box.nope << std::endl;")
+        check("a real error in such a cell is still reported", r["error"] and "nope" in r["error"], r)
         run("auto v = 1;")
         run("auto v = 2;")
         r = run("std::cout << v << std::endl;")
@@ -249,6 +257,13 @@ def main():
         write("include/mylib/guarded.h", "#ifndef MYLIB_GUARDED_H\n#define MYLIB_GUARDED_H\ninline int seven() { return 7; }\ninline int eight() { return 8; }\n#endif\n")
         r = run("std::cout << eight() << std::endl;")
         check("and one that gained a function is read again through its guard", r["text"].strip() == "8", r)
+        # A header whose implementation does not exist: the function it declares is named in the message, not a silent restart.
+        write("include/mylib/orphan.h", "#pragma once\nint orphan(int);\n")
+        run('#include "mylib/orphan.h"')
+        r = run("std::cout << orphan(1) << std::endl;")
+        check("a function with no implementation is named in the message", r["error"] and "orphan(int)" in r["error"] and "Nothing defines" in r["error"], r)
+        r = run("std::cout << 6 * 7 << std::endl;")
+        check("and the engine works after it", r["text"].strip() == "42", r)
     finally:
         km.shutdown_kernel(now=True)
     print("%d check(s) failed" % len(failures))
