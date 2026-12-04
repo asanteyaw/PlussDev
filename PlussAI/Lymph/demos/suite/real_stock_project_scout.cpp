@@ -4,11 +4,15 @@
 #include <filesystem>
 #include <iostream>
 
-int main() {
+int main(int argc, char** argv) {
   namespace lymph = pluss::ai::lymph;
   using pluss::table::DataFrame;
 
-  const std::filesystem::path project = "/Users/yawasante/Downloads/stock_forecasting";
+  if (argc != 2) {
+    std::cerr << "Usage: real_stock_project_scout DATA_DIRECTORY\n";
+    return 2;
+  }
+  const std::filesystem::path project = argv[1];
   const DataFrame raw = DataFrame::load_csv((project / "mtd_prices.csv").string());
 
   lymph::workflow::Payload data = lymph::workflow::payload::make(raw)

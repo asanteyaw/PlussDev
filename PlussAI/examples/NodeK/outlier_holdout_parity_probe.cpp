@@ -27,11 +27,15 @@ static std::uint64_t hash_i64_vec(const std::vector<std::int64_t>& v) {
   return h;
 }
 
-int main() {
+int main(int argc, char** argv) {
   using namespace pluss;
   using namespace pluss::ai;
 
-  const std::string csv = "/Users/yawasante/software/cxx/PlussDev/PlussMic/data/housing.csv";
+  if (argc != 2) {
+    std::cerr << "Usage: outlier_holdout_parity_probe HOUSING_CSV\n";
+    return 2;
+  }
+  const std::string csv = argv[1];
   auto housing = table::DataFrame::load_csv(csv);
 
   housing.set("income_cat") = housing.features("median_income").bucketize(

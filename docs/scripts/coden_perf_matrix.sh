@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-BENCH_BIN="${1:-/Users/yawasante/software/cxx/PlussDev/build_cpp_env/PlussQit/plussqit_coden_cpu_perf_bench}"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BENCH_BIN="${1:-$ROOT_DIR/build_cpp_env/PlussQit/plussqit_coden_cpu_perf_bench}"
 
 if [[ ! -x "$BENCH_BIN" ]]; then
   echo "error: benchmark binary not executable: $BENCH_BIN" >&2
