@@ -205,6 +205,20 @@ std::cout << stochastic_vol::delta(100, 100, 0.05, 0.2, 1.0) << std::endl;
 
 **Limits.** Reloading an edited implementation needs the PlussII engine that `pluss kernel install` builds; where only `clang-repl` is available the kernel says `bs.cpp changed after it was loaded. Restart the kernel to use the new version.` An error in your implementation is reported in the cell that needed it, with the compiler's message and the file and line.
 
+## What a running session cannot do
+
+A notebook session is one program that keeps growing, so a few things that a program does by starting over cannot be done in it. Each one is said in the cell when it happens.
+
+| You do | What happens | What to do |
+|---|---|---|
+| Change a line of a header that was already included (a field, a signature, a default argument, an inline body) | The cell stops with the header's name and says a running session cannot redefine what it has | Restart the kernel. Adding to a header (a new function or declaration) needs no restart |
+| Call a function whose implementation was not found | The message names the function (`Nothing defines thrice(int)`) and the engine restarts | Put its implementation in a `.cpp` beside the header or in `src/` |
+| Interrupt a running cell | The cell stops and the engine restarts, so the variables of earlier cells are gone | Run the earlier cells again |
+| Declare a `thread_local` variable in a cell | The message says the notebook cannot run it | Declare it in a `.cpp` under `src/` and reach it through a function |
+| Write `v.emplace_back(lambda)` on a `std::vector<std::thread>` at the top of a cell | The engine stops (a limit of the LLVM interpreter underneath) | Put the loop in a function and call it. `std::thread`, `std::async`, `parfor`, `parmap` and `spawn` work |
+| Write a lambda with `[&]` or `[=]` outside any function | The compiler refuses it, as it does in a program | Name what the lambda captures, or put it inside a function |
+| Save a Catalog with streams of different lengths to CSV, JSON, Parquet or text | The shorter streams are written with empty cells and come back as nulls | Use `save_streams` and `load_streams`, which keep the lengths |
+
 ## Getting it
 
 The steps differ a little by system. In each, `<download>` is the folder you extracted from the PlussII download (for the Transient build it is called `plussii-cpp-transient-<system>`), and `pluss` is the program inside its `bin` folder, not a folder of its own. You run it from there:
