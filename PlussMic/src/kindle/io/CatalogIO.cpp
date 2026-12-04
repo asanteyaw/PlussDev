@@ -119,7 +119,14 @@ std::string Catalog::to_json() const {
   oss << "  \"_type\": \"Catalog\",\n";
   oss << "  \"defined\": true,\n";
   oss << "  \"nkeys\": " << nkeys() << ",\n";
-  oss << "  \"nrecords\": " << nentries() << ",\n";
+  if (minentries() == maxentries()) {
+    oss << "  \"nrecords\": " << nentries() << ",\n";
+  } else {
+    // Streams of different lengths have no one record count: say each stream's own, and the range.
+    oss << "  \"nrecords\": null,\n";
+    oss << "  \"min_records\": " << minentries() << ",\n";
+    oss << "  \"max_records\": " << maxentries() << ",\n";
+  }
   oss << "  \"keys\": [";
   const auto& names = keys();
   for (std::size_t i = 0; i < names.size(); ++i) {
