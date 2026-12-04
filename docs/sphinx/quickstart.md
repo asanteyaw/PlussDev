@@ -17,7 +17,7 @@ plotting surfaces available in the selected PlussII C++ distribution.
 ## 2. Download PlussII C++
 
 Download the matching archive from the
-[PlussII releases page](https://github.com/asanteyaw/PlussDev/releases) and
+[PlussII releases page](https://github.com/plussible/PlussII/releases) and
 extract it. The [installation guide](installation.md) also explains how to
 build a distribution from source.
 
