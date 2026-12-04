@@ -87,6 +87,7 @@ Registry Registry::load_excel(std::string_view filepath) {
 Registry Registry::load_excel(std::string_view filepath, const pluss::loader::ReadExcelOptions& options) {
   pluss::loader::ReadCsvOptions infer_options;
   infer_options.header = options.header;
+  infer_options.ragged = options.ragged;
   return registry_from_raw_batch(pluss::loader::read_excel_raw_batch(filepath, options), infer_options);
 }
 

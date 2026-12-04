@@ -77,12 +77,21 @@ bool series_value_is_nan_for_io(const pluss::Series& s, std::int64_t row) {
   }
 }
 
-bool shelf_value_is_missing_for_io(const pluss::table::Shelf& t, std::int64_t row) {
+// Which cells of a column are present, read from its validity mask once (empty when the column has no mask): asking the mask
+// for every cell would copy all of it to the host each time, and a column of n cells would cost n squared.
+std::vector<unsigned char> present_cells_for_io(const pluss::table::Shelf& t) {
+  std::vector<unsigned char> present;
   if (pluss::table::detail::has_mask(t)) {
     const auto valid = pluss::table::detail::validity_mask(t)->host<bool>();
-    if (!valid[static_cast<std::size_t>(row)]) {
-      return true;
-    }
+    present.resize(static_cast<std::size_t>(valid.size()));
+    for (std::size_t i = 0; i < present.size(); ++i) present[i] = valid[i] ? 1 : 0;
+  }
+  return present;
+}
+
+bool shelf_value_is_missing_for_io(const pluss::table::Shelf& t, std::int64_t row, const std::vector<unsigned char>& present) {
+  if (!present.empty() && !present[static_cast<std::size_t>(row)]) {
+    return true;
   }
   // A floating NaN is a value, not a missing cell: it is written as the text NaN (see shelf_value_for_*), never as the null marker.
   if (t.kind() == pluss::table::ShelfKind::Duration) {
@@ -192,8 +201,9 @@ std::string scalar_for_excel(const pluss::Series& s, std::int64_t row) {
   }
 }
 
-std::string shelf_value_for_excel(const pluss::table::Shelf& t, std::int64_t row, std::string_view null_rep) {
-  if (shelf_value_is_missing_for_io(t, row)) {
+std::string shelf_value_for_excel(const pluss::table::Shelf& t, std::int64_t row, std::string_view null_rep,
+                                  const std::vector<unsigned char>& present) {
+  if (shelf_value_is_missing_for_io(t, row, present)) {
     return std::string(null_rep);
   }
 
@@ -1119,14 +1129,18 @@ std::string worksheet_xml_for(const pluss::table::DataFrame& frame, const WriteE
     emit_row(header_cells);
   }
 
+  std::vector<std::vector<unsigned char>> present;
+  present.reserve(cols.size());
+  for (const auto& c : cols) present.push_back(present_cells_for_io(c));
+  const auto case_present = include_cases ? present_cells_for_io(case_values) : std::vector<unsigned char>{};
   for (std::int64_t r = 0; r < frame.ncases(); ++r) {
     std::vector<std::string> row;
     row.reserve(names.size() + (include_cases ? 1u : 0u));
     if (include_cases) {
-      row.push_back(shelf_value_for_excel(case_values, r, options.null_rep));
+      row.push_back(shelf_value_for_excel(case_values, r, options.null_rep, case_present));
     }
-    for (const auto& c : cols) {
-      row.push_back(shelf_value_for_excel(c, r, options.null_rep));
+    for (std::size_t k = 0; k < cols.size(); ++k) {
+      row.push_back(shelf_value_for_excel(cols[k], r, options.null_rep, present[k]));
     }
     emit_row(row);
   }

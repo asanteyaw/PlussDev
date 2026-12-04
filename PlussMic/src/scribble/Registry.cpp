@@ -1,6 +1,7 @@
 #include "scribble/registry.h"
 #include "scribble/RegistryAccess.h"
 #include "kindle/RowDrop.h"
+#include "kindle/Ragged.h"
 #include "scribble/SlotDisplay.h"
 #include "table/display/Display.h"
 
@@ -164,8 +165,10 @@ std::string unique_key_name(std::string base, const std::unordered_set<std::stri
   return candidate;
 }
 
-Registry registry_from_raw_batch(const pluss::loader::CsvRawBatch& raw,
+Registry registry_from_raw_batch(pluss::loader::CsvRawBatch raw,
                                  const pluss::loader::ReadCsvOptions& infer_options) {
+  // Ragged files are Catalog's to read: the columns lose their absent cells (or, with ragged = true, their empty ends) first.
+  pluss::kindle::cut_absent_cells(raw, infer_options.ragged);
   std::vector<std::pair<std::string, Slot>> out;
   out.reserve(raw.features.size() + (raw.cases.has_value() ? 1u : 0u));
   std::unordered_set<std::string> keys_seen;

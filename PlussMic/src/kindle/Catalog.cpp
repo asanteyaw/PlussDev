@@ -752,39 +752,10 @@ std::string unique_label_feature_name(std::string base, const std::unordered_set
   return candidate;
 }
 
-// A column that ends in cells holding the absent-cell tag (what a ragged catalog is written with) is a stream shorter than the
-// others: those cells are cut off, so the stream has its own length again and no null stands in for a record it never had.
-// With ragged = true the empty cells at the end are cut off too (a file made by hand with columns of different lengths);
-// with ragged = false nothing is cut. A file without the tag, read without ragged = true, is a rectangle as ever.
-pluss::loader::CsvRawColumn without_absent_cells(const pluss::loader::CsvRawColumn& column, std::optional<bool> ragged) {
-  if (ragged.has_value() && !*ragged) return column;
-  const bool trim_empty = ragged.value_or(false);
-  std::size_t total = column.values.size();
-  if (column.note_values.has_value()) total = static_cast<std::size_t>(column.note_values->numel());
-  const auto cell_at = [&](std::size_t i) -> std::string_view {
-    return column.note_values.has_value() ? column.note_values->at(static_cast<std::int64_t>(i)) : std::string_view(column.values[i]);
-  };
-  const auto is_absent = [&](std::string_view cell) {
-    if (cell == kAbsentCell) return true;
-    if (!trim_empty) return false;
-    return cell.find_first_not_of(" \t\r\n") == std::string_view::npos;
-  };
-  std::size_t keep = total;
-  while (keep > 0 && is_absent(cell_at(keep - 1))) --keep;
-  if (keep == total) return column;
-  pluss::loader::CsvRawColumn out;
-  out.name = column.name;
-  out.source_index = column.source_index;
-  out.values.reserve(keep);
-  for (std::size_t i = 0; i < keep; ++i) out.values.emplace_back(cell_at(i));
-  return out;
-}
-
-Catalog catalog_from_raw_batch(const pluss::loader::CsvRawBatch& raw_in,
+Catalog catalog_from_raw_batch(pluss::loader::CsvRawBatch raw,
                                const pluss::loader::ReadCsvOptions& infer_options,
                                const KindelizePolicy& policy = {}) {
-  pluss::loader::CsvRawBatch raw = raw_in;
-  for (auto& column : raw.features) column = without_absent_cells(column, infer_options.ragged);
+  cut_absent_cells(raw, infer_options.ragged);
   std::optional<pluss::table::Shelf> case_axis = std::nullopt;
   if (raw.cases.has_value()) {
     case_axis = pluss::table::detail::infer_shelf_from_raw_csv_column(*raw.cases, infer_options);
@@ -916,3 +887,39 @@ Catalog carry_policy(Catalog out, const Catalog& from) {
 #include "kindle/ops/catalog/CatalogTs.inc"
 
 } // namespace pluss::kindle
+
+namespace pluss::kindle {
+
+// A column that ends in cells holding the absent-cell tag (what a ragged catalog is written with) is a stream shorter than the
+// others: those cells are cut off, so the stream has its own length again and no null stands in for a record it never had.
+// With ragged = true the empty cells at the end are cut off too (a file made by hand with columns of different lengths);
+// with ragged = false nothing is cut. A file without the tag, read without ragged = true, is a rectangle as ever.
+void cut_absent_cells(pluss::loader::CsvRawBatch& raw, std::optional<bool> ragged) {
+  if (ragged.has_value() && !*ragged) return;
+  const bool trim_empty = ragged.value_or(false);
+  const auto absent = [trim_empty](std::string_view cell) {
+    if (cell == kAbsentCell) return true;
+    return trim_empty && cell.find_first_not_of(" \t\r\n") == std::string_view::npos;
+  };
+  for (auto& column : raw.features) {
+    const bool noted = column.note_values.has_value();
+    const std::size_t total = noted ? static_cast<std::size_t>(column.note_values->numel()) : column.values.size();
+    if (total == 0) continue;
+    const auto cell_at = [&](std::size_t i) -> std::string_view {
+      return noted ? column.note_values->at(static_cast<std::int64_t>(i)) : std::string_view(column.values[i]);
+    };
+    if (!absent(cell_at(total - 1))) continue;  // the usual case: one comparison and on to the next column
+    std::size_t keep = total - 1;
+    while (keep > 0 && absent(cell_at(keep - 1))) --keep;
+    if (noted) {
+      column.values.clear();
+      column.values.reserve(keep);
+      for (std::size_t i = 0; i < keep; ++i) column.values.emplace_back(cell_at(i));
+      column.note_values.reset();
+    } else {
+      column.values.resize(keep);
+    }
+  }
+}
+
+}  // namespace pluss::kindle

@@ -31,6 +31,27 @@ namespace pluss::kindle {
 // cell: a cell holding exactly this text, at the end of a column, is a record the stream never had.
 inline constexpr std::string_view kAbsentCell = "<pluss:absent>";
 
+}  // namespace pluss::kindle
+
+namespace pluss::loader {
+struct CsvRawBatch;
+}
+namespace pluss::table {
+class DataFrame;
+}
+
+namespace pluss::kindle {
+
+// File I/O of ragged data, shared by Catalog and (through a Catalog) Registry, so the two cannot differ.
+//
+// io_frame_of: the rectangle a catalog is written as. Equal-length streams are written as they are; a ragged catalog has each
+// shorter stream written as text with the absent-cell tag after its last record (a null stays an empty cell).
+pluss::table::DataFrame io_frame_of(const class Catalog& catalog);
+// cut_absent_cells: the readers' half. Cuts the absent-cell tag off the end of every column of what a file held (with
+// ragged = true, the empty cells too; with ragged = false, nothing), so each stream has its own length again. A column that does
+// not end in the tag costs one comparison.
+void cut_absent_cells(pluss::loader::CsvRawBatch& raw, std::optional<bool> ragged);
+
 class Catalog;
 struct TabelizePolicy;
 struct CatalogReduceOptions;

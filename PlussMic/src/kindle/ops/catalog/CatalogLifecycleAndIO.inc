@@ -133,7 +133,7 @@ Catalog Catalog::load_labeled(std::string_view filepath,
   policy.attach_labels = true;
   policy.materialize_label = true;
   policy.label_key = "_label";
-  return catalog_from_raw_batch(raw, options, policy);
+  return catalog_from_raw_batch(std::move(raw), options, policy);
 }
 
 Catalog Catalog::from_json(std::string_view json_text) {

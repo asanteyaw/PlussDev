@@ -13,16 +13,9 @@ pluss::table::DataFrame Registry::tabelize(const pluss::kindle::TabelizePolicy& 
 
 namespace {
 
+// A registry is written as the catalog of its fields is: a ragged one with the absent-cell tag (Catalog's own writer).
 pluss::table::DataFrame registry_to_io_frame(const Registry& registry) {
-  auto catalog = registry.kindelize();
-  pluss::kindle::TabelizePolicy policy;
-  policy.align = pluss::kindle::Align::Outer;
-  policy.align_by = pluss::kindle::AlignBy::Pos;
-  policy.fill = pluss::kindle::FillPolicy::Null;
-  policy.dtype = pluss::kindle::DTypePolicy::BestEffort;
-  policy.collision = pluss::kindle::CollisionPolicy::Suffix;
-  policy.include_label_feature = false;
-  return catalog.tabelize(policy);
+  return pluss::kindle::io_frame_of(registry.kindelize());
 }
 
 } // namespace

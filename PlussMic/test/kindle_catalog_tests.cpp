@@ -3766,6 +3766,25 @@ void test_catalog_ragged_files() {
   as_text.ragged = false;
   const auto as_rectangle = pluss::kindle::Catalog::load_csv(csv, as_text);
   expect(as_rectangle.keys("puts").size() == 5 && as_rectangle.keys("calls").size() == 5, "ragged = false: the file is read as a rectangle");
+  // A Registry reads and writes ragged files through the same code: fields of different numbers of states come back with their own.
+  const pluss::scribble::Registry ragged_registry({
+      {"calls", pluss::scribble::Slot({pluss::make_series({1.5}), pluss::series::null, pluss::make_series({3.5})})},
+      {"puts", pluss::scribble::Slot({pluss::make_series({10.0}), pluss::make_series({20.0}), pluss::make_series({30.0}),
+                                      pluss::make_series({40.0}), pluss::make_series({50.0})})},
+      {"tag", pluss::scribble::Slot({pluss::make_note({"a"}), pluss::make_note({"b"})})}});
+  const auto registry_csv = (dir / "pluss_ragged_registry.csv").string();
+  ragged_registry.save_csv(registry_csv);
+  const auto registry_back = pluss::scribble::Registry::load_csv(registry_csv);
+  expect(registry_back.fields("calls").size() == 3 && registry_back.fields("puts").size() == 5 && registry_back.fields("tag").size() == 2,
+         "registry csv: every field has its own number of states again");
+  expect(registry_back.fields("calls").nnull() == 1, "registry csv: the missing cell is still a null");
+  const auto registry_json = (dir / "pluss_ragged_registry.json").string();
+  ragged_registry.save_json(registry_json);
+  const auto registry_json_back = pluss::scribble::Registry::load_json(registry_json);
+  expect(registry_json_back.fields("calls").size() == 3 && registry_json_back.fields("puts").size() == 5, "registry json: own lengths again");
+  pluss::loader::ReadCsvOptions registry_text;
+  registry_text.ragged = false;
+  expect(pluss::scribble::Registry::load_csv(registry_csv, registry_text).fields("tag").size() == 5, "registry ragged = false: read as a rectangle");
   // The description of a ragged catalog does not throw.
   expect(ragged.to_json().find("min_records") != std::string::npos, "to_json describes a ragged catalog");
 }
