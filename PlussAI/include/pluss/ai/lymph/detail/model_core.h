@@ -855,7 +855,8 @@ private:
     // std::vector and rebuilding one fresh 1-element Series per metric.
     const std::size_t n = std::min(static_cast<std::size_t>(report.values.numel()), requested.size());
     for (std::size_t i = 0; i < n; ++i) {
-      const Series scalar = report.values.narrow_copy(0, static_cast<std::int64_t>(i), 1);
+      // One number per metric, rank zero, so `report.r2.item<double>()` works as it does for the other assess paths.
+      const Series scalar = report.values.narrow_copy(0, static_cast<std::int64_t>(i), 1).reshape(std::vector<std::int64_t>{});
       switch (requested[i]) {
         case MetricKind::Accuracy: report.accuracy = scalar; break;
         case MetricKind::BalancedAccuracy: report.balanced_accuracy = scalar; break;
