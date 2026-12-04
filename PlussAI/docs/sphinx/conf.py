@@ -16,6 +16,7 @@ exclude_patterns = [
     'Thumbs.db',
     '.DS_Store',
     'README.md',
+    'build_outputs.md',
     '_local/NodeB/README.md',
 ]
 

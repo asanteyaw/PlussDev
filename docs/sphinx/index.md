@@ -1,7 +1,7 @@
 <div id="pluss-landing">
 <div class="pluss-hero">
-<div class="kicker">Pluss Documentation</div>
-<h1>Pluss</h1>
+<div class="kicker">PlussII Documentation</div>
+<h1>PlussII</h1>
 <p class="tagline">A C++20 technical-computing ecosystem for tables, arrays, time series, plotting, statistics, optimization, and machine learning &mdash; built as six focused packages that compose into one stack.</p>
 <div class="pluss-hero-actions">
 <a class="primary" href="installation.html">Get Started</a>
@@ -148,17 +148,11 @@ io_save_load_guide
 error_handling
 autodiff
 autodiff_api_reference
-autodiff_architecture
-optimization_diff_contract
-dl_torch_maturity_blueprint
 series_api_reference
 content_moment_helpers
 note_api_reference
 timeline_api_reference
 timeindex_api_reference
-api_indexes
-build_outputs
-README
 ```
 
 ```{toctree}

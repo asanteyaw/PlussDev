@@ -64,7 +64,6 @@ This set follows a reference-style API pattern: signature + parameter-by-paramet
 :hidden:
 
 api_reference
-build_outputs
 ```
 
 ```{toctree}
