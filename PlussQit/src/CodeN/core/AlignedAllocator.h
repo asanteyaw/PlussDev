@@ -12,15 +12,17 @@ struct LaneAllocationSnapshot {
   ::std::uint64_t bytes{0};
 };
 
-inline thread_local LaneAllocationSnapshot* active_lane_allocation_stats = nullptr;
+// The scope the current thread is counting allocations for. A function (defined in a library), not an `inline thread_local` variable, so
+// code compiled by the notebook's just-in-time compiler can use the allocator.
+LaneAllocationSnapshot*& active_lane_allocation_stats_ref() noexcept;
 
 class LaneAllocationScope {
 public:
   LaneAllocationScope() noexcept
-      : previous_(active_lane_allocation_stats) {
-    active_lane_allocation_stats = &stats_;
+      : previous_(active_lane_allocation_stats_ref()) {
+    active_lane_allocation_stats_ref() = &stats_;
   }
-  ~LaneAllocationScope() { active_lane_allocation_stats = previous_; }
+  ~LaneAllocationScope() { active_lane_allocation_stats_ref() = previous_; }
 
   LaneAllocationScope(const LaneAllocationScope&) = delete;
   LaneAllocationScope& operator=(const LaneAllocationScope&) = delete;
@@ -56,9 +58,9 @@ public:
   [[nodiscard]] T *allocate(size_type count) {
     if (count > max_size())
       throw ::std::bad_array_new_length();
-    if (active_lane_allocation_stats != nullptr) {
-      ++active_lane_allocation_stats->allocations;
-      active_lane_allocation_stats->bytes += count * sizeof(T);
+    if (active_lane_allocation_stats_ref() != nullptr) {
+      ++active_lane_allocation_stats_ref()->allocations;
+      active_lane_allocation_stats_ref()->bytes += count * sizeof(T);
     }
     return static_cast<T *>(
         ::operator new(count * sizeof(T), ::std::align_val_t{Alignment}));

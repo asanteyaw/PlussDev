@@ -10,7 +10,12 @@
 
 namespace pluss::msharp {
 
-inline thread_local bool g_in_parallel_worker = false;
+// Per-thread flags. They are functions defined in a library (OpsInternal.cpp), not `inline thread_local` variables: code that is compiled
+// by a just-in-time compiler (the notebook engine) cannot resolve a thread-local variable defined in a header, but it can call a function.
+// parallel_worker_flag(): true on a thread that runs part of a parallel Series operation, so nested work stays on that thread.
+// pool_thread_flag(): true on a thread of the pluss::tils task pool.
+bool& parallel_worker_flag() noexcept;
+bool& pool_thread_flag() noexcept;
 
 class ParallelRuntime final {
  public:
@@ -63,7 +68,7 @@ class ParallelRuntime final {
     // parallel_for() again, that nested call must not self-deadlock.
     // Calls from worker threads never reach here at all -- parallel_for()
     // short-circuits to a direct, non-parallel call whenever
-    // g_in_parallel_worker is true.
+    // parallel_worker_flag() is true.
     std::lock_guard<std::recursive_mutex> call_lock(call_mu_);
 
     {
@@ -83,10 +88,10 @@ class ParallelRuntime final {
     // The calling thread runs blocks too, as a worker: a parallel_for inside one of its blocks must run there, not
     // start a second run over the state the workers are still reading.
     {
-      const bool was_worker = g_in_parallel_worker;
-      g_in_parallel_worker = true;
+      const bool was_worker = parallel_worker_flag();
+      parallel_worker_flag() = true;
       run_blocks_();
-      g_in_parallel_worker = was_worker;
+      parallel_worker_flag() = was_worker;
     }
     if (remaining_.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       std::lock_guard<std::mutex> lock(mu_);
@@ -110,7 +115,7 @@ class ParallelRuntime final {
   }
 
   void worker_loop_() {
-    g_in_parallel_worker = true;
+    parallel_worker_flag() = true;
     std::uint64_t seen_generation = 0;
     std::unique_lock<std::mutex> lock(mu_);
     while (true) {
@@ -127,7 +132,7 @@ class ParallelRuntime final {
 
       lock.lock();
     }
-    g_in_parallel_worker = false;
+    parallel_worker_flag() = false;
   }
 
   std::recursive_mutex call_mu_;
@@ -159,7 +164,7 @@ inline void parallel_for(std::int64_t begin, std::int64_t end, std::int64_t grai
   if (end <= begin) return;
   if (grain <= 0) grain = 1;
   const std::int64_t n = end - begin;
-  if (n <= grain || g_in_parallel_worker) {
+  if (n <= grain || parallel_worker_flag()) {
     fn(begin, end);
     return;
   }

@@ -19,6 +19,17 @@
 #include <string_view>
 #include <vector>
 
+namespace pluss::subsp::stats::distr::detail {
+
+pluss::msharp::RangeView::Double confint_series_to_view_(const pluss::Series& ci) {
+  thread_local pluss::Series cache = pluss::series::undefined();
+  cache = ci.to(pluss::pCPU, pluss::ScalarType::Float64).contiguous().reshape({ci.numel()});
+  const auto* ptr = reinterpret_cast<const double*>(cache.raw_data());
+  return pluss::msharp::RangeView::Double{ptr, static_cast<std::size_t>(cache.numel())};
+}
+
+}  // namespace pluss::subsp::stats::distr::detail
+
 namespace pluss::subsp::stats::distr {
 namespace {
 

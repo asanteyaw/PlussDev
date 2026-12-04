@@ -97,10 +97,7 @@ class TaskPool {
     start_threads_(cores);
   }
 
-  static bool& in_pool_() noexcept {
-    static thread_local bool flag = false;
-    return flag;
-  }
+  static bool& in_pool_() noexcept { return pluss::msharp::pool_thread_flag(); }
 
   void start_threads_(std::int64_t count) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -108,7 +105,7 @@ class TaskPool {
     for (std::int64_t i = 0; i < count; ++i) {
       threads_.emplace_back([this] {
         in_pool_() = true;
-        pluss::msharp::g_in_parallel_worker = true;  // Series operations here run on this thread
+        pluss::msharp::parallel_worker_flag() = true;  // Series operations here run on this thread
         while (true) {
           std::function<void()> job;
           {
@@ -147,8 +144,8 @@ class TaskPool {
 // Marks the calling thread as a worker while a loop runs on it too, and restores it afterwards.
 class WorkerMark {
  public:
-  WorkerMark() : saved_(pluss::msharp::g_in_parallel_worker) { pluss::msharp::g_in_parallel_worker = true; }
-  ~WorkerMark() { pluss::msharp::g_in_parallel_worker = saved_; }
+  WorkerMark() : saved_(pluss::msharp::parallel_worker_flag()) { pluss::msharp::parallel_worker_flag() = true; }
+  ~WorkerMark() { pluss::msharp::parallel_worker_flag() = saved_; }
   WorkerMark(const WorkerMark&) = delete;
   WorkerMark& operator=(const WorkerMark&) = delete;
 

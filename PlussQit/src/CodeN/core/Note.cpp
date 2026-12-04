@@ -1,5 +1,7 @@
 #include "CodeN/core/Note.h"
 
+#include "CodeN/core/AlignedAllocator.h"
+
 #include <algorithm>
 #include <cstring>
 #include <sstream>
@@ -7,6 +9,15 @@
 
 #include "CodeN/core/OpsInternal.h"
 #include "CodeN/native/cpu/TextKernels.h"
+
+namespace pluss::coden::detail {
+
+LaneAllocationSnapshot*& active_lane_allocation_stats_ref() noexcept {
+  thread_local LaneAllocationSnapshot* active = nullptr;
+  return active;
+}
+
+}  // namespace pluss::coden::detail
 
 namespace pluss::coden {
 

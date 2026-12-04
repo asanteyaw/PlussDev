@@ -1,4 +1,18 @@
 #include "MSharp/Parallel.h"
+
+namespace pluss::msharp {
+
+bool& parallel_worker_flag() noexcept {
+  thread_local bool flag = false;
+  return flag;
+}
+
+bool& pool_thread_flag() noexcept {
+  thread_local bool flag = false;
+  return flag;
+}
+
+}  // namespace pluss::msharp
 #include "CodeM/core/OpsInternal.h"
 
 // OpsInternal.cpp defines Series member functions; it requires the full Series type.
