@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="${1:-$ROOT_DIR/torch_refs}"
 DEVICE="${2:-cpu}"
-PY_BIN="${PY_BIN:-/Users/yawasante/software/miniconda3/envs/cpp_env/bin/python}"
+PY_BIN="${PY_BIN:-python3}"
 
 mkdir -p "$OUT_DIR"
 

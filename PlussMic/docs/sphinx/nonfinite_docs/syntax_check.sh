@@ -1,12 +1,17 @@
 #!/bin/bash
 # Compiles one PlussBI documentation example into an executable. Usage: verify_example.sh SOURCE.cpp OUTPUT
 # Set PLUSSDEV_EXTRA_SRCS to a space-separated list of library .cpp files to compile into the program (for checking a source change
-# before the library is rebuilt). Build paths come from the PlussDev checkout and the BI build tree; edit BUILD and DEV for another machine.
+# before the library is rebuilt). Set PLUSSDEV_BUILD and PLUSS_DEP_PREFIX for your build.
 set -euo pipefail
 SRC="$1"
 OUT="$2"
-BUILD="${PLUSSDEV_BUILD:-/Users/yawasante/software/cxx/PlussDev/build-nn-optim-f64}"
-DEV="${PLUSSDEV_ROOT:-/Users/yawasante/software/cxx/PlussDev}"
+DEV="${PLUSSDEV_ROOT:-$(cd "$(dirname "$0")/../../../.." && pwd)}"
+BUILD="${PLUSSDEV_BUILD:-$DEV/build_cpp_env}"
+DEPS="${PLUSS_DEP_PREFIX:-${CONDA_PREFIX:-}}"
+if [[ -z "$DEPS" ]]; then
+  echo "Set PLUSS_DEP_PREFIX to the dependency prefix (or activate the build environment)." >&2
+  exit 2
+fi
 SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
 /usr/bin/clang++ \
   -DACCELERATE_NEW_LAPACK=1 -DCODEH_ENABLE_DURATION_SURFACE -DCODEH_ENABLE_INDEX_ACCESSOR_SURFACE \
@@ -22,5 +27,5 @@ SDKROOT="${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
   -I"$DEV/PlussQit/include" -I"$DEV/PlussQit/src" \
   -I"$DEV/PlussMic" \
   -I"$DEV/PlussTils/src/PlussBI/../../include" -I"$DEV/PlussTils/src/PlussBI/../../third_party/httplib" \
-  -isystem /Users/yawasante/software/miniconda3/envs/cpp_env/include \
-  -O0 -std=c++20 -arch arm64 -isysroot "$SDKROOT" -fsyntax-only "$SRC"
+  -isystem "$DEPS/include" \
+  -O0 -std=c++20 -isysroot "$SDKROOT" -fsyntax-only "$SRC"

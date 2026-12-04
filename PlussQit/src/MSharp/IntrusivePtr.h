@@ -1,9 +1,8 @@
 #pragma once
 
-// Torch-inspired intrusive_ptr (modernized for C++20).
+// Intrusive reference-counted pointer. Inspired by PyTorch's pointer design.
 //
-// This provides a small, production-grade subset of c10::intrusive_ptr
-// semantics while reusing the existing RefCounted base used by SnapPtr.
+// Uses the RefCounted base shared with SnapPtr.
 //
 // Supported:
 //   - default/null construction

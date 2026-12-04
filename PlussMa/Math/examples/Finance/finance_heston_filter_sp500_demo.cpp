@@ -8,13 +8,17 @@
 #include <string>
 #include <vector>
 
-int main() {
+int main(int argc, char** argv) {
   using pluss::Series;
   using pluss::subsp::math::finance::filtering::ParticleFilterModel;
   using pluss::subsp::math::finance::filtering::particle_filter;
   using namespace pluss::subsp::math::optimization;
 
-  std::ifstream in("/Users/yawasante/software/cxx/PlussDev/PlussMic/data/sp500_data.csv");
+  if (argc != 2) {
+    std::cerr << "Usage: finance_heston_filter_sp500_demo SP500_CSV\n";
+    return 2;
+  }
+  std::ifstream in(argv[1]);
   if (!in) {
     std::cerr << "failed to open sp500_data.csv\n";
     return 1;

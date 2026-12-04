@@ -1,6 +1,6 @@
 #pragma once
 
-// MSharp is the replacement for c10.
+// MSharp core visibility macros.
 // This header is intentionally small in v0; expand as CodeM grows.
 
 #if defined(_WIN32)

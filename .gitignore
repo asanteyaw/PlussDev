@@ -52,6 +52,7 @@ PlussTils/include/pluss/bi/dashboard_assets.h
 # ===================================
 build/
 build-*/
+build_*/
 build_cpp_env/
 cmake-build-*/
 out/
@@ -68,6 +69,30 @@ CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
 compile_commands.json
+/Makefile
+**/_build/
+*.dSYM/
+/scratch/
+_probe.txt
+series_backward_manifest.txt
+series_routing_manifest.txt
+.claude/launch.json
+PlussQit/include/toolchain/cmake_run_commands.txt
+
+# Local research and provenance notes; keep them outside the public tree.
+PlussMa/Eng/ENGINEERING_IMPLEMENTATION_PLAN.md
+PlussMa/Eng/fluid/IMPLEMENTATION.md
+PlussMa/Eng/structure/IMPLEMENTATION.md
+PlussMa/Math/Finance/OBJECT_FRAMEWORK_BLUEPRINT.md
+PlussMa/Math/Numerical/optimization/pattern_search_blueprint.md
+PlussMa/NatSci/NATSCI_IMPLEMENTATION_PLAN.md
+PlussMa/REFERENCE_IMPLEMENTATION_MAP.md
+PlussMa/Stats/time_series/IMPLEMENTATION_BLUEPRINT.md
+PlussMa/docs/optima_*parity*.md
+PlussMa/docs/optima_near_parity_todo.md
+PlussPl/docs/plusspl_blueprint.md
+PlussTils/view/docs/matlab_popup_viewer_roadmap.md
+docs/CODEM_CUDA_SERIES_TORCH_PARITY_BLUEPRINT.md
 
 # ===================================
 # Research / calibration artifacts

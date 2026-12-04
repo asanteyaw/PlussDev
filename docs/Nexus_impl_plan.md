@@ -1,4 +1,4 @@
-Given the current split in [part01_orientation.md](/Users/yawasante/software/cxx/PlussDev/PlussMic/docs/sphinx/manual/part01_orientation.md:16) and the fact that `Atlas` is hard-strict in [AtlasInternals.inc](/Users/yawasante/software/cxx/PlussDev/PlussMic/src/table/ops/atlas/AtlasInternals.inc:54), I would add a new table-layer object rather than relax `Atlas`.
+Given the current split in [part01_orientation.md](../PlussMic/docs/sphinx/manual/part01_orientation.md) and the fact that `Atlas` is hard-strict in [AtlasInternals.inc](../PlussMic/src/table/ops/atlas/AtlasInternals.inc), I would add a new table-layer object rather than relax `Atlas`.
 
 **Positioning**
 I would build a `FrameRegistry` as the first-class heterogeneous table workspace for PlussMic.

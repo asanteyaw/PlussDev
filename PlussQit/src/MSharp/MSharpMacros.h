@@ -1,6 +1,6 @@
 #pragma once
 
-// Public API macro (TORCH_API analog)
+// Public API visibility macro.
 #if !defined(PLUSS_API)
   #if defined(_WIN32)
     #if defined(PLUSS_BUILD_SHARED)

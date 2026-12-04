@@ -61,7 +61,7 @@ int main() {
     std::cerr << "flow infer before save failed: " << pred_before_or.status().message << "\n";
     return 1;
   }
-  const std::string model_dir = "/Users/yawasante/software/cxx/PlussDev/PlussAI/examples/NodeJ/trained_models";
+  const std::string model_dir = (std::filesystem::current_path() / "trained_models").string();
   std::error_code mkdir_ec;
   std::filesystem::create_directories(model_dir, mkdir_ec);
   if (mkdir_ec) {

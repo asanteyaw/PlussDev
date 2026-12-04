@@ -45,8 +45,6 @@ done
 if [[ -z "${CONDA_BIN}" ]]; then
   if command -v conda >/dev/null 2>&1; then
     CONDA_BIN="$(command -v conda)"
-  elif [[ -x "/Users/yawasante/software/miniconda3/bin/conda" ]]; then
-    CONDA_BIN="/Users/yawasante/software/miniconda3/bin/conda"
   else
     echo "Could not resolve conda binary. Use --conda-bin." >&2
     exit 2
