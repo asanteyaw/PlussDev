@@ -3703,6 +3703,73 @@ void test_catalog_reshape() {
   expect(threw, "transpose of mixed kinds raises");
 }
 
+// A ragged catalog written to a rectangular file marks the cells a shorter stream does not have, and reading the file gives the
+// streams their own lengths again; a missing record (a null) inside a stream stays a null.
+void test_catalog_ragged_files() {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  (void)nan;
+  const pluss::kindle::Catalog ragged(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+      {"calls", pluss::kindle::Stream(pluss::make_series({1.5, 2.5, 3.5}), pluss::make_series(std::vector<bool>{true, false, true}))},
+      {"puts", pluss::kindle::Stream(pluss::make_series({10.0, 20.0, 30.0, 40.0, 50.0}))},
+      {"tag", pluss::kindle::Stream(pluss::make_note({"a", "b"}))}});
+  const auto dir = std::filesystem::temp_directory_path();
+  const auto check_back = [&](const pluss::kindle::Catalog& back, const char* what) {
+    expect(back.nkeys() == 3, std::string(what) + ": three streams");
+    expect(back.keys("calls").size() == 3 && back.keys("puts").size() == 5 && back.keys("tag").size() == 2,
+           std::string(what) + ": every stream has its own length again");
+    expect(back.keys("calls").nnull() == 1, std::string(what) + ": the missing record is still a null, not an absent one");
+    expect(back.keys("puts").nnull() == 0, std::string(what) + ": nothing is missing in the longest stream");
+  };
+  const auto csv = (dir / "pluss_ragged_catalog.csv").string();
+  ragged.save_csv(csv);
+  std::ifstream in(csv);
+  std::stringstream text;
+  text << in.rdbuf();
+  expect(text.str().find("<pluss:absent>") != std::string::npos, "the file shows which cells are absent");
+  check_back(pluss::kindle::Catalog::load_csv(csv), "csv");
+  const auto json = (dir / "pluss_ragged_catalog.json").string();
+  ragged.save_json(json);
+  check_back(pluss::kindle::Catalog::load_json(json), "json");
+  const auto txt = (dir / "pluss_ragged_catalog.txt").string();
+  ragged.save_txt(txt);
+  check_back(pluss::kindle::Catalog::load_txt(txt), "txt");
+  const auto parquet = (dir / "pluss_ragged_catalog.parquet").string();
+  ragged.save_parquet(parquet);
+  check_back(pluss::kindle::Catalog::load_parquet(parquet), "parquet");
+  // A catalog that is not ragged is written as before: no token in the file.
+  const pluss::kindle::Catalog even(std::vector<std::pair<std::string, pluss::kindle::Stream>>{
+      {"a", pluss::kindle::Stream(pluss::make_series({1.0, 2.0}))}, {"b", pluss::kindle::Stream(pluss::make_series({3.0, 4.0}))}});
+  const auto even_csv = (dir / "pluss_even_catalog.csv").string();
+  even.save_csv(even_csv);
+  std::ifstream in2(even_csv);
+  std::stringstream text2;
+  text2 << in2.rdbuf();
+  expect(text2.str().find("<pluss:absent>") == std::string::npos, "a catalog whose streams have one length has no absent cells");
+  expect(pluss::kindle::Catalog::load_csv(even_csv).keys("a").size() == 2, "and reads back whole");
+  // A file made by hand with columns of different lengths: read as a rectangle it is a rectangle (empty cells are nulls, as a
+  // DataFrame reads it); with ragged = true the empty cells at the end of each column are not records.
+  const auto by_hand = (dir / "pluss_by_hand_ragged.csv").string();
+  {
+    std::ofstream out(by_hand);
+    out << "left,right\n1,10\n2,20\n3,\n,\n";
+  }
+  const auto rectangle = pluss::kindle::Catalog::load_csv(by_hand);
+  expect(rectangle.keys("left").size() == 4 && rectangle.keys("right").size() == 4, "no knob: read as a rectangle");
+  expect(rectangle.keys("right").nnull() == 2, "no knob: the empty cells are nulls");
+  pluss::loader::ReadCsvOptions as_ragged;
+  as_ragged.ragged = true;
+  const auto trimmed = pluss::kindle::Catalog::load_csv(by_hand, as_ragged);
+  expect(trimmed.keys("left").size() == 3 && trimmed.keys("right").size() == 2, "ragged = true: each column has its own length");
+  expect(trimmed.keys("left").nnull() == 0 && trimmed.keys("right").nnull() == 0, "ragged = true: no null stands for an absent record");
+  // ragged = false: the tag is only text, so the file reads as a rectangle even when a catalog wrote it.
+  pluss::loader::ReadCsvOptions as_text;
+  as_text.ragged = false;
+  const auto as_rectangle = pluss::kindle::Catalog::load_csv(csv, as_text);
+  expect(as_rectangle.keys("puts").size() == 5 && as_rectangle.keys("calls").size() == 5, "ragged = false: the file is read as a rectangle");
+  // The description of a ragged catalog does not throw.
+  expect(ragged.to_json().find("min_records") != std::string::npos, "to_json describes a ragged catalog");
+}
+
 void test_catalog_sql() {
   using pluss::table::DataFrame;
   using pluss::table::Shelf;
@@ -4718,6 +4785,7 @@ int main(int argc, char** argv) {
     test_catalog_labels();
     test_catalog_reshape();
     test_catalog_sql();
+    test_catalog_ragged_files();
     test_catalog_grouping();
     test_catalog_sort_builder();
     test_catalog_time_series();

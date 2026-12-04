@@ -17,6 +17,8 @@ namespace pluss::loader {
 
 struct ReadExcelOptions {
   bool header{true};
+  // Catalog readers only: as ReadCsvOptions::ragged.
+  std::optional<bool> ragged{};
   std::int64_t header_row{0};
   std::size_t header_rows{1};
   bool header_ffill{true};

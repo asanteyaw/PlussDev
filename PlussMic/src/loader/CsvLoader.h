@@ -110,6 +110,12 @@ struct ReadCsvOptions {
   std::unordered_set<std::size_t> skipcases{};
   std::size_t skipcases_first_n{0};
   std::optional<std::size_t> ncases{};
+  // Catalog readers only. Whether the file holds streams of different lengths. Unset (the default): the file is read as a
+  // rectangle, as a DataFrame reads it, except that cells at the end of a column that hold the absent-cell tag
+  // (<pluss:absent>, what a ragged catalog is written with) are records the stream never had. true: the end of every column
+  // that is empty or holds the tag is cut off, so a file made by hand with columns of different lengths gives streams of
+  // their own lengths. false: nothing is cut off, the tag is ordinary text.
+  std::optional<bool> ragged{};
   std::size_t skipfooter{0};
 
   // Type and null handling

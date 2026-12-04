@@ -32,7 +32,42 @@ std::string json_escape(std::string_view in) {
   return out;
 }
 
-pluss::table::DataFrame catalog_to_io_frame(const Catalog& catalog) {
+// A ragged catalog has no rectangle to write. Each stream shorter than the longest is written as text, its own records as
+// they are (a null stays an empty cell) and then the absent-cell token for the records it does not have, so a reader that
+// knows the token (Catalog's loaders) gives back streams of their own lengths, and a person opening the file sees
+// which cells are absent and which are missing.
+Catalog with_absent_cells(const Catalog& catalog) {
+  const std::int64_t longest = catalog.maxentries();
+  std::vector<std::pair<std::string, Stream>> streams;
+  for (const auto& key : catalog.keys()) {
+    const Stream stream = catalog.keys(key);
+    const std::int64_t own = stream.size();
+    if (own == longest) {
+      streams.emplace_back(key, stream);
+      continue;
+    }
+    const Stream text = stream.cast().note();
+    const pluss::Note& note = text.as_note();
+    const auto present = stream.notnull().as_series().to(pluss::pCPU, pluss::ScalarType::Float64).contiguous().host<double>().array().data;
+    std::vector<std::string> cells(static_cast<std::size_t>(longest));
+    std::vector<double> valid(static_cast<std::size_t>(longest), 1.0);
+    for (std::int64_t i = 0; i < longest; ++i) {
+      if (i < own) {
+        valid[static_cast<std::size_t>(i)] = present[static_cast<std::size_t>(i)];
+        cells[static_cast<std::size_t>(i)] = std::string(note.at(i));
+      } else {
+        cells[static_cast<std::size_t>(i)] = std::string(kAbsentCell);
+      }
+    }
+    std::vector<bool> mask(valid.size());
+    for (std::size_t i = 0; i < valid.size(); ++i) mask[i] = valid[i] != 0.0;
+    streams.emplace_back(key, Stream(pluss::make_note(cells, {longest}), pluss::make_series(mask)));
+  }
+  return Catalog(std::move(streams));
+}
+
+pluss::table::DataFrame catalog_to_io_frame(const Catalog& source) {
+  const Catalog catalog = source.minentries() == source.maxentries() ? source : with_absent_cells(source);
   TabelizePolicy policy;
   policy.align = Align::Outer;
   policy.align_by = AlignBy::Pos;

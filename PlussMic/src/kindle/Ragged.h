@@ -26,6 +26,11 @@
 
 namespace pluss::kindle {
 
+// What a file written from a ragged catalog holds in the cells a shorter stream does not have, so that reading the file back
+// gives the streams their own lengths again. It is not a null (a null is a record whose value is missing) and not an empty
+// cell: a cell holding exactly this text, at the end of a column, is a record the stream never had.
+inline constexpr std::string_view kAbsentCell = "<pluss:absent>";
+
 class Catalog;
 struct TabelizePolicy;
 struct CatalogReduceOptions;

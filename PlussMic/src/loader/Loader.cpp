@@ -232,6 +232,12 @@ ReadCsvOptions csv_read_options_from_config(const Config& config) {
     }
   }
 
+  if (const auto* v = find_config(config, {"ragged"})) {
+    if (auto b = parse_bool_value(*v); b.has_value()) {
+      options.ragged = *b;
+    }
+  }
+
   if (const auto* v = find_config(config, {"casecol", "case", "caseindex"})) {
     if (auto n = parse_int_value(*v); n.has_value() && *n >= 0) {
       options.case_col_idx = static_cast<std::size_t>(*n);
