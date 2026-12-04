@@ -769,8 +769,9 @@ class PlussKernel(Kernel):
         candidates = [stem + suffix for suffix in IMPLEMENTATION_SUFFIXES]
         sources = []
         for folder in dirs:
-            real = os.path.realpath(folder)
-            if os.path.commonpath([real, os.path.realpath(header)]) != real:
+            # Compared as written, not with symlinks resolved: a header reached through a linked include folder still sits under it.
+            real = os.path.normpath(os.path.abspath(folder))
+            if os.path.commonpath([real, os.path.normpath(os.path.abspath(header))]) != real:
                 continue
             parts = os.path.splitext(os.path.relpath(header, folder))[0].split(os.sep)
             root = os.path.dirname(folder) if os.path.basename(folder) == "include" else folder

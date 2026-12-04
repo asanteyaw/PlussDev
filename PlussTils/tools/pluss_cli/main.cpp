@@ -472,9 +472,9 @@ std::optional<fs::path> implementation_of(const fs::path& header, const std::vec
   }
   std::vector<fs::path> src_dirs;
   for (const auto& dir : include_dirs) {
-    std::error_code ec;
-    const fs::path relative = fs::relative(header, dir, ec);
-    if (ec || relative.empty() || *relative.begin() == "..") continue;
+    // Compared as written, not with symlinks resolved: a header reached through a linked include folder still sits under it.
+    const fs::path relative = fs::absolute(header).lexically_normal().lexically_relative(fs::absolute(dir).lexically_normal());
+    if (relative.empty() || *relative.begin() == "..") continue;
     const fs::path root = dir.filename() == "include" ? dir.parent_path() : dir;
     const fs::path src = root / "src";
     src_dirs.push_back(src);
