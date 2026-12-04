@@ -4,7 +4,7 @@ Next-generation technical computing Ecosystem for C++.
 ## Download PlussII C++
 
 For published versions, download the matching archive from the
-[releases page](https://github.com/asanteyaw/PlussDev/releases), extract it,
+[releases page](https://github.com/plussible/PlussII/releases), extract it,
 and use `find_package(Pluss CONFIG REQUIRED)` with `Pluss::PlussII` in your
 CMake project. See the [installation guide](docs/sphinx/installation.md) for
 download and source build instructions.
@@ -70,10 +70,12 @@ for (const auto& name : wb.sheet_names()) {
 
 ## Documentation
 
-- `PLUSS_FOUNDATIONS.md`
-- `docs/DATAFRAME_ATLAS_USER_GUIDE.md`
-- `docs/SHELF_API_GUIDE.md`
-- `PlussMic/examples/table/`
+- [Documentation home](docs/sphinx/index.md)
+- [Installation and CMake](docs/sphinx/installation.md)
+- [Quickstart](docs/sphinx/quickstart.md)
+- [User guide](docs/sphinx/user_guide.md)
+- API reference by space: [PlussQit](docs/sphinx/_local/PlussQit/api_reference.md), [PlussMic](docs/sphinx/_local/PlussMic/api_reference.md), [PlussMa](docs/sphinx/_local/PlussMa/api_reference.md), [PlussPl](docs/sphinx/_local/PlussPl/api_reference.md), [PlussAI](docs/sphinx/_local/PlussAI/api_reference.md), [PlussTils](docs/sphinx/_local/PlussTils/api_reference.md)
+- [Development records](docs/development/README.md): proposals, audits, and measured benchmarks
 
 ## Build
 
