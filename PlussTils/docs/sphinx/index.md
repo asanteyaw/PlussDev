@@ -49,6 +49,13 @@
 <a href="manual/tils-parallel.html">Read the parallel guide</a>
 </div>
 
+<div class="pluss-card">
+<span class="card-name">Command line</span>
+<span class="card-model">From source to a running program</span>
+<p class="card-desc">Build and run C++ files, check compiler errors, create projects, save reports, diagnose a download, and manage notebook kernels.</p>
+<a href="manual/tils-cli.html">Learn the pluss commands</a>
+</div>
+
 </div>
 </div>
 </div>

@@ -10,7 +10,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 NAV = HERE / "_static" / "api_nav.js"
-EXPAND = {"Core Utilities": "api/core", "Loaders": "api/loaders"}
+EXPAND = {"Core Utilities": "api/core", "Loaders": "api/loaders", "Parallel": "api/parallel"}
 TOCTREE = re.compile(r"```\{toctree\}\n(.*?)\n```", re.S)
 
 

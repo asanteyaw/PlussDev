@@ -6,6 +6,8 @@
 
 [Back to PlussTils](../index.md) · [PlussTils Core Manual](core.md)
 
+For signatures and individual contracts, see the [Parallel API Reference](../api/parallel.md).
+
 Every Series operation already spreads its own work over the cores. These utilities are for the other kind of parallel work: many independent pieces run at once, such as the paths of a simulation, the models of a parameter sweep, or files loaded while a model fits.
 
 ```cpp
@@ -25,7 +27,7 @@ Every Series operation already spreads its own work over the cores. These utilit
 | `bool pluss::tils::Future<T>::wait_for(double seconds) const` | waits at most that long; says whether the task finished |
 | `bool pluss::tils::Future<T>::cancel() const` | stops a task that has not started; says whether it did |
 | `void pluss::tils::wait(const Futures&... futures)` | waits until every task given has finished |
-| `std::size_t pluss::tils::next(std::vector<pluss::tils::Future<T>>& futures)` | the position of a task that has finished and was not given before: results in the order they finish |
+| `std::size_t pluss::tils::next(std::vector<pluss::tils::Future<T>>& futures)` | the position of a completed task not handed out before; if several are ready, the lowest vector index wins |
 | `std::int64_t pluss::tils::threads()` | how many threads run the work (all cores by default) |
 | `void pluss::tils::threads(std::int64_t count)` | sets that number |
 
@@ -110,7 +112,7 @@ rows: 3, last row sum: 4.5
 
 ## Example 3: Tasks in the background
 
-`spawn` starts a piece of work and returns at once; `get()` waits for its value. `next()` hands back the tasks of a list as they finish, so each result can be used as soon as it is ready.
+`spawn` schedules a piece of work and returns at once; `get()` waits for its value. `next()` hands back a completed task as soon as one is available, so results can be used without waiting for every task. If several have already completed when you call `next()`, it selects the first one in the vector; it does not maintain a timestamped completion queue.
 
 ```cpp
 #include <pluss/pluss.h>
@@ -131,7 +133,7 @@ int main() {
       return "job of " + std::to_string(units) + " units";
     }));
   }
-  // next() hands back each job as it finishes, quickest first.
+  // next() hands back a ready job; several ready jobs are scanned in vector order.
   for (std::size_t k = 0; k < jobs.size(); ++k) {
     const auto done = tils::next(jobs);
     std::cout << "finished: " << jobs[done].get() << " (job " << done << ")\n";
@@ -184,3 +186,103 @@ A task that fails raises its error when its value is asked for: `get()` says `sp
 - **Do not share a result between iterations.** Two iterations adding to one variable, or calling `push_back` on one vector, at the same time corrupt it. Give each iteration its own slot (`results[i] = ...`) or use `parmap`.
 - **Use the iteration's seed for random numbers.** A fixed seed written into the body gives every iteration the same numbers; a seed taken from a counter shared by the iterations depends on which thread ran first. The seed passed to the body is neither.
 - **Small pieces of work gain little.** Starting work on another thread has a cost, so a loop whose iterations each do very little runs about as fast as a plain loop. `chunk` makes each thread take more iterations at a time.
+
+## Example 5: A bounded parameter sweep
+
+The result container is sized before workers start. Each iteration owns one index, so no lock is needed for these writes. `workers` limits this loop without changing the process-wide pool size. The values are laid out in parameter order, regardless of execution order.
+
+```cpp
+#include <pluss/tils/kit/parallel.h>
+#include <iostream>
+#include <vector>
+
+int main() {
+  std::vector<double> scores(8);
+  pluss::tils::parfor(8, [&](std::int64_t i) {
+    const double rate = 0.05 * static_cast<double>(i + 1);
+    scores[static_cast<std::size_t>(i)] = rate * rate;
+  }, {.workers = 2, .chunk = 2});
+  std::cout << scores[0] << ' ' << scores[7] << '\n';
+}
+```
+
+## Example 6: A subrange without changing indices
+
+The two-bound overload preserves the supplied indices. Here entries outside `[2, 5)` remain untouched. Use it when a worklist already has stable global positions.
+
+```cpp
+#include <pluss/tils/kit/parallel.h>
+#include <vector>
+
+int main() {
+  std::vector<int> state(8, -1);
+  pluss::tils::parfor(2, 5, [&](std::int64_t i) {
+    state[static_cast<std::size_t>(i)] = static_cast<int>(i * i);
+  });
+  // state is {-1, -1, 4, 9, 16, -1, -1, -1}.
+}
+```
+
+## Example 7: Wait, then inspect every failure
+
+`wait` is a synchronization point. It does not retrieve results or surface task failures. Call `get()` on every future whose result matters. A `Future` copy names the same task, and `get()` can be called repeatedly when its result type is copyable.
+
+```cpp
+#include <pluss/tils/kit/parallel.h>
+#include <iostream>
+#include <vector>
+
+int main() {
+  std::vector<pluss::tils::Future<int>> jobs;
+  for (int x : {2, 3, 4}) jobs.push_back(pluss::tils::spawn([x] { return x * x; }));
+  pluss::tils::wait(jobs);
+  for (const auto& job : jobs) std::cout << job.get() << ' ';
+  std::cout << '\n';  // 4 9 16
+}
+```
+
+## Example 8: Check readiness without blocking
+
+`ready()` is a snapshot, and `wait_for()` can impose a time budget. Neither consumes the future. A task may finish between a readiness check and the next statement; call `get()` when the value is needed.
+
+```cpp
+#include <pluss/tils/kit/parallel.h>
+#include <iostream>
+
+int main() {
+  auto answer = pluss::tils::spawn([] { return 42; });
+  if (!answer.wait_for(0.01)) std::cout << "still working\n";
+  std::cout << answer.get() << '\n';
+}
+```
+
+## Example 9: Cancellation of queued work
+
+`cancel()` succeeds only before a worker starts the task. A successful cancellation makes `ready()` true, but `get()` raises `pluss::Error` because there is no value. It cannot interrupt a running task. Do not use `cancel()` as a general stop signal.
+
+```cpp
+#include <pluss/tils/kit/parallel.h>
+#include <iostream>
+
+int main() {
+  pluss::tils::threads(1);
+  auto first = pluss::tils::spawn([] { return 1; });
+  auto second = pluss::tils::spawn([] { return 2; });
+  if (second.cancel()) std::cout << "second task stayed queued\n";
+  std::cout << first.get() << '\n';
+}
+```
+
+The cancellation outcome can race with the worker. Production code should branch on the returned boolean, as above.
+
+## Choosing the right primitive
+
+| Need | Use | Why |
+|---|---|---|
+| Side effects in independent, indexed work | `parfor` | You own where each iteration writes. |
+| One result per input index | `parmap` | It collects results in index order and chooses Series or vector by result type. |
+| A small number of independently started jobs | `spawn` | Each job has its own future and can overlap other work. |
+| All jobs finished before a later step | `wait` | It acts as a barrier; follow with `get()` to check errors. |
+| Process completed jobs while others run | `next` | It hands out one ready future at a time. |
+
+For a vectorized operation on one Series, call the Series operation directly. These utilities are for independent outer jobs; a parallel wrapper around a single vectorized call usually adds scheduling cost.

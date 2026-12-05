@@ -87,7 +87,8 @@
         { label: "Color", path: "api/core-color.html" },
         { label: "Style", path: "api/core-style.html" },
         { label: "SyntaxTheme", path: "api/core-syntax-theme.html" },
-        { label: "Suppose", path: "api/core-suppose.html" },
+        { label: "suppose", path: "api/core-suppose.html" },
+        { label: "flow and FlowBox", path: "api/core-flow.html" },
         { label: "let", path: "api/core-let.html" },
       ],
     },
@@ -108,6 +109,18 @@
         { label: "temporal_split_indices, temporal_split_fields, and temporal_split_loaders", path: "api/loader-temporal-split.html" },
         { label: "PathContext and UrlContext", path: "api/loader-path-context.html" },
         { label: "loader path and root functions", path: "api/loader-paths.html" },
+      ],
+    },
+    {
+      label: "Parallel",
+      api: "api/parallel.html",
+      manual: "manual/tils-parallel.html",
+      pages: [
+        { label: "parfor", path: "api/parallel-parfor.html" },
+        { label: "parmap", path: "api/parallel-parmap.html" },
+        { label: "spawn", path: "api/parallel-spawn.html" },
+        { label: "Future", path: "api/parallel-future.html" },
+        { label: "Coordinating parallel work", path: "api/parallel-coordination.html" },
       ],
     },
     {
