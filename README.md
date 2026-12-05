@@ -74,7 +74,7 @@ for (const auto& name : wb.sheet_names()) {
 - [Installation and CMake](docs/sphinx/installation.md)
 - [Quickstart](docs/sphinx/quickstart.md)
 - [User guide](docs/sphinx/user_guide.md)
-- API reference by space: [PlussQit](docs/sphinx/_local/PlussQit/api_reference.md), [PlussMic](docs/sphinx/_local/PlussMic/api_reference.md), [PlussMa](docs/sphinx/_local/PlussMa/api_reference.md), [PlussPl](docs/sphinx/_local/PlussPl/api_reference.md), [PlussAI](docs/sphinx/_local/PlussAI/api_reference.md), [PlussTils](docs/sphinx/_local/PlussTils/api_reference.md)
+- [API reference by space](https://plussible.org/docs/api)
 - [Development records](docs/development/README.md): proposals, audits, and measured benchmarks
 
 ## Build
