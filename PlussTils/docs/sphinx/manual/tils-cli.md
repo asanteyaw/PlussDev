@@ -49,46 +49,43 @@ The cache is keyed by the extracted download and build type. `--clean` discards 
 
 On Windows `run` and `doctor` use the Visual Studio 2022 generator with the ClangCL toolset, which is what the download is built with. Set `PLUSS_CMAKE_ARGS` to add arguments to the CMake configure step on any system.
 
-## Worked tour
+## Practical Examples
 
-The transcripts below are from a Mac. Lines that begin with `$` are what you type.
+These examples were run with a macOS development distribution. Paths, compiler versions, and the release channel vary by installation. Output excerpts retain the lines needed to understand the result.
 
-## Example 1: Check the setup
+### Example 1
+
+Run `doctor` after extracting the download. It checks the package, compiler, link step, and an executable built against the selected distribution. A failed step reports what to fix; this run completed every step.
 
 ```text
 $ pluss doctor
-pluss 0.0.6 (transient)
+```
 
-  [ok]   PlussII download: /path/to/plussii
+**Output excerpt**
+
+```text
+pluss 0.0.6 (development)
   [ok]   CMake package files found
-  [ok]   cmake version 3.31.5
   [ok]   a C++ compiler was found and CMake can use this download
   [ok]   a test program compiled and linked against this download
   [ok]   the test program ran
-
-PlussII 0.0.6 (transient, Release)
-compiler:  AppleClang 21.0.0.21000401
-system:    macOS arm64
-platforms: cpu
 sum:       6
-
 Everything needed is in place.
 ```
 
-Each line is a check: the download is where `pluss` expects, CMake is new enough, a compiler was found, a program compiled and linked against this download, and it ran. The last lines are that program's own output, which is the version, compiler, system and compute platforms. If a step fails, the line says what to fix and shows the tool's own message.
+The full result also names the detected package path, CMake and compiler versions, operating system, and compute platforms. This development build used a local dependency prefix; released archives may carry their own dependencies.
 
-## Example 2: Run a file
+### Example 2
+
+Save this as `hello.cpp`. `pluss run` builds it against the selected download, executes it in the current directory, and passes arguments after `--` to the program. The Series sum gives a small check that the code reached the Pluss library.
 
 ```cpp
 #include <pluss/pluss.h>
-#include <pluss/tils/kit/datastore.h>
-
 #include <iostream>
 
 int main(int argc, char** argv) {
-  auto sales = pluss::loader::datastore("sales").frame();
-  std::cout << sales.head(3) << '\n';
-
+  auto values = pluss::make_series({1.0, 2.0, 3.0});
+  std::cout << "sum: " << values.sum().item<double>() << '\n';
   std::cout << "arguments:";
   for (int i = 1; i < argc; ++i) std::cout << ' ' << argv[i];
   std::cout << '\n';
@@ -97,62 +94,93 @@ int main(int argc, char** argv) {
 
 ```text
 $ pluss run hello.cpp
-===============================================
-     | city    month    units  revenue  returns
------------------------------------------------
-0    | Accra   2024-01  116    27.84    3      
-1    | Tema    2024-01  90     19.8     2      
-2    | Kumasi  2024-01  144    33.84    4      
------------------------------------------------
-[3 cs x 5 feat]
-arguments:
-
 $ pluss run hello.cpp -- --flag x
+```
+
+**Output from the two runs**
+
+```text
+sum: 6
+arguments:
+sum: 6
 arguments: --flag x
 ```
 
-The program printed the first rows of an example table and the arguments it received. Run it again unchanged and it starts immediately.
+The second run reuses the cached build because the source did not change. The first run of a new download can take longer while the shared precompiled header is built.
 
-## Example 3: Two programs sharing an implementation
+### Example 3
 
-A program's own file is the only one to name. Its local headers bring their implementation files with them, however deep. A header is looked for beside the file that includes it, in the program's folder and in the project's `include/` folder: the one beside the program, or in the nearest folder above it, so `src/audit/audits.cpp` finds the `include/` at the top of the project. Its implementation is the file with the same name beside it or in the project's `src/` folder, at the header's path under `include/` or with its leading folders left off (`include/banking/io/data_loader.h` and `src/io/data_loader.cpp`, the layout used in the [notebook guide](tils-notebook.md)), or the only file of that name under `src/`. Here here `app2.cpp` includes `stats.h`, whose `stats.cpp` includes `util/geo.h`, so `util/geo.cpp` is built into `app2` as well.
+Local implementation files can be discovered from a program's headers. In this small project `app1.cpp` includes `stats.h`, so `stats.cpp` is built with it. `app2.cpp` is a second independent program.
 
 ```text
 myproject/
-  app1.cpp        int main(): uses spread() from stats.h
-  app2.cpp        int main(): uses disc() from stats.h
-  stats.h         declares spread() and disc()
-  stats.cpp       defines them; includes "util/geo.h"
-  util/geo.h      declares circle_area()
-  util/geo.cpp    defines it
+  app1.cpp
+  app2.cpp
+  stats.h
+  stats.cpp
+```
+
+`stats.h`:
+
+```cpp
+int spread();
+```
+
+`stats.cpp`:
+
+```cpp
+#include "stats.h"
+int spread() { return 8; }
+```
+
+`app1.cpp`:
+
+```cpp
+#include "stats.h"
+#include <iostream>
+int main() { std::cout << "spread: " << spread() << '\n'; }
+```
+
+`app2.cpp`:
+
+```cpp
+#include <iostream>
+int main() { std::cout << "second: " << 12 << '\n'; }
 ```
 
 ```text
 $ pluss run app1.cpp app2.cpp
-pluss: running app1.cpp
-app1 spread: 8 args:0
-pluss: running app2.cpp
-app2 disc: 12
-
-$ pluss run stats.cpp
-pluss: stats.cpp has no int main(), so it is not a program. pluss run builds and runs programs; a file that implements a header is built with every program that includes that header.
 ```
 
-Editing any of these files, `util/geo.cpp` included, rebuilds the programs that use it on their next run.
+**Output**
 
-With `--parallel` the programs are built first and then run at the same time. Their output is kept apart and printed whole, in the order they were named, so lines of two programs never mix; `pluss` ends with the exit code of the first program that failed, after all of them have run.
+```text
+pluss: running app1.cpp
+spread: 8
+pluss: running app2.cpp
+second: 12
+```
+
+Use `--parallel` when the programs can run independently. Their outputs remain grouped in source-file order even if execution overlaps.
 
 ```text
 $ pluss run app1.cpp app2.cpp --parallel
-== app1.cpp (exit code 0)
-app1 spread: 8 args:0
-== app2.cpp (exit code 0)
-app2 disc: 12
 ```
 
-## Example 4: Check a program and report a run
+**Output**
 
-`pluss check` builds a program the way `pluss run` does and stops before running it, so it answers one question: does this compile and link against this PlussII? With `--json` the answer is data, one entry per error, which an editor or an AI assistant can act on; `-` takes the code from standard input.
+```text
+== app1.cpp (exit code 0)
+spread: 8
+== app2.cpp (exit code 0)
+second: 12
+```
+
+Only name files with `main()` on the command line. `stats.cpp` is an implementation dependency, not a program to run.
+
+### Example 4
+
+`check` compiles and links without starting the executable. With `--json`, it returns structured diagnostics for an editor or AI coding assistant. Save this intentionally invalid program as `bad.cpp`:
 
 ```cpp
 #include <pluss/pluss.h>
@@ -165,141 +193,138 @@ int main() {
 
 ```text
 $ pluss check bad.cpp --json
-{"ok": false, "stage": "build", "diagnostics": [{"file": "/home/you/bad.cpp", "line": 4, "column": 14, "severity": "error", "message": "no member named 'no_such_method' in 'pluss::codem::Series'"}, {"file": "/home/you/bad.cpp", "line": 5, "column": 10, "severity": "error", "message": "use of undeclared identifier 'undefined_name'"}]}
+```
 
+**Diagnostic messages from the JSON output**
+
+```text
+line 4, column 14: no member named 'no_such_method' in 'pluss::codem::Series'
+line 5, column 10: use of undeclared identifier 'undefined_name'
+```
+
+The JSON contains the source file path, `ok: false`, `stage: "build"`, and each diagnostic's line, column, severity, and message. After correcting the code, a successful check reports that it compiled and linked:
+
+```text
 $ pluss check good.cpp
 ok: good.cpp compiles and links against PlussII 0.0.6
 ```
 
-`pluss run --report` runs a program and keeps a record of the run that can be read without the code: one page with what it printed, every table and plot it showed (`show()` hands them to the page instead of opening a window), how it ended, and its source.
+### Example 5
+
+`--report` runs a program and saves its printed output and visual results in an HTML page. Here `show()` places a table and chart into that report. Save the program as `summary.cpp`:
 
 ```cpp
 #include <pluss/pluss.h>
-#include <pluss/tils.h>
+#include <pluss/tils/kit/datastore.h>
 #include <iostream>
+
 int main() {
-  auto df = pluss::loader::datastore("sales").frame();
-  std::cout << "rows: " << df.ncases() << "\n";
-  df.head().show();
-  df.plot().line("month", "revenue").show();
+  auto frame = pluss::loader::datastore("sales").frame();
+  std::cout << "rows: " << frame.ncases() << '\n';
+  frame.head().show();
+  frame.plot().line("month", "revenue").show();
 }
 ```
 
 ```text
-$ pluss run --report good.cpp
-rows: 24
-pluss: wrote the report to /home/you/good-report.html (2 tables and plots, exit code 0)
+$ pluss run --report summary.cpp
 ```
 
-## Example 5: Start a project
+**Output**
 
 ```text
-$ pluss new myproject
-created /home/you/myproject
-
-  cd myproject
-  cmake --preset default
-  cmake --build --preset default
-  ./build/myproject
+rows: 24
+pluss: wrote the report to /private/tmp/pluss-cli-doc/summary-report.html (2 tables and plots, exit code 0)
 ```
 
-The preset names the download that made the project, so `cmake --preset default` finds PlussII with no further arguments. Move the project to another download by changing `CMAKE_PREFIX_PATH` in `CMakePresets.json`.
+The report path follows the current directory; this example was run in a temporary one. To choose the report name, use `pluss run --report=analysis.html summary.cpp`. A named report applies to one program; with several programs use bare `--report` so each gets a separate page.
+
+### Example 6
+
+`pluss new` creates a normal CMake project. The generated preset names the distribution that created it. Build and run the project using these commands:
+
+```text
+$ pluss new research_app
+$ cd research_app
+$ cmake --preset default
+$ cmake --build --preset default
+$ ./build/research_app
+```
+
+**Output excerpts**
+
+```text
+created /private/tmp/pluss-cli-doc/research_app
+-- Configuring done
+-- Generating done
+[100%] Built target research_app
+0    | Accra     2024-01  116    27.84    3
+[6 cs x 5 feat]
+[8 cs x 3 feat]
+```
+
+This development build required an extra CMake dependency prefix at configuration time. The generated `main.cpp` reads the built-in sales data and prints its first rows and summary statistics. Once the project grows, add sources and targets to its `CMakeLists.txt` as in any other CMake project.
+
+### Example 7
+
+Build options belong to `pluss`; values after `--` belong to the executable. A release build has its own cache, separate from the default and debug builds.
+
+```text
+$ pluss run --release hello.cpp -- --input sample.csv
+```
+
+**Output**
+
+```text
+sum: 6
+arguments: --input sample.csv
+```
+
+Use `--debug` for a debug build, `--verbose` for the compiler output, and `--clean` to discard the selected build cache when diagnosing a stale build. Ordinary source edits are detected without `--clean`.
+
+### Example 8
+
+Check several independent programs before a long run. Each named file must have its own `main()`; a nonzero command exit means at least one check failed.
+
+```text
+$ pluss check app1.cpp app2.cpp
+```
+
+**Output**
+
+```text
+ok: app1.cpp compiles and links against PlussII 0.0.6
+ok: app2.cpp compiles and links against PlussII 0.0.6
+```
+
+For machine-readable results use `--json`. To check code from standard input rather than a named file, pass `-` as the source argument.
+
+### Example 9
+
+`version` identifies the download and channel selected by this executable. `help` lists its commands and build options. These two checks do not create a build.
+
+```text
+$ pluss version
+$ pluss help
+```
+
+**Output excerpt**
+
+```text
+0.0.6 development
+pluss 0.0.6 (development)
+  pluss run program.cpp [more.cpp ...] [-- args]
+  pluss check file.cpp [--json]
+  pluss new name
+  pluss kernel install [options]
+  pluss doctor
+  pluss version
+```
+
+Use `pluss kernel check` to diagnose notebook and VS Code integration before installing a kernel. It can report missing Python packages or an outdated editor extension independently of the C++ build. The [notebook guide](tils-notebook.md) covers installation, naming, checking, and removal in detail.
 
 ## Pitfalls
 
-- **`pluss` must stay in `bin`.** It looks for `include/pluss/pluss.h` beside its own folder. Copying only the executable elsewhere stops it from finding PlussII.
-- **Name programs, not implementation files.** Each file named is a program and must have `int main()`; `pluss run a.cpp b.cpp` runs `a`, then `b`. A file that implements a header (`helpers.cpp` beside `helpers.h`, or `src/bs.cpp` for `include/.../bs.h`) is never named: it is built with every program that includes `"helpers.h"`. Naming it says it has no `main()`. The first word that is not a `.cpp` file (or everything after `--`) is passed to each program as its arguments.
-- **Local headers.** A header beside your source, or under its `include/` folder, is tracked for changes, and so is every implementation file found with it. A header elsewhere is tracked by the build tool; use `--clean` if you ever suspect a stale build.
-
-## Example 6: Select the build type and pass program arguments
-
-The command options belong to `pluss` and can appear before the source file. The arguments after `--` belong to your executable. `--debug` and `--release` use distinct caches, so switching between them does not overwrite the other build.
-
-```text
-pluss run --debug --verbose src/main.cpp -- --input sample.csv --limit 20
-pluss run --release src/main.cpp -- --input sample.csv --limit 20
-```
-
-`src/main.cpp` is resolved from the directory where you call `pluss`. The program itself also runs from that directory, so relative input and output paths in its code follow the current directory.
-
-## Example 7: Rebuild after changing a local header
-
-Suppose `src/main.cpp` includes `../include/analysis.h`, and the matching implementation is `src/analysis.cpp`. Name the program only; the command finds and builds the local implementation. Change either file, then repeat the same command.
-
-```text
-pluss run src/main.cpp
-# Edit include/analysis.h or src/analysis.cpp.
-pluss run src/main.cpp
-# If an external header was changed and the cached build appears stale:
-pluss run --clean src/main.cpp
-```
-
-`--clean` is for an exceptional stale-cache diagnosis, not a normal development step. The regular command checks source content and reuses the build when nothing changed.
-
-## Example 8: Check several programs without running them
-
-`check` compiles and links each named program. This is useful before a long computation or in an editor workflow. With several files, `--json` emits a JSON array; with one file, it emits one JSON object. A nonzero exit status means at least one check failed.
-
-```text
-pluss check examples/mean.cpp examples/variance.cpp
-pluss check --json examples/mean.cpp examples/variance.cpp
-```
-
-To check code supplied by another process, use `-` as the source argument:
-
-```text
-cat draft.cpp | pluss check --json -
-```
-
-The `-` form checks a temporary program from standard input; it does not write a replacement source file into your project.
-
-## Example 9: Keep a report of a run
-
-Use `--report` when a program prints values and calls `.show()` on tables or plots. The command captures them into one HTML page along with the source and exit status. It names the page after the program by default, or you can name a page for one program.
-
-```text
-pluss run --report examples/summary.cpp
-# Writes summary-report.html in the current directory.
-pluss run --report=monthly-analysis.html examples/summary.cpp
-```
-
-With several programs, use bare `--report`: each receives its own report. A single `--report=page.html` name is rejected for several programs because their reports would collide. `--parallel` builds all programs before running them concurrently, and its output is still grouped by program rather than interleaved.
-
-## Example 10: Start and build a durable project
-
-`pluss run` is convenient for a program or small set of programs. `pluss new` gives a growing application a normal CMake project. The generated preset points to the download that created it.
-
-```text
-pluss new research_app
-cd research_app
-cmake --preset default
-cmake --build --preset default
-```
-
-Run the executable from the generated build directory; on Windows, multi-configuration generators may place it in a configuration subdirectory. If you move the project to another machine or download, update the preset's `CMAKE_PREFIX_PATH` to the extracted download. You can then add more sources and targets to `CMakeLists.txt` as the project grows.
-
-## Example 11: Check and manage a notebook kernel
-
-The notebook kernel is an optional integration. Installing it registers a named kernel for notebook frontends; it does not change how `pluss run` compiles files. `check` inspects the kernel and notebook paths. `list`, `rename`, and `remove` manage registrations. Use `clean` for orphaned registrations; `purge` removes all PlussII kernels and asks before doing so unless `--yes` is supplied.
-
-```text
-pluss kernel install research
-pluss kernel check --name research
-pluss kernel list
-pluss kernel rename research laboratory
-pluss kernel remove laboratory
-```
-
-If Python is not on the default command path, set `PLUSS_PYTHON` to the Python executable before running kernel commands. For kernel execution and editor-specific details, see [Notebooks](tils-notebook.md).
-
-## Example 12: Diagnose the selected download
-
-Run `doctor` after unpacking a download or when configuration fails. It verifies that the command can find the package, CMake, compiler, link step, and a runnable executable. `version` tells you which release and channel the command belongs to; this is useful when several downloads are installed.
-
-```text
-pluss version
-pluss doctor
-pluss help
-```
-
-The command must remain inside the extracted download's `bin` folder because it locates the adjacent package files from its own position. Adding that folder to `PATH` is safe; copying the executable out of the download is not.
+- **Keep `pluss` inside the download's `bin` folder.** It locates the adjacent headers and CMake package relative to its own executable. Put that folder on `PATH` instead of copying the executable alone.
+- **Name programs, not implementation files.** Each source named on `run` has its own `main()`; a local `.cpp` implementing an included header is built with its program.
+- **Use the selected distribution's dependencies.** If `doctor` reports a missing package, install it or provide its CMake prefix with `PLUSS_CMAKE_ARGS` as directed by the diagnostic.

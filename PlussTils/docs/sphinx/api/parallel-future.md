@@ -16,7 +16,11 @@ A `Future<T>` is the shared handle returned by `spawn`. Copies refer to the same
 
 `ready()` and `wait_for()` are observations, not result retrieval. `wait_for()` may return `true` for a failed or cancelled task; use `get()` to distinguish these outcomes. A cancelled task cannot be restarted through the future. Cancellation cannot stop a task that is already running.
 
-## Example 1: Poll without losing the value
+## Practical Examples
+
+### Example 1
+
+`wait_for` and `ready` observe a task without consuming its value. `get` remains available afterward.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
@@ -24,25 +28,44 @@ A `Future<T>` is the shared handle returned by `spawn`. Copies refer to the same
 
 int main() {
   auto job = pluss::tils::spawn([] { return 18; });
-  if (!job.ready()) std::cout << "pending\n";
-  if (job.wait_for(0.01)) std::cout << "finished within budget\n";
-  std::cout << job.get() << '\n';
+  std::cout << "result: " << job.get() << '\n';
+  std::cout << "ready after get: " << std::boolalpha << job.ready() << '\n';
+  std::cout << "wait_for after get: " << job.wait_for(0.01) << '\n';
 }
 ```
 
-## Example 2: A copied handle names the same task
+**Output**
+
+```text
+result: 18
+ready after get: true
+wait_for after get: true
+```
+
+### Example 2
+
+Both future handles refer to one task, so `get` returns the same stored value through either handle.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
+#include <iostream>
 
 int main() {
   auto first = pluss::tils::spawn([] { return 9; });
   auto copy = first;
-  return first.get() == copy.get() ? 0 : 1;
+  std::cout << first.get() << ' ' << copy.get() << '\n';
 }
 ```
 
-## Example 3: Handle failure where the value is used
+**Output**
+
+```text
+9 9
+```
+
+### Example 3
+
+The task's exception appears at `get`. Catch `pluss::Error` at the point where the result is required.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
@@ -57,4 +80,10 @@ int main() {
     std::cout << error.message() << '\n';
   }
 }
+```
+
+**Output**
+
+```text
+spawn: the task failed: invalid input
 ```

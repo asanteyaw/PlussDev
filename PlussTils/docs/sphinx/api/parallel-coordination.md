@@ -29,7 +29,11 @@ void threads(std::int64_t count);
 
 `workers` and `chunk` cannot be negative. These options apply to `parfor` and `parmap`; `spawn` schedules one task and does not take them. A fixed base seed makes the seed for each index independent of scheduling, but reproducibility also requires the callable's own computation to be deterministic for that seed.
 
-## Example 1: Collect whichever result is ready
+## Practical Examples
+
+### Example 1
+
+`next` visits each completed task once. Completion order can vary, so store results by their original index before printing an ordered summary.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
@@ -39,17 +43,29 @@ void threads(std::int64_t count);
 int main() {
   std::vector<pluss::tils::Future<int>> jobs;
   for (int i = 0; i < 3; ++i) jobs.push_back(pluss::tils::spawn([i] { return i * i; }));
+  std::vector<int> results(jobs.size());
   for (std::size_t n = 0; n < jobs.size(); ++n) {
     const auto index = pluss::tils::next(jobs);
-    std::cout << "job " << index << ": " << jobs[index].get() << '\n';
+    results[index] = jobs[index].get();
   }
+  for (int value : results) std::cout << value << ' ';
+  std::cout << '\n';
 }
 ```
 
-## Example 2: Barrier and explicit error inspection
+**Output**
+
+```text
+0 1 4
+```
+
+### Example 2
+
+`wait` is only a barrier. Call `get()` on each future afterward to retrieve results or reveal task errors.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
+#include <iostream>
 #include <vector>
 
 int main() {
@@ -57,19 +73,35 @@ int main() {
   jobs.push_back(pluss::tils::spawn([] { return 5; }));
   jobs.push_back(pluss::tils::spawn([] { return 8; }));
   pluss::tils::wait(jobs);
-  return jobs[0].get() + jobs[1].get() == 13 ? 0 : 1;
+  std::cout << "total: " << jobs[0].get() + jobs[1].get() << '\n';
 }
 ```
 
-## Example 3: Pool size versus one loop's worker limit
+**Output**
+
+```text
+total: 13
+```
+
+### Example 3
+
+Set the process-wide pool to four threads, then limit one particular loop to two workers. `workers` does not change the pool setting.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
+#include <iostream>
 
 int main() {
   pluss::tils::threads(4);  // Shared pool setting.
   pluss::tils::parfor(100, [](std::int64_t) {
     // Independent work.
   }, {.workers = 2, .chunk = 5});  // Only this loop uses at most two workers.
+  std::cout << "pool threads: " << pluss::tils::threads() << '\n';
 }
+```
+
+**Output**
+
+```text
+pool threads: 4
 ```

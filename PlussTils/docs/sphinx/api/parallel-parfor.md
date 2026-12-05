@@ -28,24 +28,61 @@ When called from a pool worker, the loop runs on that worker without opening ano
 
 Negative `workers` or `chunk` is rejected. If an iteration throws, unfinished work is stopped where possible; the call raises a `pluss::Error` that includes the failing index and the original error text. Some iterations already in flight may finish. Do not assume the output container is fully populated after failure.
 
-## Example 1: Independent output slots
+## Practical Examples
+
+### Example 1
+
+Estimate π with a user-defined Monte Carlo trial. Each trial gets an independent seed and writes to its own result slot. The final reduction happens after `parfor` returns.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <random>
 #include <vector>
 
+double estimate_pi(std::uint64_t seed, int samples) {
+  std::mt19937_64 generator(seed);
+  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  int inside = 0;
+  for (int n = 0; n < samples; ++n) {
+    const double x = unit(generator);
+    const double y = unit(generator);
+    inside += x * x + y * y <= 1.0;
+  }
+  return 4.0 * inside / samples;
+}
+
 int main() {
-  std::vector<double> squared(100);
-  pluss::tils::parfor(100, [&](std::int64_t i) {
-    squared[static_cast<std::size_t>(i)] = static_cast<double>(i * i);
-  });
+  std::vector<double> estimates(64);
+  pluss::tils::parfor(64, [&](std::int64_t i, std::uint64_t seed) {
+    estimates[static_cast<std::size_t>(i)] = estimate_pi(seed, 4000);
+  }, {.seed = 2026});
+
+  double total = 0.0;
+  for (double estimate : estimates) total += estimate;
+  const double pi = total / estimates.size();
+  std::cout << "trials: " << estimates.size() << '\n';
+  std::cout << "error below 0.02: " << std::boolalpha
+            << (std::abs(pi - 3.141592653589793) < 0.02) << '\n';
 }
 ```
 
-## Example 2: Keep global indices in a subrange
+**Output**
+
+```text
+trials: 64
+error below 0.02: true
+```
+
+### Example 2
+
+The two-bound form keeps global indices intact. Only positions 4 through 7 change.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
+#include <iostream>
 #include <vector>
 
 int main() {
@@ -53,22 +90,41 @@ int main() {
   pluss::tils::parfor(4, 8, [&](std::int64_t i) {
     marked[static_cast<std::size_t>(i)] = 1;
   }, {.workers = 2});
-  // Exactly indices 4, 5, 6, and 7 are marked.
+  for (int value : marked) std::cout << value;
+  std::cout << '\n';
 }
 ```
 
-## Example 3: Stable seeds for simulation runs
+**Output**
+
+```text
+000011110000
+```
+
+### Example 3
+
+Changing the worker limit does not change a trial's assigned seed. This is useful for reproducing simulation results on a different machine.
 
 ```cpp
 #include <pluss/tils/kit/parallel.h>
 #include <cstdint>
+#include <iostream>
 #include <vector>
 
 int main() {
-  std::vector<std::uint64_t> seeds(32);
+  std::vector<std::uint64_t> first(32), second(32);
   pluss::tils::parfor(32, [&](std::int64_t i, std::uint64_t seed) {
-    seeds[static_cast<std::size_t>(i)] = seed;
-  }, {.seed = 2026});
-  // Each index receives the same seed if this run is repeated with a different worker count.
+    first[static_cast<std::size_t>(i)] = seed;
+  }, {.workers = 1, .seed = 2026});
+  pluss::tils::parfor(32, [&](std::int64_t i, std::uint64_t seed) {
+    second[static_cast<std::size_t>(i)] = seed;
+  }, {.workers = 4, .seed = 2026});
+  std::cout << "same seeds: " << std::boolalpha << (first == second) << '\n';
 }
+```
+
+**Output**
+
+```text
+same seeds: true
 ```
